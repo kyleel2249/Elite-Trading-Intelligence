@@ -82,6 +82,23 @@ jobs:
           test -n "$ETI_EXECUTION_TOKEN" || (echo "::error::Set ETI_EXECUTION_TOKEN in GitHub Actions secrets; scheduled paper autopilot is fail-closed without it"; exit 1)
           test "${#ETI_EXECUTION_TOKEN}" -ge 32 || (echo "::error::ETI_EXECUTION_TOKEN must contain at least 32 characters"; exit 1)
 
+      - name: Validate Bitget live autopilot credentials
+        shell: bash
+        env:
+          BITGET_API_KEY: ${{ secrets.BITGET_API_KEY }}
+          BITGET_API_SECRET: ${{ secrets.BITGET_API_SECRET }}
+          BITGET_API_PASSPHRASE: ${{ secrets.BITGET_API_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if grep -q '"ETI_AGENT_AUTOPILOT_EXECUTION_MODE": "bitget_live"' wrangler.jsonc; then
+            test -n "$BITGET_API_KEY" || { echo "::error::Live autopilot requires BITGET_API_KEY in GitHub Actions secrets."; exit 1; }
+            test -n "$BITGET_API_SECRET" || { echo "::error::Live autopilot requires BITGET_API_SECRET in GitHub Actions secrets."; exit 1; }
+            test -n "$BITGET_API_PASSPHRASE" || { echo "::error::Live autopilot requires BITGET_API_PASSPHRASE in GitHub Actions secrets."; exit 1; }
+            echo "Bitget credentials are present; runtime still requires live enablement, verified egress, account state and risk approval."
+          else
+            echo "Bitget live autopilot is not selected."
+          fi
+
       - name: Validate optional OANDA live credentials
         shell: bash
         env:
