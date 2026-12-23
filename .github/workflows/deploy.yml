@@ -119,6 +119,13 @@ jobs:
             echo "OANDA live execution remains disabled; OANDA credentials are optional."
           fi
 
+      - name: Reconcile unused Cloudflare Worker variables before deployment
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_WORKER_NAME: sigmael-auto-trade
+        run: node scripts/prune-cloudflare-vars.mjs
+
       - name: Deploy to Cloudflare Workers with versioned secrets
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
