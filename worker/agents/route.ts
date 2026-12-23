@@ -359,7 +359,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       if (!INTERVALS.includes(interval)) return reply({ error: "invalid_interval", intervals: INTERVALS }, 400);
       const exReq = (body.execution && typeof body.execution === "object" ? body.execution : {}) as ExecutionRequest;
       const askedProvider = request.method === "GET" ? url.searchParams.get("provider") : typeof body.provider === "string" ? body.provider : null;
-      const provider = isExec && exReq.broker === "bitget" ? ((exReq.bitgetMarket ?? "spot").endsWith("futures") ? "bitget_mix" : "bitget") : isExec && exReq.broker === "oanda" ? "oanda" : askedProvider;
+      const provider = authed && exReq.broker === "bitget" ? ((exReq.bitgetMarket ?? "spot").endsWith("futures") ? "bitget_mix" : "bitget") : isExec && exReq.broker === "oanda" ? "oanda" : askedProvider;
 
       let market: MarketInput;
       try { market = await load(env, symbol, interval, { provider, benchmark }); }
@@ -378,7 +378,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         try { account = await loadOandaAccount(env as any); }
         catch (e) { account = undefined; accountNote = e instanceof Error ? e.message : "oanda_account_unavailable"; }
       }
-      if (isExec && exReq.broker === "bitget") {
+      if (authed && exReq.broker === "bitget") {
         const selectedMarket = (exReq.bitgetMarket ?? "spot") as BitgetMarket;
         try {
           const assets = await getBitgetAssets(env as any, selectedMarket);
