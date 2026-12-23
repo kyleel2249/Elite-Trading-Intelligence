@@ -7,7 +7,7 @@ A structured report for every trading day, served by the Worker.
 | `GET /api/daily-report` | Today's report as JSON (16 sections, opportunity table, data quality, markdown copy). Cached 5 minutes. |
 | `GET /api/daily-report?format=markdown` | Same report as markdown (`text/plain`). |
 | `GET /api/daily-report?refresh=1` | Regenerate (at most once per 60 s; otherwise the cached copy is returned and `cache.refreshLimited` is true). |
-| `GET /api/daily-report?date=YYYY-MM-DD` | A stored past report (needs the `ETI_EXECUTION_LOG` KV binding; kept 14 days). |
+| `GET /api/daily-report?date=YYYY-MM-DD` | A stored past report (kept in the `ETI_PORTFOLIO_DB` D1 database for 14 days). |
 | `GET /api/daily-report/status` | Which inputs are connected, limits, schedule. |
 | `GET /daily` | Page that renders the report. |
 
