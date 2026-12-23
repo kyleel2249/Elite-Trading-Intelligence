@@ -179,7 +179,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
     try {
       const account = accountBySymbol(symbol);
       const clientOrderId = ("eti-" + symbol + "-" + slot).slice(0, 36);
-      const body: Record<string, unknown> = { symbol, interval };
+      const body: Record<string, unknown> = { symbol, interval, provider: "bitget_mix", market: "futures" };
       if (account) body.account = {
         equityUsd: account.equityUsd, availableUsd: account.availableUsd,
         positionQuantity: account.positionQuantity, dailyPnlPct: account.dailyPnlPct,
@@ -240,7 +240,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       // These checks can veto a candidate but can never revive a rejected council decision.
       let liquidityFvg: any = null, liquidityFvgHttpStatus = 0;
       try {
-        const lfUrl = "https://eti.internal/api/analysis/liquidity-fvg?symbol=" + encodeURIComponent(symbol) + "&timeframe=" + encodeURIComponent(interval);
+        const lfUrl = "https://eti.internal/api/analysis/liquidity-fvg?symbol=" + encodeURIComponent(symbol) + "&timeframe=" + encodeURIComponent(interval) + "&venue=bitget&market=futures";
         const lfResponse = await app.fetch(new Request(lfUrl), env);
         liquidityFvgHttpStatus = lfResponse.status;
         liquidityFvg = await lfResponse.json().catch(() => null);
@@ -252,7 +252,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       const strategyResults: any[] = [];
       for (const strategy of strategies) {
         try {
-          const u = "https://eti.internal/api/omnisignal?symbol=" + encodeURIComponent(symbol) + "&strategy=" + encodeURIComponent(strategy) + "&engines=swift,gainz&venue=bybit&market=spot";
+          const u = "https://eti.internal/api/omnisignal?symbol=" + encodeURIComponent(symbol) + "&strategy=" + encodeURIComponent(strategy) + "&engines=swift,gainz&venue=bitget&market=futures";
           const response = await app.fetch(new Request(u), env);
           const result: any = await response.json().catch(() => ({}));
           strategyResults.push({ strategy, httpStatus: response.status, decision: result.decision || "DATA_UNRELIABLE", tradeable: result.tradeable === true, confidence: Number(result.confidence || 0), hardFailures: result.validation?.hardFailures || [], error: result.error || null });
