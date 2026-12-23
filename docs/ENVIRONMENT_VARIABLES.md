@@ -37,17 +37,24 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ETI_ALERT_EMAIL` | config | Alert recipient address. |
 | `ETI_ALERT_FROM` | config | Alert sender address (must be allowed by the mail provider). |
 | `ETI_ALERT_MAX_PER_HOUR` | config | Alert rate cap per hour. |
-| `ETI_OANDA_MAX_UNITS` | config | Hard maximum OANDA order units (default 100,000), further limited by the account instrument minimum, precision and maximum. |\n| `ETI_OPERATIONAL_CONFIG` | config | Optional single JSON override for central operational defaults, including monitoring intervals, market-data age, live-order freshness, reporting timezone and nested AOTI settings (`aoti.enabled`, `aoti.maxCandidates`, `aoti.sessionStartUtc`, `aoti.sessionEndUtc`). Not required; defaults are in worker/operational-config.ts and worker/aoti/engine.ts. |
-| `ETI_AGENT_AUTOPILOT_ENABLED` | config | Enables the scheduled multi-agent autopilot. It is restricted to ETI INTERNAL PAPER and never submits live orders. |
-| `ETI_AGENT_AUTOPILOT_CONFIG` | config | Consolidated JSON configuration for symbols, interval, strategy quorum, confidence thresholds, cycle budget and position cap. Used to keep the Worker within the Cloudflare Free 64-variable limit. |\n| `ETI_AGENT_AUTOPILOT_SCALP_INTERVAL` | config | Scalping timeframe for the every-minute paper cycle (default `1m`; supported values include `1m`, `3m` and `5m`). |\n| `ETI_AGENT_AUTOPILOT_DAY_INTERVAL` | config | Intraday day-trading timeframe for the fifteen-minute cycle (default `15m`). |\n| `ETI_AGENT_AUTOPILOT_EXECUTION_MODE` | config | `bitget_live` (the configured default) enables scheduled USDT/USDC/coin perpetual futures orders only when Bitget credentials, live flag, verified egress, execution token, audit KV, account state and all risk/strategy gates pass; otherwise set `internal_paper`. |\n| `ETI_AGENT_AUTOPILOT_BITGET_MARKET` | config | Futures product for scheduled live trading (default `usdt-futures`). Spot is intentionally not accepted for live autopilot. |\n| `ETI_AGENT_AUTOPILOT_LEVERAGE` | config | Scheduled futures leverage (default `1`, clamped to 1–20). |\n| `ETI_AGENT_AUTOPILOT_MARGIN_MODE` | config | Scheduled futures margin mode: `isolated` (default) or `crossed`. |
+| `ETI_OANDA_MAX_UNITS` | config | Hard maximum OANDA order units (default 100,000), further limited by the account instrument minimum, precision and maximum. |
+| `ETI_OPERATIONAL_CONFIG` | config | Optional single JSON override for central operational defaults, including monitoring intervals, market-data age, live-order freshness, reporting timezone and nested AOTI settings (`aoti.enabled`, `aoti.maxCandidates`, `aoti.sessionStartUtc`, `aoti.sessionEndUtc`). Not required; defaults are in worker/operational-config.ts and worker/aoti/engine.ts. |
+| `ETI_AGENT_AUTOPILOT_ENABLED` | config | Enables scheduled scalping and intraday agent cycles. Execution mode selects guarded Bitget live futures or internal paper; all live orders remain subject to exchange and Worker gates. |
+| `ETI_AGENT_AUTOPILOT_CONFIG` | config | Consolidated JSON configuration for symbols, interval, strategy quorum, confidence thresholds, cycle budget and position cap. Used to keep the Worker within the Cloudflare Free 64-variable limit. |
+| `ETI_AGENT_AUTOPILOT_SCALP_INTERVAL` | config | Scalping timeframe for the every-minute cycle (default `1m`; supported values include `1m`, `3m` and `5m`). |
+| `ETI_AGENT_AUTOPILOT_DAY_INTERVAL` | config | Intraday day-trading timeframe for the fifteen-minute cycle (default `15m`). |
+| `ETI_AGENT_AUTOPILOT_EXECUTION_MODE` | config | `bitget_live` (the configured default) enables scheduled USDT/USDC/coin perpetual futures orders only when Bitget credentials, live flag, verified egress, execution token, audit KV, account state and all risk/strategy gates pass; otherwise set `internal_paper`. |
+| `ETI_AGENT_AUTOPILOT_BITGET_MARKET` | config | Futures product for scheduled live trading (default `usdt-futures`). Spot is intentionally not accepted for live autopilot. |
+| `ETI_AGENT_AUTOPILOT_LEVERAGE` | config | Scheduled futures leverage (default `1`, clamped to 1–20). |
+| `ETI_AGENT_AUTOPILOT_MARGIN_MODE` | config | Scheduled futures margin mode: `isolated` (default) or `crossed`. |
 | `ETI_AGENT_AUTOPILOT_SYMBOLS` | config | Comma-separated symbols evaluated by the agent autopilot. Default: BTCUSDT,ETHUSDT,SOLUSDT. |
 | `ETI_AGENT_AUTOPILOT_INTERVAL` | config | Market timeframe used by the autopilot (default 15m). |
 | `ETI_AGENT_AUTOPILOT_MAX_PER_CYCLE` | config | Maximum symbols evaluated per style cycle (default 2). |
-| `ETI_AGENT_AUTOPILOT_MIN_CONFIDENCE` | config | Minimum Commander confidence required before an internal-paper order (default 0.65; heuristic, not a win probability). |
-| `ETI_AGENT_AUTOPILOT_MIN_AGREEMENT` | config | Minimum directional consensus agreement required before an internal-paper order (default 0.65). |
-| `ETI_AGENT_AUTOPILOT_MAX_POSITIONS` | config | Maximum open internal-paper positions managed by this autopilot (default 3). |
-| `ETI_AGENT_AUTOPILOT_STRATEGIES` | config | Comma-separated Omnisignal strategies evaluated by the autopilot (default scalp,intraday,swing,position). |
-| `ETI_AGENT_AUTOPILOT_MIN_STRATEGY_AGREEMENT` | config | Minimum number of configured strategies that must produce an aligned tradeable decision (default 3). |
+| `ETI_AGENT_AUTOPILOT_MIN_CONFIDENCE` | config | Minimum Commander confidence required before an eligible order (default 0.65; heuristic, not a win probability). |
+| `ETI_AGENT_AUTOPILOT_MIN_AGREEMENT` | config | Minimum directional consensus agreement required before an eligible order (default 0.65). |
+| `ETI_AGENT_AUTOPILOT_MAX_POSITIONS` | config | Maximum open positions managed by the autopilot (default 3). |
+| `ETI_AGENT_AUTOPILOT_STRATEGIES` | config | Legacy strategy-list setting; scheduled cycles now select `scalp` for the one-minute profile and `intraday` for the fifteen-minute profile. |
+| `ETI_AGENT_AUTOPILOT_MIN_STRATEGY_AGREEMENT` | config | Minimum aligned strategy count; the active scalp/day profile requires its single matching strategy (1). |
 | `ETI_AGENT_AUTOPILOT_MIN_OMNI_CONFIDENCE` | config | Minimum Omnisignal confidence score on its 0–100 heuristic scale (default 60; not a win probability). |
 | `ETI_ALPHA_KV` | binding | KV namespace for Global Alpha (falls back to ETI_EXECUTION_LOG). |
 | `ETI_ALPHA_TOKEN` | secret | Token for Global Alpha write routes (falls back to ETI_EXECUTION_TOKEN). |
@@ -98,7 +105,12 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ETI_KILL_SWITCH` | config | `true` refuses every order immediately (HTTP 423). |
 | `ETI_LIVE_TRADING_ENABLED` | config | Reported only. Live trading is disabled in this build regardless (`/api/orders/live` returns 423). |
 | `GITHUB_TOKEN` | secret | Optional GitHub token with no permissions, lifting the 60 requests/hour limit for crypto development-activity data. |
-| `OANDA_ACCOUNT_ID` | secret | OANDA v20 account identifier used by the Worker for account snapshots, account-listed instruments, pricing and order execution. |\n| `OANDA_API_TOKEN` | secret | OANDA v20 API bearer token. Keep it server-side; the live adapter only requests account, pricing, instrument and order endpoints. |\n| `OANDA_EGRESS_VERIFIED` | config | Must be `true` before OANDA live orders are available; set only after verifying Worker-to-OANDA connectivity. Defaults to `false`. |\n| `OANDA_ENVIRONMENT` | config | `live` (default) or `practice`; practice accounts cannot submit through the live adapter. |\n| `OANDA_LIVE_ENABLED` | config | `true` enables OANDA live orders only when credentials, verified egress, account instrument availability, fresh pricing and the ETI master execution gate also pass. Defaults to `false`. |\n| `REDIS_URL` | config | `redis://[:password@]host:port/db` for the Python cache and task queue; blank disables them. |
+| `OANDA_ACCOUNT_ID` | secret | OANDA v20 account identifier used by the Worker for account snapshots, account-listed instruments, pricing and order execution. |
+| `OANDA_API_TOKEN` | secret | OANDA v20 API bearer token. Keep it server-side; the live adapter only requests account, pricing, instrument and order endpoints. |
+| `OANDA_EGRESS_VERIFIED` | config | Must be `true` before OANDA live orders are available; set only after verifying Worker-to-OANDA connectivity. Defaults to `false`. |
+| `OANDA_ENVIRONMENT` | config | `live` (default) or `practice`; practice accounts cannot submit through the live adapter. |
+| `OANDA_LIVE_ENABLED` | config | `true` enables OANDA live orders only when credentials, verified egress, account instrument availability, fresh pricing and the ETI master execution gate also pass. Defaults to `false`. |
+| `REDIS_URL` | config | `redis://[:password@]host:port/db` for the Python cache and task queue; blank disables them. |
 | `ETI_MANAGE_ACCOUNTS` | config | Accounts whose open positions the scheduled run monitors. |
 | `ETI_MANAGE_AUTOCLOSE` | config | `true` lets the monitor close positions on confirmed invalidation. |
 | `ETI_MANAGE_STRATEGY` | config | Strategy used by the position monitor. |
