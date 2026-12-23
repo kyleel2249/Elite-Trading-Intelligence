@@ -50,6 +50,10 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.analytics.FirebaseAnalytics
 import com.sigmael.bot.data.ApiConnectivity
 import com.sigmael.bot.data.WorkerApiClient
+import com.sigmael.bot.data.NativeDashboard
+import com.sigmael.bot.domain.MarketBar
+import com.sigmael.bot.domain.TechnicalSignalEngine
+import com.sigmael.bot.ui.MarketSparkline
 import kotlinx.coroutines.launch
 
 private val Ink = Color(0xFF07111F)
@@ -84,6 +88,7 @@ private enum class Destination(val label: String, val glyph: String) {
 private fun SigmaelApp() {
     var selected by remember { mutableStateOf(Destination.HOME) }
     var connection by remember { mutableStateOf(ApiConnectivity(false, "Checking Worker API…")) }
+    var dashboard by remember { mutableStateOf<NativeDashboard?>(null) }
     var checking by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -100,7 +105,14 @@ private fun SigmaelApp() {
         if (checking) return
         checking = true
         scope.launch {
-            connection = workerApi.checkProviders()
+            val result = runCatching { workerApi.loadDashboard("BTCUSDT") }
+            result.onSuccess { loaded ->
+                dashboard = loaded
+                val available = loaded.ticker != null || loaded.providers.isNotEmpty()
+                connection = ApiConnectivity(available, if (available) "Live public market and agent services responding" else loaded.warnings.firstOrNull() ?: "Worker API did not return verified data")
+            }.onFailure { error ->
+                connection = ApiConnectivity(false, error.message?.take(120) ?: "Worker API unavailable")
+            }
             checking = false
         }
     }
@@ -133,10 +145,10 @@ private fun SigmaelApp() {
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp)) {
                 when (selected) {
-                    Destination.HOME -> HomeScreen(connection, checking) { refresh() }
-                    Destination.TRADE -> TradeScreen()
-                    Destination.AGENTS -> AgentsScreen(connection)
-                    Destination.REPORTS -> ReportsScreen()
+                    Destination.HOME -> HomeScreen(connection, checking, dashboard) { refresh() }
+                    Destination.TRADE -> TradeScreen(dashboard)
+                    Destination.AGENTS -> AgentsScreen(connection, dashboard)
+                    Destination.REPORTS -> ReportsScreen(dashboard)
                 }
             }
         }
@@ -174,72 +186,114 @@ private fun NativeTopBar(connection: ApiConnectivity, onRefresh: () -> Unit, onU
 }
 
 @Composable
-private fun HomeScreen(connection: ApiConnectivity, checking: Boolean, onRefresh: () -> Unit) {
+private fun HomeScreen(connection: ApiConnectivity, checking: Boolean, dashboard: NativeDashboard?, onRefresh: () -> Unit) {
     Eyebrow("OVERVIEW")
     Text("Your trading command centre", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Color.White)
     Spacer(Modifier.height(6.dp))
-    Text("Native Android experience · live service connectivity", fontSize = 13.sp, color = Muted)
-    Spacer(Modifier.height(20.dp))
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
-        Column(Modifier.fillMaxWidth().padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("SYSTEM CONNECTION", fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold, color = Muted)
-                Spacer(Modifier.weight(1f))
-                Text(if (connection.connected) "CONNECTED" else "NOT VERIFIED", color = if (connection.connected) Positive else Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(13.dp))
-            Text(connection.detail, fontSize = 14.sp, color = Color.White)
-            Spacer(Modifier.height(14.dp))
-            Button(onClick = onRefresh, enabled = !checking, colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Ink)) {
-                Text(if (checking) "Checking…" else "Refresh connection", fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-    Spacer(Modifier.height(16.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        MetricCard("TRADING MODE", "Server governed", "Execution permissions remain on the backend", Modifier.weight(1f))
-        MetricCard("APP TYPE", "Native Kotlin", "Jetpack Compose interface", Modifier.weight(1f))
-    }
-    Spacer(Modifier.height(12.dp))
-    InfoCard("Security first", "Exchange credentials and execution secrets are not stored in this Android app. Authenticated trading actions remain subject to server-side identity, risk, audit and exchange validation.")
-    Spacer(Modifier.height(12.dp))
-    InfoCard("Next modules", "Portfolio, positions, orders, agent decisions and reports will be connected through authenticated API contracts as those contracts are migrated and verified.")
-}
-
-@Composable
-private fun TradeScreen() {
-    Eyebrow("TRADING")
-    Text("Trade workspace", fontSize = 25.sp, fontWeight = FontWeight.Bold)
-    Spacer(Modifier.height(8.dp))
-    Text("Native trading workspace foundation", color = Muted, fontSize = 13.sp)
+    Text("Native Kotlin · live public market data · server-governed execution", fontSize = 13.sp, color = Muted)
     Spacer(Modifier.height(18.dp))
-    InfoCard("Execution gateway protected", "This screen does not submit orders or hold broker keys. Order entry will only be enabled after the native client has a verified authenticated session and the existing server-side execution gates.")
+    MarketPanel(dashboard)
     Spacer(Modifier.height(12.dp))
-    InfoCard("Market data", "Market snapshots and instrument-specific data will be displayed here from verified exchange adapters. No synthetic prices or placeholder P/L are shown as live data.")
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        MetricCard("AGENT COUNCIL", dashboard?.agents?.size?.toString() ?: "—", "Server agent roster", Modifier.weight(1f))
+        MetricCard("DATA PROVIDERS", dashboard?.providers?.size?.toString() ?: "—", "Market adapters", Modifier.weight(1f))
+    }
+    Spacer(Modifier.height(12.dp))
+    InfoCard("SYSTEM CONNECTION", connection.detail + if (checking) " · refreshing" else "")
+    Spacer(Modifier.height(12.dp))
+    InfoCard("Execution authority", "Agent recommendations and Kotlin analysis are informational. The Worker remains the sole execution authority and enforces identity, risk approval, audit and exchange validation.")
+    dashboard?.warnings?.takeIf { it.isNotEmpty() }?.let { InfoCard("Data quality notices", it.joinToString("\n")) }
 }
 
 @Composable
-private fun AgentsScreen(connection: ApiConnectivity) {
+private fun TradeScreen(dashboard: NativeDashboard?) {
+    Eyebrow("MARKETS")
+    Text("Market workspace", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+    Spacer(Modifier.height(8.dp))
+    Text("BTCUSDT perpetual · 15-minute candles · public market feed", color = Muted, fontSize = 13.sp)
+    Spacer(Modifier.height(16.dp))
+    MarketPanel(dashboard)
+    Spacer(Modifier.height(12.dp))
+    InfoCard("Order execution", "Order entry remains disabled. The current Worker reports live trading disabled; authenticated paper/testnet session integration is required before enabling native order actions.")
+}
+
+@Composable
+private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard?) {
     Eyebrow("INTELLIGENCE")
     Text("Agent council", fontSize = 25.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(8.dp))
-    Text("Multi-agent analysis and oversight", color = Muted, fontSize = 13.sp)
-    Spacer(Modifier.height(18.dp))
-    InfoCard("API availability", if (connection.connected) "The Worker provider endpoint is responding. Agent roster and decision data require their own validated API mapping." else "Agent data is not displayed until the Worker API connection is available.")
-    Spacer(Modifier.height(12.dp))
-    InfoCard("Decision governance", "Agent recommendations remain analytical. The backend Commander and Risk Manager remain authoritative for execution approval.")
+    Text("Live server roster · recommendations do not execute trades", color = Muted, fontSize = 13.sp)
+    Spacer(Modifier.height(16.dp))
+    val agents = dashboard?.agents.orEmpty()
+    if (agents.isEmpty()) InfoCard("Agent roster unavailable", connection.detail)
+    agents.forEach { agent ->
+        InfoCard(agent.name.ifBlank { agent.id }, agent.mandate.ifBlank { "No mandate description provided." })
+        Spacer(Modifier.height(9.dp))
+    }
+    InfoCard("Decision governance", "The backend Commander coordinates recommendations. Risk Manager rejection is binding; Kotlin UI calculations cannot approve or submit orders.")
 }
 
 @Composable
-private fun ReportsScreen() {
+private fun ReportsScreen(dashboard: NativeDashboard?) {
     Eyebrow("PERFORMANCE")
-    Text("Reports & history", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+    Text("Reports & data quality", fontSize = 25.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(8.dp))
-    Text("Performance reporting workspace", color = Muted, fontSize = 13.sp)
-    Spacer(Modifier.height(18.dp))
-    InfoCard("Verified reporting only", "Reports, fills, realised P/L and portfolio history will be rendered from authenticated server responses. The app will not fabricate performance figures when data is unavailable.")
+    Text("Verified service and market-data status", color = Muted, fontSize = 13.sp)
+    Spacer(Modifier.height(16.dp))
+    InfoCard("Market feed", dashboard?.ticker?.let { "Latest " + it.symbol + ": " + formatPrice(it.lastPrice) + " · " + it.provider } ?: "No verified quote is currently available.")
+    Spacer(Modifier.height(10.dp))
+    InfoCard("Provider health", dashboard?.providers?.joinToString("\n") { it.id + ": " + (it.lastStatus?.toString() ?: "not yet checked") + (it.lastError?.let { err -> " · " + err } ?: "") } ?: "Provider registry has not loaded.")
+    Spacer(Modifier.height(10.dp))
+    InfoCard("Private trading history", "Positions, orders and realised P/L require an authenticated native session contract. The existing portfolio ledger remains server-side; no account figures are fabricated.")
 }
 
+@Composable
+private fun MarketPanel(dashboard: NativeDashboard?) {
+    val ticker = dashboard?.ticker
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.fillMaxWidth().padding(17.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(ticker?.symbol ?: "BTCUSDT", fontSize = 12.sp, color = Muted, fontWeight = FontWeight.Bold)
+                    Text("PERPETUAL · LIVE PUBLIC FEED", fontSize = 9.sp, color = Muted, letterSpacing = .8.sp)
+                }
+                Text(ticker?.provider?.uppercase() ?: "NO FEED", fontSize = 10.sp, color = Accent, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(10.dp))
+            if (ticker == null) {
+                Text("Market quote unavailable", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(dashboard?.warnings?.firstOrNull() ?: "Refresh to request a verified exchange snapshot.", color = Muted, fontSize = 12.sp)
+            } else {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(formatPrice(ticker.lastPrice), fontSize = 27.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Spacer(Modifier.width(10.dp))
+                    Text(String.format(java.util.Locale.US, "%+.2f%%", ticker.priceChangePercent), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (ticker.priceChangePercent >= 0) Positive else Color(0xFFFF7B83))
+                }
+                Spacer(Modifier.height(10.dp))
+                if (!dashboard?.candles.isNullOrEmpty()) MarketSparkline(dashboard!!.candles)
+                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text("24h High  " + formatPrice(ticker.highPrice), color = Muted, fontSize = 10.sp)
+                    Text("24h Low  " + formatPrice(ticker.lowPrice), color = Muted, fontSize = 10.sp)
+                }
+                Spacer(Modifier.height(5.dp))
+                Text("Volume  " + String.format(java.util.Locale.US, "%.3f", ticker.volume), color = Muted, fontSize = 10.sp)
+                val assessment = remember(dashboard?.candles) { TechnicalSignalEngine.assess(dashboard?.candles.orEmpty().map { MarketBar(it.openedAt, it.open, it.high, it.low, it.close, it.volume) }) }
+                Spacer(Modifier.height(12.dp))
+                Surface(color = PanelRaised, shape = RoundedCornerShape(12.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        Text("KOTLIN TECHNICAL ASSESSMENT", fontSize = 9.sp, letterSpacing = 1.sp, color = Accent, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(5.dp))
+                        Text(assessment.bias.toString() + " · " + assessment.regime.toString(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("RSI " + (assessment.rsi?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "—") + " · Confidence " + String.format(java.util.Locale.US, "%.0f%%", assessment.confidence * 100), color = Muted, fontSize = 11.sp)
+                        Text("Analytical only · not a trade instruction", color = Muted, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatPrice(value: Double): String = if (!value.isFinite()) "—" else String.format(java.util.Locale.US, "%,.2f", value)
 @Composable
 private fun MetricCard(title: String, value: String, detail: String, modifier: Modifier = Modifier) {
     Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
