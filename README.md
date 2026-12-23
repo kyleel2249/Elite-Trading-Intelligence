@@ -350,7 +350,7 @@ ETI paper/testnet execution uses ETI Internal Paper, Alpaca Paper (`paper-api.al
 Every order is checked inside the Worker, in this order, before a broker is contacted. A refusal at any step never reaches the broker and is written to the audit log with the reason.
 
 1. **Kill switch** (`ETI_KILL_SWITCH=true`) refuses everything with `423`.
-2. **Bearer auth** (`ETI_EXECUTION_TOKEN`), and the `ETI_EXECUTION_LOG` KV binding must exist so every outcome can be audited.
+2. **Bearer auth** (`ETI_EXECUTION_TOKEN`), and the D1-backed audit store (`ETI_PORTFOLIO_DB`) must be available so every outcome can be audited.
 3. **Valid order**: broker, symbol, buy/sell, market/limit, positive quantity, limit price rules, a unique `clientOrderId`, `riskConfirmed:true` and a complete `executionSource`.
 4. **Quantity cap**: `ETI_MAX_ORDER_QUANTITY` (default 100).
 5. **Broker configured**: paper/testnet credentials present.
