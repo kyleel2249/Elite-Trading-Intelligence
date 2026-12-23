@@ -61,6 +61,7 @@ import com.sigmael.bot.domain.MarketSnapshot
 import com.sigmael.bot.domain.MultiTimeframeEngine
 import com.sigmael.bot.domain.WalkForwardConfig
 import com.sigmael.bot.domain.WalkForwardEngine
+import com.sigmael.bot.domain.ResearchRiskAnalytics
 import com.sigmael.bot.domain.TechnicalSignalEngine
 import com.sigmael.bot.ui.MarketSparkline
 import kotlinx.coroutines.launch
@@ -274,6 +275,9 @@ private fun ReportsScreen(dashboard: NativeDashboard?) {
             WalkForwardEngine.run(bars, WalkForwardConfig(trainingBars = 180, testingBars = 60, stepBars = 60))
         }.getOrNull()
     }
+    val riskMetrics = remember(backtest?.trades) {
+        backtest?.let { ResearchRiskAnalytics.calculate(it.trades) }
+    }
     val multiTimeframe = remember(dashboard?.timeframeCandles, dashboard?.receivedAtMillis) {
         runCatching {
             val source = dashboard ?: error("Public market data not loaded")
@@ -308,6 +312,17 @@ private fun ReportsScreen(dashboard: NativeDashboard?) {
                 "Profit factor: ${it.profitFactor?.let { pf -> String.format(java.util.Locale.US, "%.2f", pf) } ?: "n/a"}\n" +
                 "Assumed fees: 5 bps/side · slippage: 2 bps/side. Research only."
         } ?: "A minimum history window is required. Backtest results will appear when enough valid public candles are available."
+    )
+    Spacer(Modifier.height(10.dp))
+    InfoCard(
+        "Research trade-risk diagnostics",
+        riskMetrics?.let {
+            "Sample: ${it.tradeCount} trades · Wins/losses: ${it.wins}/${it.losses}\n" +
+                "Expectancy: ${String.format(java.util.Locale.US, "%.2f%%", it.expectancyPct)} · " +
+                "Max consecutive losses: ${it.maxConsecutiveLosses}\n" +
+                "Average win: ${String.format(java.util.Locale.US, "%.2f%%", it.averageWinPct)} · " +
+                "Average loss: ${String.format(java.util.Locale.US, "%.2f%%", it.averageLossPct)}"
+        } ?: "Risk diagnostics appear after a valid research backtest. These metrics are not portfolio risk approval."
     )
     Spacer(Modifier.height(10.dp))
     InfoCard(
