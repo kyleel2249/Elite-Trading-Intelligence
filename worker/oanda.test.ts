@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { loadOandaMarket, oandaBase, placeOandaLiveOrder } from "./oanda.ts";
+import { isOandaInstrumentCode, loadOandaMarket, oandaBase, placeOandaLiveOrder } from "./oanda.ts";
 
 function kv(){const data=new Map<string,string>();return {data,async get(k:string){return data.get(k)??null;},async put(k:string,v:string){data.set(k,v);}};}
 test("OANDA accepts account-style FX crosses, metals and CFD index codes",()=>{

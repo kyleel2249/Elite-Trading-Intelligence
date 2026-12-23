@@ -77,7 +77,7 @@ export async function placeOandaLiveOrder(env:OandaEnv,body:any,deps:OandaDeps={
  if(!env.OANDA_API_TOKEN||!env.OANDA_ACCOUNT_ID||!kv)return respond({ok:false,error:"oanda_credentials_or_audit_missing",broker_contacted:false},503);
  if(!isOandaInstrumentCode(instrument)||!["buy","sell"].includes(side)||!["limit","market"].includes(type)||!(qty>0)||!/^eti[a-f0-9]{8,32}$/i.test(oid)||body?.riskConfirmed!==true||!(reference>0))return respond({ok:false,error:"invalid_oanda_order"},400);
  if(type==="limit"&&!(price>0))return respond({ok:false,error:"invalid_limit_price"},400);
- const stop=num(body?.plan?.stop);if(!(stop>0))return respond({ok:false,error:"protective_stop_required"},400);
+ const stop=num(body?.plan?.stop);if(body?.tradeSide!=="close"&&!(stop>0))return respond({ok:false,error:"protective_stop_required"},400);
  const source=body?.executionSource;if(!source||!["manual_user","strategy","system","automation"].includes(source.actorType)||typeof source.actorId!=="string"||!source.actorId.trim()||typeof source.sourceName!=="string"||!source.sourceName.trim())return respond({ok:false,error:"execution_source_required"},400);
  const stamp=num(body?.referencePriceTimestamp),stampMs=stamp<1e12?stamp*1000:stamp;
  if(!(stampMs>0&&stampMs<=now&&now-stampMs<=30000))return respond({ok:false,error:"market_data_stale",broker_contacted:false},409);
