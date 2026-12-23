@@ -155,7 +155,7 @@ jobs:
           fs.writeFileSync("/tmp/eti-worker-secrets.json", JSON.stringify(secrets), { mode: 0o600 });
           NODE
           # Deploy Worker code and supported secrets without optional external integrations.
-          npx --yes wrangler@4.148.0 deploy --name sigmael-auto-trade --keep-vars --secrets-file "$secrets_file"
+          npx --yes wrangler@4.148.0 deploy --name sigmael-auto-trade --secrets-file "$secrets_file"
           # Record the actual successful Worker deployment time, not workflow start time.
           echo "ETI_WORKER_DEPLOYED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
 
