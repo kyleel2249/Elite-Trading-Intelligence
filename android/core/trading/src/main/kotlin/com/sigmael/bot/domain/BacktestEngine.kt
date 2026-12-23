@@ -4,13 +4,21 @@ data class BacktestConfig(
     val fastEmaPeriod: Int = 9,
     val slowEmaPeriod: Int = 21,
     val feeBpsPerSide: Double = 5.0,
-    val slippageBpsPerSide: Double = 2.0
+    val slippageBpsPerSide: Double = 2.0,
+    val spreadBpsPerSide: Double = 0.0,
+    val marketImpactBpsPerSide: Double = 0.0,
+    val fundingCostBpsPer8h: Double = 0.0,
+    val assumedFillFraction: Double = 1.0
 ) {
     init {
         require(fastEmaPeriod >= 2)
         require(slowEmaPeriod > fastEmaPeriod)
         require(feeBpsPerSide.isFinite() && feeBpsPerSide in 0.0..500.0)
         require(slippageBpsPerSide.isFinite() && slippageBpsPerSide in 0.0..500.0)
+        require(spreadBpsPerSide.isFinite() && spreadBpsPerSide in 0.0..500.0)
+        require(marketImpactBpsPerSide.isFinite() && marketImpactBpsPerSide in 0.0..500.0)
+        require(fundingCostBpsPer8h.isFinite() && fundingCostBpsPer8h in 0.0..500.0)
+        require(assumedFillFraction.isFinite() && assumedFillFraction in 0.01..1.0)
     }
 }
 
@@ -20,7 +28,9 @@ data class BacktestTrade(
     val exitTimeMillis: Long,
     val entryPrice: Double,
     val exitPrice: Double,
-    val netReturnPct: Double
+    val netReturnPct: Double,
+    val fillFraction: Double = 1.0,
+    val fundingCostPct: Double = 0.0
 )
 
 data class BacktestResult(
@@ -38,15 +48,22 @@ data class BacktestResult(
 /**
  * Long/short EMA crossover research backtest.
  * Signals are calculated on a completed candle and filled at the next candle open.
- * Fees and slippage are charged on both entry and exit. No broker calls or orders.
+ * Fees, slippage, spread and market impact are charged on both sides. A conservative
+ * funding reserve is applied per eight-hour holding period. Partial fills scale exposure.
+ * Funding is a configurable estimate, not historical exchange funding data. No broker calls.
  */
 object BacktestEngine {
     fun run(bars: List<MarketBar>, config: BacktestConfig = BacktestConfig(), startingEquity: Double = 10_000.0): BacktestResult {
         require(startingEquity.isFinite() && startingEquity > 0.0)
         val valid = bars.filter { it.isValid() }.distinctBy { it.openedAtMillis }.sortedBy { it.openedAtMillis }
         require(valid.size >= config.slowEmaPeriod + 3) { "Insufficient valid bars for backtest." }
-        val cost = (config.feeBpsPerSide + config.slippageBpsPerSide) / 10_000.0
+        val cost = (config.feeBpsPerSide + config.slippageBpsPerSide +
+            config.spreadBpsPerSide + config.marketImpactBpsPerSide) / 10_000.0
         val roundTripCost = 2.0 * cost
+        fun fundingCost(entry: Long, exit: Long): Double {
+            val heldHours = ((exit - entry).coerceAtLeast(0L)).toDouble() / 3_600_000.0
+            return config.fundingCostBpsPer8h / 10_000.0 * (heldHours / 8.0)
+        }
         var equity = startingEquity
         var peak = equity
         var maxDrawdown = 0.0
@@ -64,9 +81,11 @@ object BacktestEngine {
             if (desired != position) {
                 if (position != StrategySignal.FLAT) {
                     val gross = if (position == StrategySignal.LONG) nextBar.open / entryPrice - 1.0 else entryPrice / nextBar.open - 1.0
-                    val net = gross - roundTripCost
-                    equity *= (1.0 + net).coerceAtLeast(0.0)
-                    trades += BacktestTrade(position, entryTime, nextBar.openedAtMillis, entryPrice, nextBar.open, net * 100.0)
+                    val funding = fundingCost(entryTime, nextBar.openedAtMillis)
+                    val net = gross - roundTripCost - funding
+                    equity *= (1.0 + config.assumedFillFraction * net).coerceAtLeast(0.0)
+                    trades += BacktestTrade(position, entryTime, nextBar.openedAtMillis, entryPrice, nextBar.open, net * 100.0,
+                        config.assumedFillFraction, funding * 100.0)
                     peak = maxOf(peak, equity)
                     maxDrawdown = maxOf(maxDrawdown, if (peak > 0.0) (peak - equity) / peak else 0.0)
                     equityReturns += net
@@ -81,9 +100,11 @@ object BacktestEngine {
         if (position != StrategySignal.FLAT) {
             val last = valid.last()
             val gross = if (position == StrategySignal.LONG) last.close / entryPrice - 1.0 else entryPrice / last.close - 1.0
-            val net = gross - roundTripCost
-            equity *= (1.0 + net).coerceAtLeast(0.0)
-            trades += BacktestTrade(position, entryTime, last.openedAtMillis, entryPrice, last.close, net * 100.0)
+            val funding = fundingCost(entryTime, last.openedAtMillis)
+            val net = gross - roundTripCost - funding
+            equity *= (1.0 + config.assumedFillFraction * net).coerceAtLeast(0.0)
+            trades += BacktestTrade(position, entryTime, last.openedAtMillis, entryPrice, last.close, net * 100.0,
+                config.assumedFillFraction, funding * 100.0)
             peak = maxOf(peak, equity)
             maxDrawdown = maxOf(maxDrawdown, if (peak > 0.0) (peak - equity) / peak else 0.0)
             equityReturns += net
@@ -104,7 +125,8 @@ object BacktestEngine {
             notes = listOf(
                 "Research only; not a forecast or order instruction.",
                 "Signals use completed candles and enter at the following candle open.",
-                "Fees and slippage are estimates; funding, spread, latency and market impact are not modelled.",
+                "Fees, slippage, spread and market impact are configurable estimates; funding is a flat eight-hour reserve, not historical funding data.",
+                "Partial fills scale deployed exposure using the configured assumed fill fraction; queue position and actual fill paths are not simulated.",
                 "No out-of-sample validation is implied by this single backtest."
             )
         )
