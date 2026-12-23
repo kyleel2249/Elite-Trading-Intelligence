@@ -30,7 +30,7 @@ test("Bitget spot market buy sends quote-denominated size and records live execu
 
 test("Bitget futures configures isolated margin and leverage before submitting a futures order",async()=>{
  const kv=store(),env={...baseEnv,ETI_EXECUTION_LOG:kv};const calls:any[]=[];
- const r=await placeBitgetLiveOrder(env,orderBody({bitgetMarket:"usdt-futures",side:"sell",quantity:0.02,leverage:25,marginMode:"isolated",marginCoin:"USDT",referencePrice:65000}),{now:()=>1700000000000,fetchImpl:(async(url:any,init:any)=>{calls.push({url,body:init.body?JSON.parse(init.body):null});return String(url).includes("/mix/account/account?")?new Response(JSON.stringify({code:"00000",data:{marginMode:"isolated"}})):ok();}) as any});
+ const r=await placeBitgetLiveOrder(env,orderBody({bitgetMarket:"usdt-futures",side:"sell",quantity:0.02,leverage:25,marginMode:"isolated",marginCoin:"USDT",referencePrice:65000,plan:{stop:66000,tp1:63000,tp2:62000,tp3:61000}}),{now:()=>1700000000000,fetchImpl:(async(url:any,init:any)=>{calls.push({url,body:init.body?JSON.parse(init.body):null});return String(url).includes("/mix/account/account?")?new Response(JSON.stringify({code:"00000",data:{marginMode:"isolated"}})):ok();}) as any});
  assert.equal(r.status,201);assert.equal(calls.length,3);
  assert.match(calls[0].url,/mix\/account\/account\?/);assert.equal(calls[0].body,null);
  assert.match(calls[1].url,/set-leverage$/);assert.equal(calls[1].body.leverage,"25");
@@ -39,7 +39,7 @@ test("Bitget futures configures isolated margin and leverage before submitting a
 
 test("Bitget isolated hedge-mode futures sets equal long and short leverage without changing margin mode",async()=>{
  const kv=store(),env={...baseEnv,ETI_EXECUTION_LOG:kv};const calls:any[]=[];
- const r=await placeBitgetLiveOrder(env,orderBody({bitgetMarket:"usdt-futures",quantity:0.01,leverage:40,marginMode:"isolated",referencePrice:60000}),{now:()=>1700000000000,fetchImpl:(async(url:any,init:any)=>{calls.push({url,body:init.body?JSON.parse(init.body):null});return String(url).includes("/mix/account/account?")?new Response(JSON.stringify({code:"00000",data:{marginMode:"isolated",posMode:"hedge_mode"}})):ok();}) as any});
+ const r=await placeBitgetLiveOrder(env,orderBody({bitgetMarket:"usdt-futures",quantity:0.01,leverage:40,marginMode:"isolated",referencePrice:60000,plan:{stop:59000,tp1:62000,tp2:63000,tp3:64000}}),{now:()=>1700000000000,fetchImpl:(async(url:any,init:any)=>{calls.push({url,body:init.body?JSON.parse(init.body):null});return String(url).includes("/mix/account/account?")?new Response(JSON.stringify({code:"00000",data:{marginMode:"isolated",posMode:"hedge_mode"}})):ok();}) as any});
  assert.equal(r.status,201);assert.equal(calls.length,3);
  assert.equal(calls[1].body.longLeverage,"40");assert.equal(calls[1].body.shortLeverage,"40");assert.equal(calls[1].body.leverage,undefined);
 });
@@ -51,6 +51,12 @@ test("Bitget cross and isolated margin orders use the correct classic V2 endpoin
   assert.equal(r.status,201);assert.ok(seen.url.includes(market==="margin-crossed"?"/margin/crossed/place-order":"/margin/isolated/place-order"));
   assert.equal(seen.body.quoteSize,"45");assert.equal(seen.body.loanType,"normal");
  }
+});
+
+test("Bitget futures rejects entries without exchange-attached protection",async()=>{
+ const kv=store(),env={...baseEnv,ETI_EXECUTION_LOG:kv};let calls=0;
+ const r=await placeBitgetLiveOrder(env,orderBody({bitgetMarket:"usdt-futures",referencePrice:100,quantity:1}),{now:()=>1700000000000,fetchImpl:(async()=>{calls++;return ok();}) as any});
+ assert.equal(r.status,400);assert.equal((await r.json() as any).error,"protective_levels_required");assert.equal(calls,0);
 });
 
 test("Bitget futures rejects stop-loss and take-profit levels on the wrong side of entry",async()=>{
