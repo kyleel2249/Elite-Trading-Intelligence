@@ -31,8 +31,11 @@ export class D1KvAdapter {
     return { keys: rows.results.slice(0, limit).map(row => ({ name: row.key })), list_complete: !more, ...(more ? { cursor: String(offset + limit) } : {}) };
   }
 }
+const adapters = new WeakMap<object, D1KvAdapter>();
 export function withD1KvCompatibility<T extends Record<string, any>>(env: T): T {
-  if (!env.ETI_PORTFOLIO_DB || typeof env.ETI_PORTFOLIO_DB.prepare !== "function") return env;
-  const adapter = new D1KvAdapter(env.ETI_PORTFOLIO_DB);
+  const db = env.ETI_PORTFOLIO_DB;
+  if (!db || typeof db.prepare !== "function") return env;
+  let adapter = adapters.get(db as object);
+  if (!adapter) { adapter = new D1KvAdapter(db); adapters.set(db as object, adapter); }
   return new Proxy(env, { get(target, property, receiver) { if (property === "ETI_EXECUTION_LOG") return adapter; return Reflect.get(target, property, receiver); } });
 }
