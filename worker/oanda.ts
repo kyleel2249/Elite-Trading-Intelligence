@@ -129,7 +129,8 @@ export async function placeOandaLiveOrder(env:OandaEnv,body:any,deps:OandaDeps={
  try{
   let sent:any,fill:any=null,created:any=null;
   if(closing){
-   const closeBody:any=side==="sell"?{longUnits:signedUnits,longClientExtensions:{id:oid}}:{shortUnits:signedUnits,shortClientExtensions:{id:oid}};
+   const closeUnits=units.toFixed(precision);
+   const closeBody:any=side==="sell"?{longUnits:closeUnits,longClientExtensions:{id:oid}}:{shortUnits:closeUnits,shortClientExtensions:{id:oid}};
    sent=await request(env,`/v3/accounts/${account}/positions/${encodeURIComponent(instrument)}/close`,{method:"PUT",body:json(closeBody)},deps);
    fill=sent.longOrderFillTransaction??sent.shortOrderFillTransaction??null;
    created=sent.longOrderCreateTransaction??sent.shortOrderCreateTransaction??null;
