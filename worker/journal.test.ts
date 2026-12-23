@@ -119,6 +119,7 @@ test("api: auth required, append-only (PUT/PATCH/DELETE 405), manual/note/analys
   const sum = await (await call("GET", "/summary")).json() as any; assert.equal(sum.verification.ok, true); assert.equal(sum.stats.performance.losses, 1);
   const csv = await (await call("GET", "/export?format=csv")).text(); assert.match(csv, /^trade_id,status/); assert.match(csv, /loss/);
   assert.equal((await (await call("GET", "/export")).json() as any).entries.length, 3);
+  const pdf = await call("GET", "/export?format=pdf"); assert.equal(pdf.status, 200); assert.match(pdf.headers.get("content-type")!, /application\\/pdf/); assert.match(pdf.headers.get("content-disposition")!, /sigmael-execution-log-.*\\.pdf/); assert.equal((await pdf.arrayBuffer()).byteLength > 100, true);
   assert.equal((await call("GET", "/entries?kind=bogus")).status, 400);
 });
 test("api: no storage bound answers 503, never a silent success", async () => {
