@@ -60,7 +60,7 @@ object WalkForwardEngine {
             var peak = 1.0
             var drawdown = 0.0
             testTrades.forEach { trade ->
-                equity *= (1.0 + trade.netReturnPct / 100.0).coerceAtLeast(0.0)
+                equity *= (1.0 + trade.fillFraction * trade.netReturnPct / 100.0).coerceAtLeast(0.0)
                 peak = maxOf(peak, equity)
                 drawdown = maxOf(drawdown, if (peak > 0.0) (peak - equity) / peak else 0.0)
             }
@@ -91,7 +91,8 @@ object WalkForwardEngine {
                 "Out-of-sample test windows are chronological and non-overlapping.",
                 "The fixed strategy parameters are not optimized on training windows.",
                 "Training bars are used only for indicator warm-up; trades entered before a test window are excluded.",
-                "Fees and slippage are estimates; funding, spread, market impact and latency are not modelled.",
+                "Each fold uses the same configurable fee, slippage, spread, market-impact, funding-reserve and partial-fill assumptions as its backtest.",
+                "Funding is a flat estimate rather than historical exchange funding; latency and actual fill paths are not simulated.",
                 "Research only; no broker requests or execution permission."
             )
         )
