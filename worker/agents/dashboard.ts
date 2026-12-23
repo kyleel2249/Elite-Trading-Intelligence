@@ -36,7 +36,7 @@ body[data-mode=demo] .m-live,body[data-mode=live] .m-demo{display:none}.result{b
 <h2>Run the council</h2>
 <div class='row'>
 <label>Symbol<input id='symbol' value='BTCUSDT' size='10'></label>
-<label>Interval<select id='interval'><option>5m</option><option>15m</option><option selected>1h</option><option>4h</option><option>1d</option></select></label>
+<label>Interval<select id='interval'><option>1m</option><option>5m</option><option>15m</option><option>30m</option><option selected>1h</option><option>4h</option><option>1d</option></select></label>
 <label>Benchmark (optional)<input id='bench' placeholder='ETHUSDT' size='10'></label>
 <label>Equity USD (needed for sizing)<input id='equity' type='number' min='0' placeholder='10000' size='10'></label>
 <label>Refresh every<select id='every'><option value='30'>30 s</option><option value='60' selected>60 s</option><option value='120'>120 s</option></select></label>
