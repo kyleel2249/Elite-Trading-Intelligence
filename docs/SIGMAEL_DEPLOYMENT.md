@@ -60,7 +60,7 @@ The Android workflow builds a debug APK on pushes that touch android sources. A 
 - Android application ID: com.sigmael.bot
 - Firebase google-services.json is already present in android/app.
 - Firebase Android app initialization is present. Configure Firebase Authentication providers and restrictive Firestore security rules in Firebase Console before using Firebase for private account data or authorization.
-- The Worker URL is a Gradle property named sigmaelWebUrl. The default is https://elite-trading-intelligence-eti.cintexatechnologies.workers.dev/. Override it at build time if the production Worker hostname differs.
+- The Worker URL is a Gradle property named sigmaelWebUrl. The default is https://sigmael-auto-trade.cintexatechnologies.workers.dev/. Override it at build time if the production Worker hostname differs.
 - Keep the same signing keystore for every release. Android will reject in-place updates signed by a different key. Never commit or share the keystore.
 
 ## Mobile navigation, updates and execution
