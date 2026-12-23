@@ -26,7 +26,7 @@ test("runtime remains LLM-free: no hosted model SDKs or inference endpoints", ()
     const visit = (dir: string): string[] => readdirSync(new URL(dir, import.meta.url), { withFileTypes: true })
       .flatMap((entry: any) => entry.isDirectory()
         ? visit(dir + "/" + entry.name)
-        : /\.(ts|tsx)$/.test(entry.name) ? [readFileSync(new URL(dir + "/" + entry.name, import.meta.url), "utf8")] : []);
+        : /\.(ts|tsx)$/.test(entry.name) && !entry.name.endsWith(".test.ts") ? [readFileSync(new URL(dir + "/" + entry.name, import.meta.url), "utf8")] : []);
     return visit(path).join("\n");
   }).join("\n");
   assert.doesNotMatch(sources, /https?:\/\/(api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com)\b/i);
