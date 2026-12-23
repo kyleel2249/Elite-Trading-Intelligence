@@ -112,7 +112,7 @@ test("dashboard serves an installable PWA manifest, root-scoped service worker a
   assert.equal(manifestResponse.status, 200);
   assert.match(manifestResponse.headers.get("content-type") || "", /application\/manifest\+json/);
   const manifest: any = await manifestResponse.json();
-  assert.equal(manifest.name, "ETI — Elite Trading Intelligence");
+  assert.equal(manifest.name, "Sigmael Auto Trade");
   assert.equal(manifest.display, "standalone");
   assert.equal(manifest.scope, "/");
   assert.ok(manifest.icons.some((x: any) => x.src === "/app-icon.svg"));
