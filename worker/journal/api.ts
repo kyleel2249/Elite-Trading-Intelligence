@@ -107,7 +107,7 @@ export async function handleJournal(req: Request, env: JournalApiEnv, now = Date
           "Previous: " + (e.prev || "GENESIS"), ""
         ].join("\n"))
       ].join("\n");
-      return new Response(buildTextPdf("Sigmael Auto Trade - Execution Log", lines, iso(now)), { headers: { ...H, "content-type": "application/pdf", "content-disposition": "attachment; filename=\\"sigmael-execution-log-" + new Date(now).toISOString().slice(0, 10) + ".pdf\\"" } });
+      return new Response(buildTextPdf("Sigmael Auto Trade - Execution Log", lines, iso(now)), { headers: { ...H, "content-type": "application/pdf", "content-disposition": 'attachment; filename="sigmael-execution-log-' + new Date(now).toISOString().slice(0, 10) + '.pdf"' } });
     }
     if (fmt === "csv") { const body = q.get("view") === "entries" ? entriesCsv(entries) : tradesCsv(buildTrades(entries)); return new Response(body, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="eti-journal-${q.get("view") === "entries" ? "entries" : "trades"}.csv"`, "cache-control": "no-store" } }); }
     return new Response(JSON.stringify({ exportedAt: now, storage: st.kind, truncated, entries }), { headers: { ...H, "content-disposition": 'attachment; filename="eti-journal.json"' } });
