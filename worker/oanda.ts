@@ -50,7 +50,8 @@ export async function loadOandaMarket(env:OandaEnv,symbol:string,interval:string
  let depth:Depth|null=null;
  if(bids.length&&asks.length){bids.sort((a,b)=>b[0]-a[0]);asks.sort((a,b)=>a[0]-b[0]);if(bids[0][0]<asks[0][0])depth={bids,asks};}
  if(!depth)throw new Error("oanda_executable_quote_unavailable");
- return {symbol,interval,candles,depth,provider:"oanda",fetchedAt:quoteTime,crossCheck:null,benchmark:null,failures:{}};
+ const lastPrice=(bids[0][0]+asks[0][0])/2;
+ return {symbol,interval,candles,depth,provider:"oanda",fetchedAt:quoteTime,lastPrice,crossCheck:null,benchmark:null,failures:{}};
 }
 export async function loadOandaAccount(env:OandaEnv,deps:OandaDeps={}){
  const id=encodeURIComponent(env.OANDA_ACCOUNT_ID??"");

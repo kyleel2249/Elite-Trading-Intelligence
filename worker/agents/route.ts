@@ -366,7 +366,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       catch (e) {
         return reply({ error: "market_data_unavailable", decision: "DATA_UNRELIABLE", detail: e instanceof AllProvidersFailed ? e.attempts.map((a) => `${a.provider}:${a.errorClass}`) : "loader_error", submitsOrder: false }, 503);
       }
-      const lastPrice = market.candles[market.candles.length - 1][4];
+      const lastPrice = market.lastPrice ?? market.candles[market.candles.length - 1][4];
       const wantProviders = request.method === "GET" ? url.searchParams.get("providers") !== "0" : body.providers !== false;
       let pSup: SuppliedData = {}, pStatus: ProviderStatus[] = [];
       if (wantProviders) {

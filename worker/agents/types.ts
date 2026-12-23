@@ -96,7 +96,7 @@ export interface OrderFlowContext {
   dataQuality: { tradeAgeMs: number; tradeCount: number; notes?: string[] };
 }
 export interface MarketInput {
-  symbol: string; interval: string; candles: Kline[]; depth: Depth | null; provider: string; fetchedAt: number;
+  symbol: string; interval: string; candles: Kline[]; depth: Depth | null; provider: string; fetchedAt: number; lastPrice?: number;
   crossCheck: { provider: string; price: number } | null;
   benchmark: { symbol: string; candles: Kline[] } | null;
   failures: Record<string, string>; orderFlow?: OrderFlowContext | null;
