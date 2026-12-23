@@ -50,7 +50,6 @@ jobs:
           path: release-apk/*.apk
           if-no-files-found: error
       - name: Publish latest APK release
-        if: ${{ github.event_name == 'workflow_dispatch' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-v1.1.${{ github.run_number }}
