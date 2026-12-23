@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { listAgentDecisions, persistAgentDecision } from "./persistence.ts";
+import { listAgentDecisions, persistAgentDecision, summarizeAgentMemory } from "./persistence.ts";
 
 function fakeDb() {
   const rows = new Map<string, Record<string, unknown>>();
@@ -16,6 +16,24 @@ function fakeDb() {
             return { meta: { changes: 1 } };
           },
           async all() {
+            if (sql.includes("COUNT(*) AS total")) {
+              const since = Number(values[0]);
+              const selectedSymbol = sql.includes("symbol = ?") ? String(values[1]) : null;
+              const selected = [...rows.values()].filter(x => Number(x.created_at) >= since && (!selectedSymbol || x.symbol === selectedSymbol));
+              const actions = selected.map(x => {
+                try { return JSON.parse(String(x.payload_json)).decision?.action; } catch { return null; }
+              });
+              const confidence = selected.map(x => {
+                try { return Number(JSON.parse(String(x.payload_json)).decision?.confidence ?? 0); } catch { return 0; }
+              });
+              return { results: [{
+                total: selected.length, buy: actions.filter(x => x === "BUY").length,
+                sell: actions.filter(x => x === "SELL").length, no_trade: actions.filter(x => x === "NO_TRADE").length,
+                executed_paper: selected.filter(x => JSON.parse(String(x.payload_json)).audit?.executed === true).length,
+                average_confidence: confidence.length ? confidence.reduce((a,b) => a+b,0)/confidence.length : 0,
+                latest_at: selected.length ? Math.max(...selected.map(x => Number(x.created_at))) : null,
+              }] };
+            }
             const limit = Number(values[values.length - 1]);
             let data = [...rows.values()];
             if (sql.includes("(created_at < ? OR (created_at = ? AND id < ?))")) {
@@ -72,4 +90,20 @@ test("agent audit pagination uses a stable id tie-break when timestamps match", 
   assert.deepEqual(second.records.map((x) => x.id), ["same-1", "same-0"]);
   assert.equal(second.nextBefore, null);
   assert.equal(second.nextBeforeId, null);
+});
+
+
+test("public memory summary returns aggregates without decision payloads", async () => {
+  const db = fakeDb();
+  const a = { ...snapshot("sum-buy"), decision: { action: "BUY" as const, confidence: 0.8 } };
+  const b = { ...snapshot("sum-flat"), decision: { action: "NO_TRADE" as const, confidence: 0.4 } };
+  await persistAgentDecision(db, a);
+  await persistAgentDecision(db, b);
+  const summary = await summarizeAgentMemory(db, { since: Date.parse("2026-11-01T00:00:00.000Z"), symbol: "BTCUSDT" });
+  assert.equal(summary.total, 2);
+  assert.equal(summary.buy, 1);
+  assert.equal(summary.noTrade, 1);
+  assert.equal(summary.averageConfidence, 0.6);
+  assert.equal(summary.symbol, "BTCUSDT");
+  assert.equal("records" in summary, false);
 });
