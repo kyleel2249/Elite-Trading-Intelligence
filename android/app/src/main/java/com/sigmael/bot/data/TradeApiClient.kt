@@ -23,6 +23,9 @@ private const val BITGET = "https://api.bitget.com/api/v2/mix/market/"
 
 data class AgentStatus(val text: String, val enabled: Boolean, val live: Boolean)
 
+/** Bitget's own leverage range for one contract. */
+data class LeverageRange(val min: Int, val max: Int)
+
 /**
  * Orders and agent control sent from the phone. Exchange keys stay on the Worker.
  * No sign-in or token is needed; the demo session cookie lives in memory only.
@@ -32,6 +35,8 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
     private val origin = URL(base).let { it.protocol + "://" + it.authority }
     private val random = SecureRandom()
     @Volatile private var paperCookie: String? = null
+    @Volatile var leverage = 1
+    @Volatile var marginMode = "isolated"
 
     init {
         require(base.startsWith("https://")) { "Trading requires HTTPS" }
@@ -123,6 +128,12 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
         }
     }
 
+    suspend fun leverageRange(symbol: String): LeverageRange = io("Network unavailable.") {
+        val row = bitget("contracts?productType=usdt-futures&symbol=$symbol").optJSONObject(0)
+        val max = row?.optString("maxLever")?.toIntOrNull() ?: throw TradeException("Bitget leverage range unavailable.")
+        LeverageRange((row.optString("minLever").toIntOrNull() ?: 1).coerceAtLeast(1), max)
+    }
+
     /** Forex perpetuals Bitget currently lists as tradable. */
     suspend fun forexPairs(): List<String> = io("Network unavailable.") {
         val rows = bitget("contracts?productType=usdt-futures")
@@ -201,8 +212,8 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
             val body = orderBody(ticket)
                 .put("broker", "bitget")
                 .put("bitgetMarket", "usdt-futures")
-                .put("leverage", 1)
-                .put("marginMode", "isolated")
+                .put("leverage", leverage)
+                .put("marginMode", marginMode)
                 .put("tradeSide", "open")
                 .put("referencePrice", market)
                 .put("referencePriceTimestamp", System.currentTimeMillis())
@@ -223,30 +234,39 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
         val blockers = json.optJSONArray("liveBlockers") ?: JSONArray()
         val text = buildString {
             append("Agents ").append(if (enabled) "ON" else "OFF").append(" · ").append(if (live) "LIVE" else "DEMO")
-            if (json.optString("source") == "worker_defaults") append(" (server default, not yet set from a trade desk)")
             if (control != null) {
                 val symbols = control.optJSONArray("symbols") ?: JSONArray()
                 append("\nPairs: ").append((0 until symbols.length()).joinToString(", ") { symbols.optString(it) })
-            }
+                append("\n").append(control.optInt("leverage", 1)).append("x ").append(control.optString("marginMode", "isolated"))
+            } else append("\nNo pairs sent yet; press Start.")
             if (blockers.length() > 0) append("\nLive blocked: ").append((0 until blockers.length()).joinToString(", ") { blockers.optString(it) })
             json.optJSONObject("last")?.let { append("\nLast ").append(describe(it)) }
         }
         AgentStatus(text, enabled, live)
     }
 
+    private fun agentBody(action: String, symbols: List<String>, styles: Collection<DeskStyle>) = JSONObject()
+        .put("action", action)
+        .put("symbols", JSONArray(symbols))
+        .put("styles", JSONArray(styles.map { it.wire }))
+        .put("leverage", leverage)
+        .put("marginMode", marginMode)
+
+    /** Sends the current selection to running agents. Never starts them or changes demo/live. */
+    suspend fun sync(symbols: List<String>, styles: Collection<DeskStyle>) = io("Agents were not updated: network unavailable.") {
+        val reply = request("/api/autotrade", agentBody("sync", symbols, styles))
+        if (!reply.ok) throw TradeException("Agents were not updated: " + reply.error())
+    }
+
     /** [action] is start, stop or run. Live start/run must already be confirmed by the user typing LIVE. */
     suspend fun autoTrade(action: String, mode: DeskMode, symbols: List<String>, styles: Collection<DeskStyle>): String {
         return io("No reply from the server. Refresh agent status before trying again.") {
-            val body = JSONObject()
-                .put("action", action)
-                .put("mode", mode.wire)
-                .put("symbols", JSONArray(symbols))
-                .put("styles", JSONArray(styles.map { it.wire }))
+            val body = agentBody(action, symbols, styles).put("mode", mode.wire)
             if (mode == DeskMode.LIVE && action != "stop") body.put("confirm", "LIVE")
             val reply = request("/api/autotrade", body, readTimeoutMs = 90_000)
             if (!reply.ok) throw TradeException(reply.error())
             when (action) {
-                "start" -> "Auto-trade is ON. Agents run on the server's schedule, even with the app closed, and trade only when the council and risk checks approve."
+                "start" -> "Auto-trade is ON. The app keeps running in the background and agents trade only the selected pairs, when the council and risk checks approve."
                 "stop" -> "Auto-trade stopped. Open positions and resting orders are not closed."
                 else -> {
                     val results = reply.json.optJSONArray("results") ?: JSONArray()

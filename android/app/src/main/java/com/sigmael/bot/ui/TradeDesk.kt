@@ -1,6 +1,11 @@
 package com.sigmael.bot.ui
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,6 +22,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
@@ -35,7 +42,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.sigmael.bot.AgentService
 import com.sigmael.bot.data.AgentStatus
+import com.sigmael.bot.data.LeverageRange
 import com.sigmael.bot.data.NativeCandle
 import com.sigmael.bot.data.TradeApiClient
 import com.sigmael.bot.data.UnreachableException
@@ -43,6 +52,7 @@ import com.sigmael.bot.domain.DeskMode
 import com.sigmael.bot.domain.DeskStyle
 import com.sigmael.bot.domain.OrderTicket
 import com.sigmael.bot.domain.TradeRules
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -64,12 +74,15 @@ private sealed interface Pending {
 
 /** Held above the tabs so a request in flight survives tab changes. Nothing secret is persisted. */
 class TradeDeskState(context: Context, private val scope: CoroutineScope, private val api: TradeApiClient = TradeApiClient()) {
-    private val prefs = context.applicationContext.getSharedPreferences("trade_desk", Context.MODE_PRIVATE)
+    private val app = context.applicationContext
+    private val prefs = app.getSharedPreferences("trade_desk", Context.MODE_PRIVATE)
 
     val pairs = mutableStateListOf<String>().apply {
         val saved = prefs.getString("pairs", null)?.split(",")?.mapNotNull(TradeRules::normalizePair).orEmpty()
         addAll(saved.ifEmpty { listOf("BTCUSDT", "ETHUSDT", "SOLUSDT") })
     }
+    /** Forex contracts Bitget lists that are not selected by default. */
+    val moreForex = mutableStateListOf<String>()
     var pairNote by mutableStateOf("")
         private set
     var active by mutableStateOf(prefs.getString("active", null)?.takeIf { it in pairs } ?: pairs.first())
@@ -79,6 +92,12 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
     )
         private set
     var chartStyle by mutableStateOf(styles.firstOrNull() ?: DeskStyle.DAY_TRADING)
+        private set
+    var leverage by mutableStateOf(prefs.getInt("leverage", 1).coerceAtLeast(1))
+        private set
+    var marginMode by mutableStateOf(prefs.getString("marginMode", null) ?: "isolated")
+        private set
+    var range by mutableStateOf<LeverageRange?>(null)
         private set
 
     // Mode and order entry always start in the safe position.
@@ -106,10 +125,12 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
     private var pending by mutableStateOf<Pending?>(null)
 
     init {
+        api.leverage = leverage
+        api.marginMode = marginMode
         seed(TradeRules.FOREX_PERPETUALS)
     }
 
-    /** Adds each forex pair once, so one the user removes stays removed. */
+    /** Adds each built-in forex pair once, so one the user removes stays removed. */
     private fun seed(symbols: List<String>) {
         val seeded = prefs.getStringSet("seeded", null).orEmpty()
         val fresh = symbols.filterNot { it in seeded }
@@ -120,7 +141,9 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
 
     suspend fun refreshForex() {
         try {
-            seed(api.forexPairs())
+            val found = api.forexPairs().filterNot { it in TradeRules.FOREX_PERPETUALS }
+            moreForex.clear()
+            moreForex.addAll(found)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -130,14 +153,58 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
 
     private fun save() {
         prefs.edit().putString("pairs", pairs.joinToString(",")).putString("active", active)
-            .putStringSet("styles", styles.map { it.wire }.toSet()).apply()
+            .putStringSet("styles", styles.map { it.wire }.toSet())
+            .putInt("leverage", leverage).putString("marginMode", marginMode).apply()
+    }
+
+    /** Running agents follow the selection straight away. */
+    private fun sync() {
+        if (agents?.enabled != true || styles.isEmpty()) return
+        scope.launch {
+            try {
+                api.sync(pairs.toList(), styles)
+                refreshAgents()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = e.message ?: "Agents were not updated."
+            }
+        }
+    }
+
+    fun chooseLeverage(value: Int) {
+        leverage = range?.let { value.coerceIn(it.min, it.max) } ?: value.coerceAtLeast(1)
+        api.leverage = leverage
+        save()
+    }
+
+    fun commitLeverage() = sync()
+
+    fun chooseMargin(value: String) {
+        marginMode = value
+        api.marginMode = value
+        save()
+        sync()
+    }
+
+    suspend fun refreshRange() {
+        val symbol = active
+        range = null
+        try {
+            val next = api.leverageRange(symbol)
+            if (symbol == active) range = next
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Bitget still validates the order when its range cannot be read.
+        }
     }
 
     fun changeMode(next: DeskMode) {
         if (next == mode) return
         mode = next
         orderEntry = false
-        message = if (next == DeskMode.LIVE) "LIVE uses real money on Bitget USDT futures at 1x isolated." else "DEMO fills are simulated. No exchange is contacted."
+        message = if (next == DeskMode.LIVE) "LIVE uses real money on Bitget USDT futures." else "DEMO fills are simulated. No exchange is contacted."
     }
 
     private fun clearMarket() {
@@ -159,6 +226,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
         chartStyle = if (style in styles) style else styles.firstOrNull() ?: style
         candles = emptyList()
         save()
+        sync()
     }
 
     fun addPair() {
@@ -183,18 +251,21 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
             newPair = ""
             select(symbol)
             save()
+            sync()
             pairNote = note
         }
     }
 
-    /** Selects a built-in commodity future, adding it to the watchlist first. */
+    /** Selects a listed future, adding it to the watchlist first. */
     fun pick(symbol: String) {
-        if (symbol !in pairs) {
+        val added = symbol !in pairs
+        if (added) {
             if (pairs.size >= 30) { pairNote = "30 pairs is the maximum. Remove one first."; return }
             pairs.add(0, symbol)
         }
         select(symbol)
         save()
+        if (added) sync()
     }
 
     fun removeActive() {
@@ -203,6 +274,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
         select(pairs.first { it != gone })
         pairs.remove(gone)
         save()
+        sync()
     }
 
     private fun perform(block: suspend () -> String) {
@@ -249,8 +321,10 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
 
     suspend fun refreshAgents() {
         try {
-            agents = api.agentStatus()
+            val next = api.agentStatus()
+            agents = next
             agentError = null
+            AgentService.set(app, next.enabled)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -283,7 +357,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
             is Pending.Order -> AlertDialog(
                 onDismissRequest = { pending = null },
                 title = { Text(if (current.ticket.mode == DeskMode.LIVE) "Send REAL order?" else "Place demo order?") },
-                text = { Text(current.ticket.summary()) },
+                text = { Text(current.ticket.summary() + if (current.ticket.mode == DeskMode.LIVE) "\n${leverage}x $marginMode" else "") },
                 confirmButton = {
                     TextButton(onClick = { pending = null; perform { api.placeOrder(current.ticket) } }) {
                         Text(if (current.ticket.mode == DeskMode.LIVE) "Send to Bitget" else "Place")
@@ -298,7 +372,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
                     title = { Text("Agents will trade REAL money") },
                     text = {
                         Column {
-                            Text("Pairs: " + pairs.joinToString(", ") + "\nType LIVE to confirm.")
+                            Text("Pairs: " + pairs.joinToString(", ") + "\nUp to ${leverage}x $marginMode\nType LIVE to confirm.")
                             OutlinedTextField(typed, { typed = it }, singleLine = true)
                         }
                     },
@@ -315,6 +389,13 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
 @Composable
 fun TradeDesk(state: TradeDeskState) {
     val owner = LocalLifecycleOwner.current
+    val context = LocalContext.current
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(state.agents?.enabled) {
+        if (state.agents?.enabled == true && Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
     LaunchedEffect(owner, state.active, state.chartStyle) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var tick = 0
@@ -324,6 +405,7 @@ fun TradeDesk(state: TradeDeskState) {
             }
         }
     }
+    LaunchedEffect(state.active) { state.refreshRange() }
     LaunchedEffect(Unit) { state.refreshForex() }
     LaunchedEffect(owner) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -357,19 +439,43 @@ fun TradeDesk(state: TradeDeskState) {
                     forex.forEach { pair -> Toggle(pair.removeSuffix("USDT"), pair == state.active) { state.select(pair) } }
                 }
             }
+            val more = state.moreForex.filterNot { it in state.pairs }
+            if (more.isNotEmpty()) {
+                Text("More forex futures on Bitget", fontSize = 11.sp, color = Muted)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    more.forEach { pair -> Toggle("+ " + pair.removeSuffix("USDT"), false) { state.pick(pair) } }
+                }
+            }
             Text("Commodity futures", fontSize = 11.sp, color = Muted)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TradeRules.COMMODITY_PERPETUALS.forEach { (symbol, label) ->
                     Toggle(if (symbol in state.pairs) label else "+ $label", symbol == state.active) { state.pick(symbol) }
                 }
             }
-            Text("Auto-trade uses every pair listed here.", fontSize = 11.sp, color = Muted)
+            Text("Auto-trade uses only the pairs selected here.", fontSize = 11.sp, color = Muted)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DeskStyle.entries.forEach { style -> Toggle(style.label, style in state.styles, Modifier.weight(1f)) { state.toggleStyle(style) } }
             }
             Text(state.active + " · " + (state.price?.let { it.toBigDecimal().toPlainString() } ?: "price unavailable"), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Text("Bitget USDT futures · " + state.chartStyle.interval + " candles", fontSize = 11.sp, color = Muted)
             if (state.candles.isNotEmpty()) MarketSparkline(state.candles)
+        }
+
+        Section("Margin and leverage") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Toggle("Isolated", state.marginMode == "isolated", Modifier.weight(1f)) { state.chooseMargin("isolated") }
+                Toggle("Cross", state.marginMode == "crossed", Modifier.weight(1f)) { state.chooseMargin("crossed") }
+            }
+            val range = state.range
+            if (range != null && range.max > range.min) {
+                Text("${state.leverage}x · ${state.active}: ${range.min}x to ${range.max}x", fontSize = 13.sp, color = Color.White)
+                Slider(
+                    value = state.leverage.coerceIn(range.min, range.max).toFloat(),
+                    onValueChange = { state.chooseLeverage(it.roundToInt()) },
+                    onValueChangeFinished = { state.commitLeverage() },
+                    valueRange = range.min.toFloat()..range.max.toFloat()
+                )
+            } else Text("${state.leverage}x · Bitget range unavailable", fontSize = 13.sp, color = Muted)
         }
 
         Section("Order entry") {
