@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -14,7 +14,7 @@ test("runtime remains LLM-free: no hosted model SDKs or inference endpoints", ()
   const forbiddenPackages = /^(openai|@anthropic-ai\/sdk|anthropic|@google\/generative-ai|google-generativeai|litellm|langchain|langchain-openai)$/;
   assert.deepEqual(dependencies.filter((name) => forbiddenPackages.test(name)), []);
   for (const line of requirements.split(/\r?\n/)) {
-    const name = line.trim().split(/[<=>~![]/)[0];
+    const name = line.trim().split(/[<=>~!\\[]/, 1)[0];
     assert.equal(forbiddenPackages.test(name), false, "Python requirements must not add an LLM client");
   }
 
@@ -23,7 +23,6 @@ test("runtime remains LLM-free: no hosted model SDKs or inference endpoints", ()
     "../../worker/analysis",
   ];
   const sources = runtimeFiles.map((path) => {
-    const { readdirSync, statSync } = require("node:fs");
     const visit = (dir: string): string[] => readdirSync(new URL(dir, import.meta.url), { withFileTypes: true })
       .flatMap((entry: any) => entry.isDirectory()
         ? visit(dir + "/" + entry.name)
