@@ -6,7 +6,8 @@ test("runtime inventory reports deterministic agents and no language-model depen
   const status = agentRuntimeStatus({});
   assert.equal(status.orchestration.agentCount, 12);
   assert.equal(status.orchestration.decisionModel, "deterministic_specialist_modules");
-  assert.ok(!JSON.stringify(status).toLowerCase().includes("llm"));
+  assert.equal(status.orchestration.llmEnabled, false);
+  assert.equal(status.orchestration.externalModelCalls, false);
   assert.equal(status.autopilot.liveOrdersAllowed, false);
   assert.equal(status.bitget.agentCouncilExecutionIntegrated, false);
 });
