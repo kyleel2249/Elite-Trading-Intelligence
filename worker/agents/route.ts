@@ -362,7 +362,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       if (!INTERVALS.includes(interval)) return reply({ error: "invalid_interval", intervals: INTERVALS }, 400);
       const exReq = (body.execution && typeof body.execution === "object" ? body.execution : {}) as ExecutionRequest;
       const askedProvider = request.method === "GET" ? url.searchParams.get("provider") : typeof body.provider === "string" ? body.provider : null;
-      const provider = authed && exReq.broker === "bitget" ? ((exReq.bitgetMarket ?? "spot").endsWith("futures") ? "bitget_mix" : "bitget") : isExec && exReq.broker === "oanda" ? "oanda" : askedProvider;
+      const provider = authed && exReq.broker === "bitget" ? ((exReq.bitgetMarket ?? "spot").endsWith("futures") ? "bitget_mix" : "bitget") : authed && exReq.broker === "oanda" ? "oanda" : askedProvider;
 
       let market: MarketInput;
       try { market = await load(env, symbol, interval, { provider, benchmark }); }
@@ -377,7 +377,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         catch { pStatus = [{ provider: "providers", ok: false, latencyMs: 0, fetchedAt: new Date(clock()).toISOString(), detail: "loader_error" }]; }
       }
       let account = parseAccount(body.account), accountNote: string | undefined;
-      if (isExec && exReq.broker === "oanda") {
+      if (authed && exReq.broker === "oanda") {
         try { account = await loadOandaAccount(env as any); }
         catch (e) { account = undefined; accountNote = e instanceof Error ? e.message : "oanda_account_unavailable"; }
       }
