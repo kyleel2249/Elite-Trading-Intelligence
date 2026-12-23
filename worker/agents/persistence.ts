@@ -60,3 +60,54 @@ export async function listAgentDecisions(db: AgentAuditDb, options: { limit?: nu
     nextBeforeId: hasMore && typeof last?.id === "string" ? last.id : null,
   };
 }
+
+
+export interface AgentMemorySummary {
+  total: number;
+  buy: number;
+  sell: number;
+  noTrade: number;
+  executedPaper: number;
+  averageConfidence: number;
+  latestAt: number | null;
+  windowStart: number;
+  symbol: string | null;
+}
+
+/** Public-safe aggregate only: never returns decision payloads, agent messages or account fields. */
+export async function summarizeAgentMemory(
+  db: AgentAuditDb,
+  options: { since?: number; symbol?: string } = {},
+): Promise<AgentMemorySummary> {
+  const windowStart = Number.isFinite(options.since) ? Number(options.since) : Date.now() - 30 * 24 * 60 * 60 * 1000;
+  const symbol = options.symbol && /^[A-Z0-9]{5,20}$/.test(options.symbol) ? options.symbol : null;
+  const where = symbol ? "created_at >= ? AND symbol = ?" : "created_at >= ?";
+  const values = symbol ? [windowStart, symbol] : [windowStart];
+  const result = await db.prepare(
+    `SELECT COUNT(*) AS total,
+      SUM(CASE WHEN action = 'BUY' THEN 1 ELSE 0 END) AS buy,
+      SUM(CASE WHEN action = 'SELL' THEN 1 ELSE 0 END) AS sell,
+      SUM(CASE WHEN action = 'NO_TRADE' THEN 1 ELSE 0 END) AS no_trade,
+      SUM(CASE WHEN executed = 1 THEN 1 ELSE 0 END) AS executed_paper,
+      AVG(confidence) AS average_confidence,
+      MAX(created_at) AS latest_at
+     FROM eti_agent_decisions WHERE ${where}`
+  ).bind(...values).all();
+  const row = result.results?.[0] ?? {};
+  const number = (key: string) => {
+    const value = Number(row[key] ?? 0);
+    return Number.isFinite(value) ? value : 0;
+  };
+  const latest = Number(row.latest_at);
+  return {
+    total: number("total"),
+    buy: number("buy"),
+    sell: number("sell"),
+    noTrade: number("no_trade"),
+    executedPaper: number("executed_paper"),
+    averageConfidence: Math.max(0, Math.min(1, number("average_confidence"))),
+    latestAt: Number.isFinite(latest) && latest > 0 ? latest : null,
+    windowStart,
+    symbol,
+  };
+}
