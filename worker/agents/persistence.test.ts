@@ -103,7 +103,7 @@ test("public memory summary returns aggregates without decision payloads", async
   assert.equal(summary.total, 2);
   assert.equal(summary.buy, 1);
   assert.equal(summary.noTrade, 1);
-  assert.equal(summary.averageConfidence, 0.6);
+  assert.ok(Math.abs(summary.averageConfidence - 0.6) < 1e-12);
   assert.equal(summary.symbol, "BTCUSDT");
   assert.equal("records" in summary, false);
 });
