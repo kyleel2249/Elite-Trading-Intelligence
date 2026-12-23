@@ -27,8 +27,6 @@ import { withAgents } from "./agents/route.ts";
 import { scheduleAgentAutopilot } from "./agents/autopilot.ts";
 import { withFutures } from "./agents/futures-route.ts";
 import { withCommand } from "./command/route.ts";
-import { withSports } from "./sports/route.ts";
-import { withSportsGuard } from "./sports/guard.ts";
 import { withPrecision } from "./precision/route.ts";
 import { withGainz } from "./gainz/route.ts";
 import { runPrecisionCycle } from "./precision/cycle.ts";
@@ -106,8 +104,6 @@ const coreLayers: Array<(next: any) => any> = [
   withTreasury,
   withProfit,
   withElite,
-  // The guard sits directly outside the sports route: constant-time token check and a short scan cache (see sports/guard.ts).
-  (next: any) => withSportsGuard(withSports(next)),
 ];
 const core: any = coreLayers.reduce((next: any, layer) => layer(next), base as any);
 
@@ -137,20 +133,6 @@ export default {
   fetch: async (request: Request, env: any) => app.fetch(request, env),
   async scheduled(event: { cron?: string }, env: any, ctx: { waitUntil(p: Promise<unknown>): void }) {
     if (event.cron === "*/15 * * * *" && env.ETI_PORTFOLIO_DB) ctx.waitUntil(runV3AlphaTrackingCycle(env).then(r => { if (r.resolved) console.log("V3 Alpha forward outcomes resolved", r.resolved); }, e => console.error("V3 Alpha tracking failed", e instanceof Error ? e.message : e)));
-    // Autonomous football scan and result-history collection are quota-throttled in D1 (scan >= 60 min, history >= 360 min),
-    // so they are skipped on the every-minute monitor cron instead of costing two D1 writes and a 2s wait every minute.
-    if (event.cron !== MONITOR_CRON && env.ODDSPAPI_API_KEY && env.ETI_SPORTS_PAPER_TOKEN && env.ETI_PORTFOLIO_DB) {
-      const headers = { "x-eti-sports-token": String(env.ETI_SPORTS_PAPER_TOKEN), "content-type": "application/json" };
-      ctx.waitUntil((async () => {
-        const scan = await app.fetch(new Request(`https://eti.internal/api/sports/football/next?limit=${Math.max(1, Math.min(12, Number(env.ETI_SPORTS_AUTO_SCAN_LIMIT || 1)))}&automatic=1`, { headers }), env);
-        if (!scan.ok) console.error("sports scan", scan.status, (await scan.text()).slice(0, 200));
-        // OddsPapi applies a cooldown to fixture discovery; keep the second fixture request sequential.
-        await new Promise(resolve => setTimeout(resolve, 2100));
-        const history = await app.fetch(new Request("https://eti.internal/api/sports/football/sync-history", { method: "POST", headers, body: JSON.stringify({ automatic: true, limit: Math.max(1, Math.min(30, Number(env.ETI_SPORTS_HISTORY_BATCH_SIZE || 5))) }) }), env);
-        if (!history.ok) console.error("sports history sync", history.status, (await history.text()).slice(0, 200));
-      })().catch(e => console.error("sports autonomous cycle failed", e instanceof Error ? e.message : e)));
-    }
-
     // One minute-level dispatcher runs all operational monitors without adding Cron Triggers.
     // MTM is independent of the agent cycle; reconciliation is an internal-ledger self-check,
     // not a claim that exchange accounts have been reconciled. Investor monitoring is read-only.
