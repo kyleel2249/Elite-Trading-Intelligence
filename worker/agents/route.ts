@@ -44,7 +44,7 @@ const SYMBOL = /^[A-Z0-9]{5,20}$/, MAX_BODY = 200_000, TTL = 60 * 60 * 24 * 90;
 
 export function integrityFromEnv(env: ExecutionEnv): Integrity {
   return {
-    killSwitch: env.ETI_KILL_SWITCH === "true", liveFlagSet: env.ETI_LIVE_TRADING_ENABLED === "true",
+    killSwitch: env.ETI_KILL_SWITCH === "true", liveFlagSet: env.ETI_BITGET_LIVE_ENABLED === "true",
     executionTokenConfigured: !!env.ETI_EXECUTION_TOKEN, auditLogConfigured: !!env.ETI_EXECUTION_LOG,
   };
 }
@@ -361,10 +361,14 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         if (!f) return block(["exchange_filters_unavailable"]);
         const a = applyFilters(ticket, f);
         if (!a.ok) return block([a.reason]);
-        ticket = { ...ticket, quantity: a.quantity, limitPrice: a.limitPrice }; adjustments.push(...a.adjustments);
+        ticket = { ...ticket, quantity: a.quantity, limitPrice: a.limitPrice };
+        adjustments.push(...a.adjustments);
       } else if (ticket.broker === "alpaca") adjustments.push("Alpaca order filters are not checked by the agent system.");
+      else if (ticket.broker === "bitget") adjustments.push("Bitget exchange-side symbol precision, minimum size and account constraints are enforced by the Bitget live adapter; unsupported or rejected orders fail closed.");
       else adjustments.push("ETI internal paper uses the portfolio ledger and its own cash/position checks; no exchange is contacted.");
-      const order = new Request(new URL("/api/orders", request.url).toString(), { method: "POST", headers: { "content-type": "application/json", authorization: request.headers.get("authorization") ?? "" }, body: JSON.stringify(ticket) });
+      const liveBitget = ticket.broker === "bitget";
+      const liveBody = liveBitget ? { ...ticket, bitgetMarket: "spot", referencePrice: lastPrice, referencePriceTimestamp: market.fetchedAt } : ticket;
+      const order = new Request(new URL(liveBitget ? "/api/orders/live" : "/api/orders", request.url).toString(), { method: "POST", headers: { "content-type": "application/json", authorization: request.headers.get("authorization") ?? "" }, body: JSON.stringify(liveBody) });
       const res = await handleExecution(order, env);
       const brokerBody = await res.json().catch(() => ({}));
       const auditPersistence = await record(env, result, res.status === 201).catch(() => "none" as const);
