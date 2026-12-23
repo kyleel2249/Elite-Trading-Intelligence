@@ -11,9 +11,9 @@ android {
         applicationId = "com.sigmael.bot"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
-        val webUrl = providers.gradleProperty("sigmaelWebUrl").orElse("https://elite-trading-intelligence-eti.workers.dev/").get()
+        versionCode = 2
+        versionName = "1.1.0"
+        val webUrl = providers.gradleProperty("sigmaelWebUrl").orElse("https://elite-trading-intelligence-eti.cintexatechnologies.workers.dev/").get()
         buildConfigField("String", "WEB_APP_URL", "\"$webUrl\"")
     }
     buildFeatures { buildConfig = true }
