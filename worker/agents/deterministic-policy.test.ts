@@ -47,6 +47,9 @@ test("agent automation uses gated Bitget futures live execution with internal-pa
   assert.match(autopilot, /live_order_already_open/);
   const executableAutopilot = autopilot.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "");
   assert.doesNotMatch(executableAutopilot, /\/api\/orders\/live/);
-  assert.match(runtime, /mode:\s*"internal_paper_only"/);
-  assert.match(runtime, /liveOrdersAllowed:\s*false/);
+  assert.match(runtime, /autopilotLiveRequested/);
+  assert.match(runtime, /mode: autopilotLiveRequested \? "bitget_live" : "internal_paper_only"/);
+  assert.match(runtime, /liveOrdersAllowed: autopilotLiveReady/);
+  assert.match(runtime, /agentCouncilExecutionIntegrated: true/);
+  assert.match(runtime, /bitgetServerSideScheduledAnalysis: true/);
 });
