@@ -13,7 +13,7 @@ android {
         targetSdk = 36
         versionCode = 2
         versionName = "1.1.0"
-        val webUrl = providers.gradleProperty("sigmaelWebUrl").orElse("https://elite-trading-intelligence-eti.cintexatechnologies.workers.dev/").get()
+        val webUrl = providers.gradleProperty("sigmaelWebUrl").orElse("https://sigmael-auto-trade.cintexatechnologies.workers.dev/").get()
         buildConfigField("String", "WEB_APP_URL", "\"$webUrl\"")
     }
     signingConfigs {
