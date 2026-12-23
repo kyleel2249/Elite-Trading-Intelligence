@@ -12,8 +12,8 @@ android {
         applicationId = "com.sigmael.bot"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 79
+        versionName = "1.2.79"
         val webUrl = providers.gradleProperty("sigmaelWebUrl").orElse("https://sigmael-auto-trade.cintexatechnologies.workers.dev/").get()
         buildConfigField("String", "WEB_APP_URL", "\"$webUrl\"")
     }
@@ -50,8 +50,6 @@ kotlin {
 dependencies {
     implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
     implementation("com.google.firebase:firebase-analytics")
-    implementation("com.google.firebase:firebase-auth")
-    implementation("com.google.firebase:firebase-firestore")
 
     implementation(platform("androidx.compose:compose-bom:2025.10.01"))
     implementation("androidx.activity:activity-compose:1.12.0")
