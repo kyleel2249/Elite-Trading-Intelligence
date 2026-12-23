@@ -57,6 +57,10 @@ import com.sigmael.bot.data.NativeDashboard
 import com.sigmael.bot.domain.MarketBar
 import com.sigmael.bot.domain.BacktestConfig
 import com.sigmael.bot.domain.BacktestEngine
+import com.sigmael.bot.domain.MarketSnapshot
+import com.sigmael.bot.domain.MultiTimeframeEngine
+import com.sigmael.bot.domain.WalkForwardConfig
+import com.sigmael.bot.domain.WalkForwardEngine
 import com.sigmael.bot.domain.TechnicalSignalEngine
 import com.sigmael.bot.ui.MarketSparkline
 import kotlinx.coroutines.launch
@@ -264,6 +268,35 @@ private fun ReportsScreen(dashboard: NativeDashboard?) {
             BacktestEngine.run(bars, BacktestConfig())
         }.getOrNull()
     }
+    val walkForward = remember(dashboard?.candles) {
+        runCatching {
+            val bars = dashboard?.candles.orEmpty().map { MarketBar(it.openedAt, it.open, it.high, it.low, it.close, it.volume) }
+            WalkForwardEngine.run(bars, WalkForwardConfig(trainingBars = 180, testingBars = 60, stepBars = 60))
+        }.getOrNull()
+    }
+    val multiTimeframe = remember(dashboard?.timeframeCandles, dashboard?.receivedAtMillis) {
+        runCatching {
+            val source = dashboard ?: error("Public market data not loaded")
+            fun snapshot(tf: String, maxAge: Long): MarketSnapshot {
+                val bars = source.timeframeCandles[tf].orEmpty().map { MarketBar(it.openedAt, it.open, it.high, it.low, it.close, it.volume) }
+                MarketSnapshot(source.ticker?.symbol ?: "BTCUSDT", tf, source.ticker?.provider ?: "bybit",
+                    bars, source.receivedAtMillis, maxAge)
+            }
+            MultiTimeframeEngine.evaluate(
+                snapshot("4h", 48L * 60L * 60L * 1000L),
+                snapshot("1h", 12L * 60L * 60L * 1000L),
+                snapshot("5m", 60L * 60L * 1000L),
+                System.currentTimeMillis()
+            )
+        }.getOrNull()
+    }
+    Spacer(Modifier.height(10.dp))
+    InfoCard(
+        "Multi-timeframe confirmation · H4 / H1 / M5",
+        multiTimeframe?.let {
+            "${it.status} · ${it.direction}\n${it.rationale}\nExecution eligible: no"
+        } ?: "Multi-timeframe public candles are unavailable. No directional conclusion is produced."
+    )
     Spacer(Modifier.height(10.dp))
     InfoCard(
         "Kotlin historical research backtest",
@@ -273,9 +306,18 @@ private fun ReportsScreen(dashboard: NativeDashboard?) {
                 "Max drawdown: ${String.format(java.util.Locale.US, "%.2f%%", it.maxDrawdownPct)}\n" +
                 "Win rate: ${String.format(java.util.Locale.US, "%.1f%%", it.winRatePct)} · " +
                 "Profit factor: ${it.profitFactor?.let { pf -> String.format(java.util.Locale.US, "%.2f", pf) } ?: "n/a"}\n" +
-                "Assumed fees: 5 bps/side · slippage: 2 bps/side. " +
-                "Research only; not out-of-sample validated."
+                "Assumed fees: 5 bps/side · slippage: 2 bps/side. Research only."
         } ?: "A minimum history window is required. Backtest results will appear when enough valid public candles are available."
+    )
+    Spacer(Modifier.height(10.dp))
+    InfoCard(
+        "Walk-forward out-of-sample research",
+        walkForward?.let {
+            "Folds: ${it.folds.size} · Net compounded return: ${String.format(java.util.Locale.US, "%.2f%%", it.aggregateReturnPct)}\n" +
+                "Max drawdown: ${String.format(java.util.Locale.US, "%.2f%%", it.aggregateMaxDrawdownPct)} · " +
+                "Win rate: ${String.format(java.util.Locale.US, "%.1f%%", it.aggregateWinRatePct)}\n" +
+                "Fixed parameters; training windows are context only. Funding, spread and market impact are not modelled."
+        } ?: "At least 240 valid 15-minute candles are required for the first evaluation fold."
     )
     Spacer(Modifier.height(10.dp))
     InfoCard("Account data and execution", "This app intentionally has no login. Private balances, positions, personal order history and P/L are not exposed. Live order placement, amendment and cancellation remain disabled.")
