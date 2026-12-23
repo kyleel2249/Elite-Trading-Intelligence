@@ -178,7 +178,6 @@ test("autopilot runs and records the full council before abstaining on strategy 
     calls.push(path);
     if (path === "/api/analysis/liquidity-fvg") return Response.json({ autopilotEligible: true, direction: "BUY", score: 91, manipulation: { level: "moderate" }, safety: { submitsOrder: false, bypassesRiskManager: false }, blocks: [] });
     if (path.endsWith("/analyze")) return Response.json({ decision: { action: "BUY", confidence: 0.82, consensus: { agreement: 0.78 } }, risk: { approved: true }, security: { severity: "none" }, auditPersistence: "d1" });
-    const strategy = new URL(req.url).searchParams.get("strategy");
     return Response.json({ decision: "HOLD", tradeable: true, confidence: 80, validation: { hardFailures: [] } });
   } };
   const result = await runAgentAutopilotCycle(env, app, 1_950_000);
