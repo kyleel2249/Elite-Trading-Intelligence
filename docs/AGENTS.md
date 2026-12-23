@@ -1,6 +1,6 @@
 # ETI multi-agent system
 
-Twelve specialised agents exchange schema-validated JSON (`eti.agent.report/1`, `eti.agent.message/1`, `eti.risk.decision/1`, `eti.decision/1`). Code: `worker/agents/`. The twelve agents are **deterministic statistical/rule-based modules, not language models**.
+Twelve deterministic (non-LLM) specialised agents exchange schema-validated JSON (`eti.agent.report/1`, `eti.agent.message/1`, `eti.risk.decision/1`, `eti.decision/1`). Code: `worker/agents/`. The twelve agents are **deterministic statistical/rule-based modules, not language models**.
 
 | # | Agent | Data it uses |
 |---|---|---|
@@ -22,6 +22,7 @@ Twelve specialised agents exchange schema-validated JSON (`eti.agent.report/1`, 
 * **Risk veto is structural.** `riskManager()` sees only the proposal and raw data (never analyst opinions). If it rejects, `finalize()` returns `NO_TRADE` with `vetoedBy: "risk"`, `executionEligible` is false, no order ticket is built, and `/api/agents/execute` returns 409 without contacting any broker.
 * **Disagreements are reported.** Opposing confident stances become a `direction` dispute (positions, explanation, resolution); all dissenting agents are listed in `dissent`; agents without data are listed as *abstaining*, never counted as neutral. A risk veto against the consensus is its own `risk_veto` dispute.
 * **No fabricated data.** Fundamental, macro, news and on-chain agents return `insufficient_data` unless a provider returned data or the caller supplied inputs (see `docs/AGENT_PROVIDERS.md`). Caller-supplied data overrides provider data.
+* **LLM-free by design.** Agents use deterministic rules, indicators, statistics and structured data only; there is no model SDK, prompt runtime or hosted inference call.
 * **Paper/testnet only.** The Execution Specialist produces limit-order tickets and forwards them to the existing `/api/orders` gateway (bearer token, kill switch, in-process paper safeguards, KV audit log). The live route is never used.
 * Confidence values are heuristic scores, not probabilities. Spot markets cannot be shorted: `SELL` is executable only against an existing `positionQuantity`. Shorting exists only on the Binance USD-M **testnet** futures path (`docs/FUTURES.md`).
 
@@ -45,6 +46,8 @@ Twelve specialised agents exchange schema-validated JSON (`eti.agent.report/1`, 
 1% equity risk per trade, 20% max position, -3% daily loss stop, 10% drawdown stop, 6% open-risk budget, 25 bps max spread, 10% max book participation, stop 0.75–4× ATR, ATR ≤ 8% of price, final-target R:R ≥ 2, stale-data and high-impact-event vetoes, kill switch, security severity ≥ high.
 
 ## Scheduled integration
+
+The deployed council is deterministic and LLM-free. Its scheduled autopilot is internal-paper-only; it does not submit live Bitget, Alpaca or Binance orders.
 
 The Cloudflare Worker runs the multi-agent autopilot every five minutes (`*/5 * * * *`). Each scheduled symbol is assessed by all twelve agents first; the authenticated analysis request sets `record:true`, so actionable and `NO_TRADE` council snapshots are archived before Omnisignal strategy gates run. Swift + GainzAlgo strategy agreement, Commander confidence, security checks, the Risk Manager veto, position limits, the execution token, KV idempotency and the existing order gateway remain independent requirements. Automatic submission is restricted to ETI INTERNAL PAPER; the controller never submits live Bybit or Bitget orders. `GET /api/agents/autopilot` reports scheduler cadence, readiness blockers, storage availability and the latest cycle. The Agent Intelligence Center refreshes this status every 30 seconds.
 
