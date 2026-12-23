@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     kelly_fraction: float = 0.25
     require_live_confirmation: bool = True
 
-    # --- ETI CAPITAL PROTECTION SYSTEM (independent of the LLM / signal engines) ---
+    # --- ETI CAPITAL PROTECTION SYSTEM (independent of the signal engines) ---
     # Conservative defaults. Every value is clamped to a hard ceiling in
     # app/risk/protection_policy.py; there is no flag that disables the system.
     cps_max_risk_per_trade_pct: float = 0.5
