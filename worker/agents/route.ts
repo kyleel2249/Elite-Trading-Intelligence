@@ -27,7 +27,7 @@ import { applyFilters, loadBinanceFilters } from "./filters.ts";
 import type { SymbolFilters } from "./filters.ts";
 import { DASHBOARD_HTML } from "./dashboard.ts";
 import { readAutopilotConfig } from "./autopilot.ts";
-import { listAgentDecisions, persistAgentDecision } from "./persistence.ts";
+import { listAgentDecisions, persistAgentDecision, summarizeAgentMemory } from "./persistence.ts";
 import type { AgentAuditDb, AgentDecisionSnapshot } from "./persistence.ts";
 
 export type AgentsEnv = MarketEnv & ExecutionEnv & ProviderEnv & { ETI_PORTFOLIO_DB?: AgentAuditDb; ETI_AGENT_AUTOPILOT_ENABLED?: string; ETI_AGENT_AUTOPILOT_SYMBOLS?: string; ETI_AGENT_AUTOPILOT_INTERVAL?: string; ETI_AGENT_AUTOPILOT_MIN_CONFIDENCE?: string; ETI_AGENT_AUTOPILOT_MIN_AGREEMENT?: string; ETI_AGENT_AUTOPILOT_MAX_POSITIONS?: string; ETI_AGENT_AUTOPILOT_CONFIG?: string };
@@ -206,7 +206,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
 
       if (path === "/api/agents") {
         if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
-        return reply({ schema: "eti.agents.roster/1", agents: AGENT_ROSTER, runtime: agentRuntimeStatus(env), endpoints: ["GET /agents (dashboard)", "GET /api/agents/runtime (runtime and integration readiness)", "GET|POST /api/agents/analyze", "GET /api/agents/providers", "GET /api/agents/decisions (bearer, durable D1 audit)", "POST /api/agents/execute (bearer)", "GET /api/agents/audit (bearer)"], integrity, durableAuditConfigured: !!env.ETI_PORTFOLIO_DB, fredConfigured: !!env.FRED_API_KEY, liveExecutionAllowed: false, riskVeto: "binding", auditSummary: await stored() });
+        return reply({ schema: "eti.agents.roster/1", agents: AGENT_ROSTER, runtime: agentRuntimeStatus(env), endpoints: ["GET /agents (dashboard)", "GET /api/agents/runtime (runtime and integration readiness)", "GET|POST /api/agents/analyze", "GET /api/agents/providers", "GET /api/agents/decisions (bearer, durable D1 audit)", "GET /api/agents/insights (public-safe aggregate memory)", "POST /api/agents/execute (bearer)", "GET /api/agents/audit (bearer)"], integrity, durableAuditConfigured: !!env.ETI_PORTFOLIO_DB, fredConfigured: !!env.FRED_API_KEY, liveExecutionAllowed: false, riskVeto: "binding", auditSummary: await stored() });
       }
 
       const symbolOf = (v: unknown) => (typeof v === "string" ? v.toUpperCase() : "BTCUSDT");
@@ -218,6 +218,24 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         if (!SYMBOL.test(symbol)) return reply({ error: "invalid_symbol" }, 400);
         try { const p = await loadProv(env, symbol, clock()); return reply({ symbol, providers: p.status, provided: Object.keys(p.supplied) }); }
         catch { return reply({ error: "provider_check_failed" }, 502); }
+      }
+
+      if (path === "/api/agents/insights") {
+        if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
+        const rawSymbol = url.searchParams.get("symbol");
+        const symbol = rawSymbol ? rawSymbol.toUpperCase() : undefined;
+        if (symbol && !SYMBOL.test(symbol)) return reply({ error: "invalid_symbol" }, 400);
+        if (!env.ETI_PORTFOLIO_DB) return reply({
+          schema: "eti.agent.memory.summary/1", durable: false,
+          reason: "durable_memory_not_configured",
+          summary: { total: 0, buy: 0, sell: 0, noTrade: 0, executedPaper: 0, averageConfidence: 0, latestAt: null, symbol: symbol ?? null },
+        }, 200);
+        try {
+          const summary = await summarizeAgentMemory(env.ETI_PORTFOLIO_DB, { symbol });
+          return reply({ schema: "eti.agent.memory.summary/1", durable: true, windowDays: 30, summary });
+        } catch {
+          return reply({ error: "agent_memory_unavailable", durable: false }, 503);
+        }
       }
 
       if (path === "/api/agents/decisions") {
