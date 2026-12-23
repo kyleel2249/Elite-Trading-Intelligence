@@ -165,6 +165,13 @@ export function prepareTicket(a: {
   if (!a.integrity.executionTokenConfigured) blockers.push("execution_token_not_configured");
   if (!a.integrity.auditLogConfigured) blockers.push("audit_log_not_configured");
   let qty = a.risk?.sizing?.quantity ?? 0;
+  if (q.broker === "bitget" && (q.bitgetMarket ?? "spot").endsWith("futures") && q.tradeSide === "close") {
+    const held = a.account?.positionQuantity ?? 0;
+    const matching = a.proposal?.side === "buy" ? held < 0 : held > 0;
+    if (!matching) blockers.push("no_matching_futures_position_to_close");
+    else qty = Math.min(qty, Math.abs(held));
+    if (q.reduceOnly !== true) blockers.push("futures_close_requires_reduce_only");
+  }
   if (a.proposal?.side === "sell" && q.broker !== "oanda" && !(q.broker === "bitget" && (q.bitgetMarket ?? "spot").endsWith("futures"))) {
     const held = a.account?.positionQuantity ?? 0;
     if (!(held > 0)) blockers.push("spot_short_not_supported"); else qty = Math.min(qty, held);

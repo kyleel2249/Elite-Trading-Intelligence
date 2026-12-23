@@ -46,7 +46,7 @@ const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body)
 const SYMBOL = /^[A-Z0-9_]{5,24}$/, MAX_BODY = 200_000, TTL = 60 * 60 * 24 * 90;
 
 /** Normalize only exchange-reported Bitget balances. Unknown schemas fail closed; no synthetic equity is created. */
-export function normalizeBitgetAgentAccount(market: BitgetMarket, symbol: string, assets: unknown, positions: unknown = []): AccountState | undefined {
+export function normalizeBitgetAgentAccount(market: BitgetMarket, symbol: string, assets: unknown, positions: unknown = [], referencePrice = 0): AccountState | undefined {
   const rows = Array.isArray(assets) ? assets : assets && typeof assets === "object" ? [assets] : [];
   const stable = market === "usdc-futures" ? "USDC" : market === "coin-futures" ? symbol.replace(/USD$/, "") : "USDT";
   const row = (rows as any[]).find((x: any) => String(x?.marginCoin ?? x?.coin ?? x?.asset ?? "").toUpperCase() === stable) ?? rows[0] as any;
@@ -54,8 +54,16 @@ export function normalizeBitgetAgentAccount(market: BitgetMarket, symbol: string
   const pick = (...keys: string[]) => { for (const key of keys) { const n = Number((row as any)[key]); if (Number.isFinite(n) && n >= 0) return n; } return undefined; };
   let equity = pick("accountEquity", "equity", "totalEquity", "usdtEquity", "usdcEquity");
   let available = pick("available", "availableBalance", "crossedMaxAvailable", "isolatedMaxAvailable", "availableEquity");
+  if (market === "coin-futures") {
+    if (!(referencePrice > 0)) return undefined;
+    if (equity !== undefined) equity *= referencePrice;
+    if (available !== undefined) available *= referencePrice;
+  }
   let positionQuantity = 0;
   if (market === "spot" || market.startsWith("margin-")) {
+    const baseCoin = symbol.replace(/(USDT|USDC|USD)$/, "");
+    const baseRow = (rows as any[]).find((x: any) => String(x?.coin ?? x?.asset ?? "").toUpperCase() === baseCoin);
+    if (baseRow) positionQuantity = Math.max(0, Number(baseRow.available ?? baseRow.availableAmount ?? 0) || 0) + Math.max(0, Number(baseRow.frozen ?? baseRow.locked ?? 0) || 0);
     if (equity === undefined && String((row as any).coin ?? (row as any).asset ?? "").toUpperCase() === stable) {
       equity = (pick("available", "availableBalance", "availableAmount") ?? 0) + (pick("frozen", "locked", "lock", "frozenAmount") ?? 0);
     }
@@ -375,7 +383,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         try {
           const assets = await getBitgetAssets(env as any, selectedMarket);
           const positions = selectedMarket.endsWith("futures") ? await getBitgetPositions(env as any, selectedMarket) : [];
-          const exchangeAccount = normalizeBitgetAgentAccount(selectedMarket, symbol, assets, positions);
+          const exchangeAccount = normalizeBitgetAgentAccount(selectedMarket, symbol, assets, positions, lastPrice);
           if (!exchangeAccount) throw new Error("bitget_account_schema_unrecognized");
           account = exchangeAccount; // Live risk always uses server-read balances, never client-entered equity.
         } catch (e) { account = undefined; accountNote = e instanceof Error ? e.message : "bitget_account_unavailable"; }

@@ -47,7 +47,20 @@ test("Bitget spot sells still require existing inventory; futures sells can open
 
 import { normalizeBitgetAgentAccount } from "./route.ts";
 test("Bitget live account normalizer requires exchange equity and uses futures positions for direction",()=>{
- const account=normalizeBitgetAgentAccount("usdt-futures","BTCUSDT",[{marginCoin:"USDT",accountEquity:"1250",available:"900"}],[{symbol:"BTCUSDT",holdSide:"short",total:"0.02"}]);
+ const account=normalizeBitgetAgentAccount("usdt-futures","BTCUSDT",[{marginCoin:"USDT",accountEquity:"1250",available:"900"}],[{symbol:"BTCUSDT",holdSide:"short",total:"0.02"}],50000);
  assert.deepEqual(account,{equityUsd:1250,availableUsd:900,positionQuantity:-0.02});
  assert.equal(normalizeBitgetAgentAccount("usdt-futures","BTCUSDT",[{marginCoin:"USDT",available:"900"}],[]),undefined);
+});
+
+test("Bitget futures closes require a matching live position and reduce-only",()=>{
+ const closeShort=prepareTicket({request:{broker:"bitget",bitgetMarket:"usdt-futures",tradeSide:"close",reduceOnly:true,clientOrderId:"agent-order-0008",riskConfirmed:true},action:"BUY",proposal:{...proposal,side:"buy"},risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:-0.05},integrity,decisionId:"decision-0008"});
+ assert.equal(closeShort.eligible,true);
+ assert.equal(closeShort.ticket?.quantity,0.05);
+ const noPosition=prepareTicket({request:{broker:"bitget",bitgetMarket:"usdt-futures",tradeSide:"close",reduceOnly:true,clientOrderId:"agent-order-0009",riskConfirmed:true},action:"BUY",proposal:{...proposal,side:"buy"},risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:0},integrity,decisionId:"decision-0009"});
+ assert.ok(noPosition.blockers.includes("no_matching_futures_position_to_close"));
+});
+
+test("Bitget coin-margined futures balances are converted to USD before risk sizing",()=>{
+ const account=normalizeBitgetAgentAccount("coin-futures","BTCUSD",[{marginCoin:"BTC",accountEquity:"0.02",available:"0.015"}],[],50000);
+ assert.deepEqual(account,{equityUsd:1000,availableUsd:750,positionQuantity:0});
 });
