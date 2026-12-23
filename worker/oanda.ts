@@ -3,8 +3,8 @@
  * The account's own instrument catalogue is authoritative; unsupported regional products are rejected.
  * No withdrawals, transfers or funding endpoints are exposed.
  */
-import type { Depth, Kline, MarketInput } from "./market.ts";
-import { INTERVAL_SECONDS } from "./market.ts";
+import type { Depth, Kline } from "./market.ts";
+import type { MarketInput } from "./agents/types.ts";
 
 export interface OandaEnv {
   OANDA_API_TOKEN?: string;
@@ -40,7 +40,7 @@ export async function loadOandaMarket(env:OandaEnv,symbol:string,interval:string
  ]);
  const candles:Kline[]=(candleBody.candles??[]).filter((x:any)=>x.complete===true&&x.mid).map((x:any)=>[
   Date.parse(x.time),num(x.mid.o),num(x.mid.h),num(x.mid.l),num(x.mid.c),num(x.volume)
- ]).filter((x:number[])=>x.every(Number.isFinite)&&x[0]>0&&x.slice(1,5).every(v=>v>0)&&x[5]>=0).sort((a:Kline,b:Kline)=>a[0]-b[0]).slice(-300);
+ ] as Kline).filter((x:Kline)=>x.every(Number.isFinite)&&x[0]>0&&x.slice(1,5).every(v=>v>0)&&x[5]>=0).sort((a:Kline,b:Kline)=>a[0]-b[0]).slice(-300);
  if(candles.length<60)throw new Error("oanda_insufficient_candles");
  const p=(priceBody.prices??[]).find((x:any)=>x.instrument===symbol);
  if(!p||p.status!=="tradeable"||p.tradeable===false)throw new Error("oanda_instrument_not_tradeable");
