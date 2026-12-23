@@ -10,7 +10,7 @@ data class StrategyParameters(
     init {
         require(fastEmaPeriod >= 2)
         require(slowEmaPeriod > fastEmaPeriod)
-        require(minimumTrendStrength in 0.0..1.0)
+        require(minimumTrendStrength.isFinite() && minimumTrendStrength in 0.0..1.0)
     }
 }
 
@@ -24,37 +24,29 @@ data class StrategyDecision(
     val executionEligible: Boolean = false
 )
 
-/**
- * Deterministic, read-only EMA trend strategy.
- * Decisions are derived from completed candles and are never execution permission.
- */
+/** Read-only trend-alignment strategy; never an order instruction. */
 object StrategyEngine {
     fun evaluate(bars: List<MarketBar>, parameters: StrategyParameters = StrategyParameters()): StrategyDecision {
-        val valid = bars.filter { it.isValid() }.sortedBy { it.openedAtMillis }
-        val minimum = parameters.slowEmaPeriod + 1
-        if (valid.size < minimum) {
-            return StrategyDecision(
-                StrategySignal.FLAT, valid.lastOrNull()?.openedAtMillis ?: 0L,
-                valid.lastOrNull()?.close ?: 0.0, null, null,
-                "Insufficient validated completed candles."
-            )
+        val valid = bars.filter { it.isValid() }.distinctBy { it.openedAtMillis }.sortedBy { it.openedAtMillis }
+        if (valid.size < parameters.slowEmaPeriod) {
+            return StrategyDecision(StrategySignal.FLAT, valid.lastOrNull()?.openedAtMillis ?: 0L,
+                valid.lastOrNull()?.close ?: 0.0, null, null, "Insufficient validated completed candles.")
         }
         val closes = valid.map { it.close }
         val fast = TechnicalIndicators.ema(closes, parameters.fastEmaPeriod).lastOrNull()
         val slow = TechnicalIndicators.ema(closes, parameters.slowEmaPeriod).lastOrNull()
-        val previousFast = TechnicalIndicators.ema(closes.dropLast(1), parameters.fastEmaPeriod).lastOrNull()
-        val previousSlow = TechnicalIndicators.ema(closes.dropLast(1), parameters.slowEmaPeriod).lastOrNull()
         val last = valid.last()
+        val strength = if (fast != null && slow != null && slow != 0.0) kotlin.math.abs(fast - slow) / kotlin.math.abs(slow) else 0.0
         val signal = when {
-            fast == null || slow == null || previousFast == null || previousSlow == null -> StrategySignal.FLAT
-            previousFast <= previousSlow && fast > slow && last.close > fast -> StrategySignal.LONG
-            previousFast >= previousSlow && fast < slow && last.close < fast -> StrategySignal.SHORT
+            fast == null || slow == null || strength < parameters.minimumTrendStrength -> StrategySignal.FLAT
+            fast > slow && last.close > fast -> StrategySignal.LONG
+            fast < slow && last.close < fast -> StrategySignal.SHORT
             else -> StrategySignal.FLAT
         }
         val rationale = when (signal) {
-            StrategySignal.LONG -> "Completed-candle bullish EMA crossover with price above fast EMA."
-            StrategySignal.SHORT -> "Completed-candle bearish EMA crossover with price below fast EMA."
-            StrategySignal.FLAT -> "No new confirmed EMA crossover; remain analytically flat."
+            StrategySignal.LONG -> "Completed-candle bullish EMA alignment; price is above the fast EMA."
+            StrategySignal.SHORT -> "Completed-candle bearish EMA alignment; price is below the fast EMA."
+            StrategySignal.FLAT -> "Trend alignment is mixed or below the configured strength threshold."
         }
         return StrategyDecision(signal, last.openedAtMillis, last.close, fast, slow, rationale)
     }

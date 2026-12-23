@@ -28,9 +28,12 @@ data class MarketSnapshot(
     val receivedAtMillis: Long,
     val maxAgeMillis: Long
 ) {
-    fun isFresh(nowMillis: Long): Boolean =
-        symbol.isNotBlank() && provider.isNotBlank() && maxAgeMillis > 0L &&
-            receivedAtMillis <= nowMillis && nowMillis - receivedAtMillis <= maxAgeMillis
+    fun isFresh(nowMillis: Long): Boolean {
+        val latestBar = bars.filter { it.isValid() }.maxOfOrNull { it.openedAtMillis } ?: return false
+        return symbol.isNotBlank() && provider.isNotBlank() && maxAgeMillis > 0L &&
+            receivedAtMillis <= nowMillis && nowMillis - receivedAtMillis <= maxAgeMillis &&
+            latestBar <= nowMillis && nowMillis - latestBar <= maxAgeMillis
+    }
 }
 
 data class AgentVote(

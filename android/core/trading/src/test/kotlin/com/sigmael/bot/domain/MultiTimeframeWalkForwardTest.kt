@@ -10,12 +10,11 @@ class MultiTimeframeWalkForwardTest {
             MarketBar(i * 60_000L, close, close + 0.5, close - 0.5, close, 100.0)
         }
 
-    private fun snapshot(tf: String, now: Long = 10_000_000L) = MarketSnapshot(
-        "BTCUSDT", tf, "bybit", bars(40), now, 60_000_000L
-    )
+    private fun snapshot(tf: String, received: Long = 10_000_000L) =
+        MarketSnapshot("BTCUSDT", tf, "bybit", bars(40), received, 60_000_000L)
 
     @Test fun staleSnapshotFailsClosed() {
-        val stale = snapshot("4h", 1L)
+        val stale = snapshot("4h").copy(maxAgeMillis = 1L)
         val result = MultiTimeframeEngine.evaluate(stale, snapshot("1h"), snapshot("5m"), 10_000_000L)
         assertEquals(AnalysisStatus.STALE_DATA, result.status)
         assertEquals(StrategySignal.FLAT, result.direction)
