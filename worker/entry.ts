@@ -1,0 +1,76 @@
+/** Worker entrypoint: wraps main.ts with the trade desk (order entry + auto-trade control) without changing existing layers. */
+import main from "./main.ts";
+import { runAgentAutopilotCycle } from "./agents/autopilot.ts";
+import { authorized } from "./execution.ts";
+import { withDefaultVars } from "./config/defaults.ts";
+import { withD1KvCompatibility } from "./storage/d1-kv.ts";
+import { CONTROL_KEY, liveBlockers, overrides, parseControl, readControl, styleForCron } from "./trade-desk/control.ts";
+import { TRADE_DESK_CSS, TRADE_DESK_JS } from "./trade-desk/ui.ts";
+
+const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+const asset = (body: string, type: string) => new Response(body, { headers: { "content-type": type + "; charset=utf-8", "cache-control": "public, max-age=60", "x-content-type-options": "nosniff" } });
+const full = (env: any) => withD1KvCompatibility(withDefaultVars(env)) as any;
+
+async function autotrade(request: Request, env: any): Promise<Response> {
+  const e = full(env), kv = e.ETI_EXECUTION_LOG;
+  if (request.method === "GET") {
+    const control = await readControl(kv), eff = control ? { ...e, ...overrides(control) } : e;
+    let last: unknown = null;
+    try { last = JSON.parse((await kv?.get("agent-autopilot:last")) || "null"); } catch { last = null; }
+    return reply({ control, source: control ? "trade_desk" : "worker_defaults", enabled: eff.ETI_AGENT_AUTOPILOT_ENABLED === "true", mode: eff.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live" ? "live" : "demo", liveBlockers: liveBlockers(e), last });
+  }
+  if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
+  if (!(await authorized(request, e))) return reply({ error: "unauthorized", message: "Enter the ETI execution token." }, 401);
+  if (!kv) return reply({ error: "storage_not_configured" }, 503);
+  const body: any = await request.json().catch(() => null);
+  if (body?.action === "stop") {
+    const previous = await readControl(kv);
+    const control = { enabled: false, mode: previous?.mode ?? "demo", symbols: previous?.symbols ?? ["BTCUSDT"], styles: previous?.styles ?? ["day_trading"], updatedAt: new Date().toISOString() };
+    await kv.put(CONTROL_KEY, JSON.stringify(control));
+    return reply({ ok: true, control });
+  }
+  if (body?.action !== "start" && body?.action !== "run") return reply({ error: "invalid_action" }, 400);
+  const control = parseControl({ ...body, enabled: true, updatedAt: new Date().toISOString() });
+  if (!control) return reply({ error: "invalid_settings", message: "Choose demo or live, at least one pair and at least one style." }, 400);
+  if (control.mode === "live") {
+    const blockers = liveBlockers(e);
+    if (blockers.length) return reply({ error: "live_not_ready", message: "Live is blocked: " + blockers.join(", "), blockers }, 409);
+    if (body.confirm !== "LIVE") return reply({ error: "confirmation_required", message: "Type LIVE to confirm real-money auto-trading." }, 400);
+  }
+  if (body.action === "start") {
+    await kv.put(CONTROL_KEY, JSON.stringify(control));
+    return reply({ ok: true, control });
+  }
+  // "run" executes one immediate cycle per style with these settings; it does not change the saved schedule.
+  const runEnv = { ...env, ...overrides(control) }, results = [];
+  for (const style of control.styles) results.push(await runAgentAutopilotCycle(full(runEnv), { fetch: (r: Request) => main.fetch(r, runEnv) }, Date.now(), style));
+  return reply({ ok: true, results });
+}
+
+export default {
+  async fetch(request: Request, env: any): Promise<Response> {
+    const path = new URL(request.url).pathname;
+    if (path === "/api/autotrade") return autotrade(request, env);
+    if (path === "/trade-desk.js") return asset(TRADE_DESK_JS, "application/javascript");
+    if (path === "/trade-desk.css") return asset(TRADE_DESK_CSS, "text/css");
+    const response: Response = await main.fetch(request, env);
+    if (path !== "/terminal" || !/^text\/html/i.test(response.headers.get("content-type") || "")) return response;
+    const html = (await response.text()).replace("</head>", '<link rel="stylesheet" href="/trade-desk.css"></head>').replace("</body>", '<script src="/trade-desk.js"></script></body>');
+    const headers = new Headers(response.headers); headers.delete("content-length");
+    return new Response(html, { status: response.status, headers });
+  },
+  async scheduled(event: { cron?: string }, env: any, ctx: { waitUntil(p: Promise<unknown>): void }) {
+    const style = styleForCron(event.cron), kv = full(env).ETI_EXECUTION_LOG;
+    if (!style || !kv) return main.scheduled(event, env, ctx);
+    let control = null;
+    try { control = await readControl(kv, true); }
+    catch { return main.scheduled(event, { ...env, ETI_AGENT_AUTOPILOT_ENABLED: "false" }, ctx); } // unreadable switch: fail closed
+    if (!control) return main.scheduled(event, env, ctx);
+    const next = { ...env, ...overrides(control) };
+    if (!control.enabled || control.styles.includes(style)) return main.scheduled(event, next, ctx);
+    // This style is not selected: keep its monitors running, skip its agents, and keep the other style's last result.
+    const previous = await kv.get("agent-autopilot:last"), pending: Promise<unknown>[] = [];
+    await main.scheduled(event, { ...next, ETI_AGENT_AUTOPILOT_ENABLED: "false" }, { waitUntil: (p) => { pending.push(p); } });
+    ctx.waitUntil(Promise.allSettled(pending).then(() => previous ? kv.put("agent-autopilot:last", previous, { expirationTtl: 2592000 }) : undefined));
+  },
+};

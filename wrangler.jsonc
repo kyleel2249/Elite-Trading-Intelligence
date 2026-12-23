@@ -1,7 +1,7 @@
 {
   "name": "sigmael-auto-trade",
   "keep_vars": true,
-  "main": "worker/main.ts",
+  "main": "worker/entry.ts",
   "build": {
     "command": "node scripts/build-knowledge.mjs",
     "watch_dir": "app/knowledge"
