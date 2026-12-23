@@ -41,7 +41,7 @@ The final verdict follows the most cautious assessed asset and is capped at UNCE
 
 ## Scheduling and storage
 
-The Worker's non-minute cron ticks run `runDailyReportCycle`: on UTC weekdays, from `ETI_DAILY_HOUR_UTC` (default 6), it generates and stores one report per day in `ETI_EXECUTION_LOG` (keys `daily:report:YYYY-MM-DD` and `daily:report:latest`). Set `ETI_DAILY_ENABLED=false` to turn it off.
+The Worker's non-minute cron ticks run `runDailyReportCycle`: on UTC weekdays, from `ETI_DAILY_HOUR_UTC` (default 6), it generates and stores one report per day through the D1-backed compatibility store. Set `ETI_DAILY_ENABLED=false` to turn it off. The app exposes report content only as a downloadable PDF.
 
 ## Subrequest budget
 
