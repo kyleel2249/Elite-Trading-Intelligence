@@ -16,6 +16,20 @@ android {
         val webUrl = providers.gradleProperty("sigmaelWebUrl").orElse("https://elite-trading-intelligence-eti.cintexatechnologies.workers.dev/").get()
         buildConfigField("String", "WEB_APP_URL", "\"$webUrl\"")
     }
+    signingConfigs {
+        create("release") {
+            storeFile = file("release-key.jks")
+            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: ""
+            keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: ""
+            keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: ""
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
+    }
     buildFeatures { buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
