@@ -363,7 +363,10 @@ jobs:
       - name: Install Chromium for production chart verification
         run: |
           npm install --no-save --no-package-lock playwright@1.56.1
-          npx playwright install --with-deps chromium
+          # GitHub-hosted Ubuntu images already include Chromium runtime libraries.
+          # Avoid --with-deps: Playwright's OS detector can select an unsupported distro
+          # package map even when the runner image itself is supported.
+          npx playwright install chromium
 
       - name: Verify live charts in desktop and mobile Chromium
         env:
