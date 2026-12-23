@@ -35,7 +35,7 @@ import type { AgentAuditDb, AgentDecisionSnapshot } from "./persistence.ts";
 
 export type AgentsEnv = MarketEnv & ExecutionEnv & ProviderEnv & { ETI_PORTFOLIO_DB?: AgentAuditDb; ETI_AGENT_AUTOPILOT_ENABLED?: string; ETI_AGENT_AUTOPILOT_SYMBOLS?: string; ETI_AGENT_AUTOPILOT_INTERVAL?: string; ETI_AGENT_AUTOPILOT_MIN_CONFIDENCE?: string; ETI_AGENT_AUTOPILOT_MIN_AGREEMENT?: string; ETI_AGENT_AUTOPILOT_MAX_POSITIONS?: string; ETI_AGENT_AUTOPILOT_CONFIG?: string };
 interface App<E> { fetch(request: Request, env: E): Promise<Response> | Response }
-export type MarketLoader = (env: AgentsEnv, symbol: string, interval: string, opts: { provider?: string | null; benchmark?: string | null }) => Promise<MarketInput>;
+export type MarketLoader = (env: AgentsEnv, symbol: string, interval: string, opts: { provider?: string | null; benchmark?: string | null; market?: "spot" | "futures" }) => Promise<MarketInput>;
 export type ProviderLoader = (env: AgentsEnv, symbol: string, now: number) => Promise<{ supplied: SuppliedData; status: ProviderStatus[] }>;
 export type AccountLoader = (env: AgentsEnv, symbol: string, lastPrice: number) => Promise<{ account?: AccountState; error?: string }>;
 export type FilterLoader = (symbol: string) => Promise<SymbolFilters | null>;
@@ -101,15 +101,15 @@ export const loadMarket: MarketLoader = async (env, symbol, interval, opts) => {
   if (opts.provider === "oanda") return loadOandaMarket(env as any, symbol, interval);
   const order = providerOrder(env, opts.provider ?? null), failures: Record<string, string> = {};
   const name = (e: unknown) => (e instanceof AllProvidersFailed ? "all_providers_failed" : e instanceof Error ? e.message : "unknown");
-  const kP = getMarketData("klines", { symbol, interval, limit: 300 }, order);
-  const dP = getMarketData("depth", { symbol, interval, limit: 100 }, order).catch((e) => { failures.depth = name(e); return null; });
-  const tP = getMarketData("trades", { symbol, interval, limit: 100 }, order).catch((e) => { failures.trades = name(e); return null; });
-  const bP = opts.benchmark ? getMarketData("klines", { symbol: opts.benchmark, interval, limit: 300 }, order).catch((e) => { failures.benchmark = name(e); return null; }) : Promise.resolve(null);
+  const kP = getMarketData("klines", { symbol, interval, limit: 300, market: opts.market }, order);
+  const dP = getMarketData("depth", { symbol, interval, limit: 100, market: opts.market }, order).catch((e) => { failures.depth = name(e); return null; });
+  const tP = getMarketData("trades", { symbol, interval, limit: 100, market: opts.market }, order).catch((e) => { failures.trades = name(e); return null; });
+  const bP = opts.benchmark ? getMarketData("klines", { symbol: opts.benchmark, interval, limit: 300, market: opts.market }, order).catch((e) => { failures.benchmark = name(e); return null; }) : Promise.resolve(null);
   const [k, d, t, b] = await Promise.all([kP, dP, tP, bP]);
   let crossCheck: MarketInput["crossCheck"] = null;
   const other = order.find((p) => p !== k.provider);
   if (other) {
-    try { const t = await getMarketData("ticker", { symbol, interval, limit: 1 }, [other]); crossCheck = { provider: t.provider, price: (t.data as Ticker).lastPrice }; }
+    try { const t = await getMarketData("ticker", { symbol, interval, limit: 1, market: opts.market }, [other]); crossCheck = { provider: t.provider, price: (t.data as Ticker).lastPrice }; }
     catch (e) { failures.cross_check = name(e); }
   }
   let orderFlow: MarketInput["orderFlow"] = null;
@@ -117,7 +117,7 @@ export const loadMarket: MarketLoader = async (env, symbol, interval, opts) => {
     try {
       const trades = normalizeTrades(t.data), depth = normalizeDepth(d.data);
       if (trades && depth) {
-        const analysis = buildOrderFlow({ symbol, venue: k.provider.startsWith("bitget") ? "bitget" : "bybit", market: k.provider === "bitget_mix" || k.provider === "binance_usdm" ? "futures" : "spot", provider: k.provider, trades, depth, candles: k.data as MarketInput["candles"], now: Date.now() });
+        const analysis = buildOrderFlow({ symbol, venue: k.provider.startsWith("bitget") ? "bitget" : "bybit", market: opts.market ?? (k.provider === "bitget_mix" || k.provider === "binance_usdm" ? "futures" : "spot"), provider: k.provider, trades, depth, candles: k.data as MarketInput["candles"], now: Date.now() });
         orderFlow = { provider: analysis.provider, generatedAt: analysis.generatedAt, tape: analysis.tape, depth: { spreadBps: analysis.depth.spreadBps, imbalance: analysis.depth.imbalance, microprice: analysis.depth.microprice, bidNotional: analysis.depth.bidNotional, askNotional: analysis.depth.askNotional }, dataQuality: { tradeAgeMs: analysis.dataQuality.tradeAgeMs, tradeCount: analysis.dataQuality.tradeCount, notes: analysis.dataQuality.notes } };
       } else failures.orderflow = "trade_or_depth_validation_failed";
     } catch (e) { failures.orderflow = name(e); }
@@ -362,10 +362,11 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       if (!INTERVALS.includes(interval)) return reply({ error: "invalid_interval", intervals: INTERVALS }, 400);
       const exReq = (body.execution && typeof body.execution === "object" ? body.execution : {}) as ExecutionRequest;
       const askedProvider = request.method === "GET" ? url.searchParams.get("provider") : typeof body.provider === "string" ? body.provider : null;
-      const provider = authed && exReq.broker === "bitget" ? ((exReq.bitgetMarket ?? "spot").endsWith("futures") ? "bitget_mix" : "bitget") : authed && exReq.broker === "oanda" ? "oanda" : askedProvider;
+      const provider = authed && exReq.broker === "bitget" ? (exReq.marketDataProvider || askedProvider || ((exReq.bitgetMarket ?? "spot").endsWith("futures") ? "bitget_mix" : "bitget")) : authed && exReq.broker === "oanda" ? "oanda" : askedProvider;
+      const marketKind = authed && exReq.broker === "bitget" && (exReq.bitgetMarket ?? "spot").endsWith("futures") ? "futures" : (body.market === "futures" ? "futures" : "spot");
 
       let market: MarketInput;
-      try { market = await load(env, symbol, interval, { provider, benchmark }); }
+      try { market = await load(env, symbol, interval, { provider, benchmark, market: marketKind }); }
       catch (e) {
         return reply({ error: "market_data_unavailable", decision: "DATA_UNRELIABLE", detail: e instanceof AllProvidersFailed ? e.attempts.map((a) => `${a.provider}:${a.errorClass}`) : "loader_error", submitsOrder: false }, 503);
       }
