@@ -335,9 +335,9 @@ ${PERP_HTML}
 <div id="intelOut" class="execution-note">Waiting for live market context. Central intelligence is read-only and never places orders.</div>
 </section>
 <section class="panel" style="margin-top:14px">
-<div class="toolbar" style="justify-content:space-between;align-items:center"><h2 style="margin:0">ETI Execution Audit History</h2><button id="refreshExecutionHistory">Refresh audit history</button></div>
-<p class="execution-note">Shows every ETI order recorded in KV, newest first: executed orders with the broker's order ID and status, orders ETI refused (never sent to a broker) with the reason, and broker rejections. This is separate from the public Binance market trade tape above.</p>
-<div id="executionHistory" class="history-table"><span class="muted">Enter your execution token, then refresh.</span></div>
+<div class="toolbar" style="justify-content:space-between;align-items:center"><h2 style="margin:0">ETI Execution Audit History</h2><a id="refreshExecutionHistory" class="btn" href="/api/journal/export?format=pdf" download>Download execution log (PDF)</a></div>
+<p class="execution-note">Execution records are not displayed in the dashboard. Download the complete execution journal as a PDF document.</p>
+<div id="executionHistory" class="history-table"><span class="muted">Execution details are available in the downloadable PDF only.</span></div>
 </section>
 <section class="panel" id="traderPanel" style="margin-top:14px">
 <div class="toolbar" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Elite Trader Intelligence</h2><span class="muted" id="traderMeta">Loading…</span></div>
@@ -827,7 +827,7 @@ async function refreshExecutionStatus(){
   const b=$('orderBroker').value,internal=b==='eti_paper',bitget=b==='bitget';
   const ready=internal||(b==='alpaca'?d.alpaca_paper_configured:bitget?d.live_trading_available:d.binance_testnet_configured), name=internal?'ETI Internal Paper':b==='alpaca'?'Alpaca Paper':bitget?'Bitget Live':'Binance Testnet';
   const sg=d.safeguards||{}, ok=!d.kill_switch&&(internal||(ready&&d.audit_log_configured))&&d.audit_log_configured;
-  $('executionStatus').textContent=d.kill_switch?'Halted (kill switch)':bitget&&!d.bitget_egress_verified?'Paused · Bitget private API egress not verified':ok?(bitget?'Ready · Bitget live orders (master token required)':'Ready · paper/testnet') :!d.audit_log_configured?'Needs audit log (KV binding)':'Needs '+name+' credentials / live activation';
+  $('executionStatus').textContent=d.kill_switch?'Halted (kill switch)':bitget&&!d.bitget_egress_verified?'Paused · Bitget private API egress not verified':ok?(bitget?'Ready · Bitget live orders (master token required)':'Ready · paper/testnet') :!d.audit_log_configured?'Needs D1 audit storage':'Needs '+name+' credentials / live activation';
   $('executionStatus').style.color=ok?'#21d69a':'#ffb08c';
   if($('brokerStatus')){$('brokerStatus').textContent=name+(internal?' · simulated, no exchange':bitget&&!d.bitget_egress_verified?' · live paused until private egress verification':ready?' · credentials and activation set':' · not configured');$('brokerStatus').style.color=ready?'#21d69a':'#ffb08c';}
   $('bitgetMarketWrap').style.display=bitget?'':'none';const bf=bitget&&$('orderBitgetMarket').value.endsWith('futures');$('bitgetLeverageWrap').style.display=bf?'':'none';$('bitgetMarginModeWrap').style.display=bf?'':'none';$('bitgetLoanTypeWrap').style.display=bitget&&($('orderBitgetMarket').value==='margin-crossed'||$('orderBitgetMarket').value==='margin-isolated')?'':'none';
@@ -836,19 +836,7 @@ async function refreshExecutionStatus(){
   $('killSwitchStatus').style.color=d.kill_switch?'#ff637d':'#21d69a';
  }catch(e){$('executionStatus').textContent='Status unavailable';$('executionStatus').style.color='#ff637d';}
 }
-async function refreshExecutionHistory(){
- const token=$('executionToken').value,env=$('orderBroker').value==='eti_paper'?'internal_paper':$('orderBroker').value==='bitget'?'live':'exchange_testnet';
- $('executionHistory').textContent='Loading audit records…';
- try{
-  const r=await fetch('/api/execution/history?environment='+env,{credentials:'same-origin',headers:token?{Authorization:'Bearer '+token}:{},cache:'no-store'}),d=await r.json();
-  if(!r.ok)throw Error(d.message||d.error||('HTTP '+r.status));
-  const records=d.records||[];
-  if(!records.length){$('executionHistory').textContent='No ETI execution records found.';return;}
-  const label=v=>v.outcome==='rejected'?'Refused (not sent)':v.outcome==='broker_rejected'?'Broker rejected':v.outcome==='unknown'?'Outcome unknown':v.outcome==='resting'?'Resting (simulated book)':'Executed';
-  const detail=v=>v.outcome==='executed'?(v.brokerOrderId||v.clientOrderId)+(v.brokerStatus?' · '+v.brokerStatus:''):((v.reasons&&v.reasons[0])||v.error||'');
-  $('executionHistory').innerHTML='<table><tr><th>Time (UTC)</th><th>Outcome</th><th>Broker / Mode</th><th>Symbol</th><th>Side</th><th>Qty</th><th>Initiator</th><th>Broker order / reason</th></tr>'+records.map(v=>{const q=v.request||v,src=v.executionSource||{};return '<tr><td>'+esc(v.at||v.executedAt)+'</td><td>'+esc(label(v))+'</td><td>'+esc(v.broker||q.broker)+' / '+esc(v.mode)+'</td><td>'+esc(v.symbol||q.symbol)+'</td><td class="'+((v.side||q.side)==='buy'?'buy':'sell')+'">'+esc(v.side||q.side)+'</td><td>'+esc(v.quantity!=null?v.quantity:q.quantity)+'</td><td>'+esc(src.sourceName)+' ('+esc(src.actorId)+')</td><td>'+esc(detail(v))+'</td></tr>';}).join('')+'</table>';
- }catch(e){$('executionHistory').textContent='Could not load history: '+e.message;}
-}
+function refreshExecutionHistory(){ /* Execution history is PDF-download only. */ }
 async function submitOrder(side){
  const o=selectedOrder();o.side=side;window.etiSelectedSide=side;
  if(o.broker==='bitget'&&!(executionStatus&&executionStatus.bitget_egress_verified)){$('orderOutput').textContent='Bitget live execution is paused. Bitget blocks ETI Cloudflare Worker egress for public REST, and private order connectivity has not been verified. No order was sent. Public market data continues through the browser-direct feed. Keep API secrets on Cloudflare; never move them into the browser.';return;}
