@@ -34,7 +34,7 @@ jobs:
           gradle-version: "8.14.3"
       - name: Build and test Android app
         working-directory: android
-        run: gradle --no-daemon clean testDebugUnitTest assembleDebug
+        run: gradle --no-daemon clean :core:trading:test :app:testDebugUnitTest :app:assembleDebug
       - name: Validate Android signing secrets
         shell: bash
         run: |
