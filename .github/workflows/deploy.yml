@@ -79,7 +79,7 @@ jobs:
         env:
           ETI_EXECUTION_TOKEN: ${{ secrets.ETI_EXECUTION_TOKEN }}
         run: |
-          test -n "$ETI_EXECUTION_TOKEN" || (echo "::error::Set ETI_EXECUTION_TOKEN in GitHub Actions secrets; scheduled paper autopilot is fail-closed without it"; exit 1)
+          test -n "$ETI_EXECUTION_TOKEN" || (echo "::error::Set ETI_EXECUTION_TOKEN in GitHub Actions secrets; scheduled autopilot is fail-closed without it"; exit 1)
           test "${#ETI_EXECUTION_TOKEN}" -ge 32 || (echo "::error::ETI_EXECUTION_TOKEN must contain at least 32 characters"; exit 1)
 
       - name: Validate Bitget live autopilot credentials
