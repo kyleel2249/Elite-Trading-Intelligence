@@ -6,7 +6,6 @@
  *   GET|POST /api/agents/analyze      read-only analysis (providers auto-fetched unless providers=0 / providers:false)
  *   POST /api/agents/execute          bearer-authenticated; reaches /api/orders only if Commander AND Risk Manager approve and exchange filters pass
  *   GET  /api/agents/audit            bearer-authenticated; Performance Auditor over recorded decisions
- *   POST /api/agents/brief            bearer-authenticated; advisory LLM review of an analysis (see llm-route.ts)
  */
 import { AllProvidersFailed, INTERVALS, getMarketData, providerOrder } from "../market.ts";
 import { buildOrderFlow, normalizeDepth, normalizeTrades } from "../analysis/orderflow.ts";
@@ -27,7 +26,6 @@ import { loadBinanceTestnetAccount } from "./account.ts";
 import { applyFilters, loadBinanceFilters } from "./filters.ts";
 import type { SymbolFilters } from "./filters.ts";
 import { DASHBOARD_HTML } from "./dashboard.ts";
-import { withLlmBrief } from "./llm-route.ts";
 import { readAutopilotConfig } from "./autopilot.ts";
 import { listAgentDecisions, persistAgentDecision } from "./persistence.ts";
 import type { AgentAuditDb, AgentDecisionSnapshot } from "./persistence.ts";
@@ -129,7 +127,7 @@ async function record(env: AgentsEnv, r: AnalysisResult, executed: boolean): Pro
   return "none";
 }
 
-function withAgentsCore<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps = {}): App<E> {
+export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps = {}): App<E> {
   const load = deps.loadMarket ?? loadMarket, clock = deps.now ?? Date.now;
   const loadProv: ProviderLoader = deps.loadProviders ?? ((env, symbol, now) => fetchProviderData(env, symbol, now));
   const loadAcct: AccountLoader = deps.loadAccount ?? ((env, symbol, price) => loadBinanceTestnetAccount(env, symbol, price));
@@ -208,7 +206,7 @@ function withAgentsCore<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps = {}
 
       if (path === "/api/agents") {
         if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
-        return reply({ schema: "eti.agents.roster/1", agents: AGENT_ROSTER, runtime: agentRuntimeStatus(env), endpoints: ["GET /agents (dashboard)", "GET /api/agents/runtime (runtime and integration readiness)", "GET|POST /api/agents/analyze", "GET /api/agents/providers", "GET /api/agents/decisions (bearer, durable D1 audit)", "POST /api/agents/execute (bearer)", "GET /api/agents/audit (bearer)", "POST /api/agents/brief (bearer, advisory LLM review)"], integrity, durableAuditConfigured: !!env.ETI_PORTFOLIO_DB, fredConfigured: !!env.FRED_API_KEY, llmConfigured: !!(env as { ANTHROPIC_API_KEY?: string }).ANTHROPIC_API_KEY, liveExecutionAllowed: false, riskVeto: "binding", auditSummary: await stored() });
+        return reply({ schema: "eti.agents.roster/1", agents: AGENT_ROSTER, runtime: agentRuntimeStatus(env), endpoints: ["GET /agents (dashboard)", "GET /api/agents/runtime (runtime and integration readiness)", "GET|POST /api/agents/analyze", "GET /api/agents/providers", "GET /api/agents/decisions (bearer, durable D1 audit)", "POST /api/agents/execute (bearer)", "GET /api/agents/audit (bearer)"], integrity, durableAuditConfigured: !!env.ETI_PORTFOLIO_DB, fredConfigured: !!env.FRED_API_KEY, liveExecutionAllowed: false, riskVeto: "binding", auditSummary: await stored() });
       }
 
       const symbolOf = (v: unknown) => (typeof v === "string" ? v.toUpperCase() : "BTCUSDT");
@@ -245,13 +243,27 @@ function withAgentsCore<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps = {}
         if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
         if (!(await bearerOk(request, env))) return reply({ error: "unauthorized" }, 401);
         if (!env.ETI_EXECUTION_LOG) return reply({ error: "audit_log_not_configured" }, 503);
+        // Decisions are written to D1 first and to KV only as a fallback, so the audit has to read both.
+        const durable: DecisionRecord[] = [];
+        let durableFailed = false;
+        if (env.ETI_PORTFOLIO_DB) {
+          try {
+            const page = await listAgentDecisions(env.ETI_PORTFOLIO_DB, { limit: 100, actionableOnly: true });
+            for (const snap of page.records as unknown as (AnalysisResult & { audit?: { executed?: boolean } })[]) durable.push(toDecisionRecord(snap, snap.audit?.executed === true));
+          } catch { durableFailed = true; }
+        }
         const listed = await env.ETI_EXECUTION_LOG.list({ prefix: "agentrun:", limit: 50 });
-        const recs = (await Promise.all(listed.keys.map(async (k) => JSON.parse((await env.ETI_EXECUTION_LOG!.get(k.name)) || "null") as DecisionRecord | null))).filter((x): x is DecisionRecord => !!x);
+        const fallback = (await Promise.all(listed.keys.map(async (k) => JSON.parse((await env.ETI_EXECUTION_LOG!.get(k.name)) || "null") as DecisionRecord | null))).filter((x): x is DecisionRecord => !!x);
+        const recs = [...new Map([...fallback, ...durable].map((r) => [r.id, r])).values()];
         const pairs = [...new Set(recs.filter((r) => r.action !== "NO_TRADE").map((r) => r.symbol + "|" + r.interval))].slice(0, 5), series = new Map<string, MarketInput["candles"]>(), failures: string[] = [];
         await Promise.all(pairs.map(async (p) => { const [symbol, interval] = p.split("|"); try { series.set(p, (await getMarketData("klines", { symbol, interval, limit: 1000 }, providerOrder(env))).data as MarketInput["candles"]); } catch { failures.push(p); } }));
-        const outcomes = recs.map((r) => evaluateDecision(r, series.get(r.symbol + "|" + r.interval) ?? []));
+        // Only score a decision when the candle history reaches back to it; otherwise it would be miscounted as unfilled.
+        const covered = recs.filter((r) => { if (r.action === "NO_TRADE") return true; const c = series.get(r.symbol + "|" + r.interval); return !!c?.length && c[0][0] <= Date.parse(r.at); });
+        const outcomes = covered.map((r) => evaluateDecision(r, series.get(r.symbol + "|" + r.interval) ?? []));
         const summary = auditSummary(recs, outcomes, clock());
+        if (covered.length < recs.length) summary.notes.push(`${recs.length - covered.length} decision(s) not scored: candle history does not cover them.`);
         if (failures.length) summary.notes.push("Candle history unavailable for: " + failures.join(", "));
+        if (durableFailed) summary.notes.push("D1 decision history was unavailable; only KV fallback records were audited.");
         await env.ETI_EXECUTION_LOG.put("agentaudit:summary", JSON.stringify(summary), { expirationTtl: 60 * 60 * 24 * 7 });
         return reply({ summary, outcomes });
       }
@@ -328,9 +340,4 @@ function withAgentsCore<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps = {}
       return reply({ ok: res.status === 201, auditPersistence, status: res.status, broker: brokerBody, decision: result.decision, risk: result.risk, ticket, adjustments, accountNote }, res.status);
     },
   };
-}
-
-/** Public entry point. The advisory LLM review route sits in front of the agent routes; everything else is handled by the core above. */
-export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps = {}): App<E> {
-  return withLlmBrief(withAgentsCore(base, deps) as App<any>, { loadMarket: deps.loadMarket, loadProviders: deps.loadProviders, now: deps.now }) as App<E>;
 }

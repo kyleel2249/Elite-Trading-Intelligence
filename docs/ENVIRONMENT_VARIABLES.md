@@ -12,7 +12,6 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ALPACA_SECRET_KEY` | secret | Alpaca secret paired with ALPACA_API_KEY. |
 | `ALPHA_EQUITY_WATCHLIST` | config | Comma-separated equity symbols for Global Alpha. |
 | `ALPHA_SUBREQUEST_BUDGET` | config | Cap on outbound sub-requests per Global Alpha run. |
-| `ANTHROPIC_API_KEY` | secret | Enables the optional LLM brief. Absent = feature off. |
 | `BACKEND_URL` | config | Origin of the Python backend (`https://host`, no path, credentials, query or fragment). Required for the custodial wallet at /wallet/chain (the Worker forwards /api/chain/* to it with a timeout, a GET retry and a header allowlist) and used as the generic fallback for routes the Worker does not implement. Check it at GET /api/chain-view/backend. The deploy workflow syncs it from a GitHub variable or secret named `BACKEND_URL`. |
 | `BINANCE_API_KEY` | secret | Binance spot **testnet** key (trade-only). |
 | `BINANCE_FUTURES_API_KEY` | secret | Binance futures **testnet** key. |
@@ -98,10 +97,6 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ETI_KEY_ROTATION_DAYS` | config | Maximum age of session signing keys (default 7). |
 | `ETI_KILL_SWITCH` | config | `true` refuses every order immediately (HTTP 423). |
 | `ETI_LIVE_TRADING_ENABLED` | config | Reported only. Live trading is disabled in this build regardless (`/api/orders/live` returns 423). |
-| `ETI_LLM_MAX_PER_HOUR` | config | Cap on LLM brief calls per hour. |
-| `ETI_LLM_MODEL` | config | Model id for the optional LLM brief. |
-| `ETI_LLM_MAX_INPUT_TOKENS` | config | Estimated input-token budget for one LLM brief; context is trimmed in tiers only when exceeded (default 8000). |
-| `ETI_LLM_CACHE_TTL` | config | Seconds an identical analysis review is served from KV instead of calling the LLM again; 0 disables (default 900). |
 | `GITHUB_TOKEN` | secret | Optional GitHub token with no permissions, lifting the 60 requests/hour limit for crypto development-activity data. |
 | `REDIS_URL` | config | `redis://[:password@]host:port/db` for the Python cache and task queue; blank disables them. |
 | `ETI_MANAGE_ACCOUNTS` | config | Accounts whose open positions the scheduled run monitors. |

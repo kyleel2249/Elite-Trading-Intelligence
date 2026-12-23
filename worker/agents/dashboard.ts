@@ -1,4 +1,6 @@
-/** ETI Agent Intelligence Center. Static page; every value shown comes from the live /api/agents endpoints (rendered with textContent, never innerHTML). */
+/** ETI Agent Intelligence Center. Agent descriptions are rendered from guide.ts; every live value comes from the API and is inserted with textContent, never innerHTML. */
+import { agentCardsHtml, workflowHtml } from "./guide.ts";
+
 export const DASHBOARD_HTML = `<!doctype html>
 <html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>
 <title>ETI Agent Intelligence Center</title>
@@ -14,50 +16,61 @@ label{display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:2px
 .bar{height:6px;background:var(--bd);border-radius:3px;margin:6px 0}.bar>i{display:block;height:100%;background:var(--acc);border-radius:3px}
 table{width:100%;border-collapse:collapse;font-size:12px}td,th{border-bottom:1px solid var(--bd);padding:4px;text-align:left;vertical-align:top;word-break:break-word}
 .eti-nav{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0 16px;padding:10px 0;border-bottom:1px solid var(--bd)}.eti-nav a{color:var(--acc);text-decoration:none;border:1px solid var(--bd);border-radius:7px;padding:7px 10px;font-size:12px}.eti-nav a:hover,.eti-nav a[aria-current=page]{border-color:var(--acc);background:var(--card)}@media(max-width:700px){body{padding:10px 14px}.eti-nav{overflow-x:auto;flex-wrap:nowrap}.eti-nav a{white-space:nowrap}}details{margin-top:6px}summary{cursor:pointer;color:var(--acc)}.big{font-size:22px;font-weight:700}ul{margin:4px 0;padding-left:18px}.wrap{overflow-x:auto}
-</style></head><body>
+.grid.two{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}h3{font-size:14px;margin:0 0 6px}article p{margin:6px 0}
+.badge.demo{color:var(--acc);border-color:var(--acc)}.badge.live{color:var(--bad);border-color:var(--bad)}.m-demo,.m-live{margin-top:6px}
+body[data-mode=demo] .m-live,body[data-mode=live] .m-demo{display:none}.result{border-top:1px solid var(--bd);margin-top:8px;padding-top:8px;overflow-x:auto}
+.seg button[aria-pressed=true]{border-color:var(--acc);color:var(--acc);font-weight:700}button:disabled{opacity:.5;cursor:default}button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.card{min-width:0}input,select{max-width:100%}
+</style></head><body data-mode='both'>
 <h1>ETI Agent Intelligence Center</h1>
 <nav class='eti-nav' aria-label='ETI workspace'><a href='/'>ETI Dashboard</a><a href='/terminal'>Pro Terminal</a><a href='/gainz'>GainzAlgo</a><a href='/alpha'>Global Alpha</a><a href='/journal'>Trade Journal</a><a href='/sports'>Sports Intelligence</a><a href='/pro'>ETI Pro</a><a href='/jarvis'>JARVIS Command Centre</a><a href='/agents' aria-current='page'>AI Agents</a></nav>
-<div class='mut'>Twelve specialist agents coordinate through the Commander. Scheduled autopilot can submit approved trades to ETI INTERNAL PAPER only; Bitget live orders are never enabled by this agent controller.</div>
-<h2>Controls</h2>
+<div class='mut'>Twelve specialist agents coordinate through the Commander. They are rule-based programs, not language models. They can place simulated or testnet orders (Demo) and can never place real-money orders (Live).</div>
+<h2>Show</h2>
+<div class='row seg' role='group' aria-label='Operating mode'><button id='modeBoth' data-m='both' aria-pressed='true'>Demo and Live</button><button id='modeDemo' data-m='demo' aria-pressed='false'>Demo only</button><button id='modeLive' data-m='live' aria-pressed='false'>Live only</button></div>
+<h2>How the agents operate</h2>${workflowHtml()}
+<h2>Status</h2>
+<div class='grid two'><section class='card m-demo'><h3><span class='badge demo'>Demo</span> Order venues</h3><div id='demoStatus' class='mut' aria-live='polite'>Loading&hellip;</div></section>
+<section class='card m-live'><h3><span class='badge live'>Live</span> Safety gates</h3><div id='liveStatus' class='mut' aria-live='polite'>Loading&hellip;</div></section></div>
+<h2 class='m-demo'>Demo autopilot</h2><div id='autopilot' class='card mut m-demo'>Loading autopilot status&hellip;</div>
+<h2>Runtime</h2><div id='runtime' class='card mut'>Loading runtime inventory&hellip;</div>
+<h2>Run the council</h2>
 <div class='row'>
 <label>Symbol<input id='symbol' value='BTCUSDT' size='10'></label>
 <label>Interval<select id='interval'><option>5m</option><option>15m</option><option selected>1h</option><option>4h</option><option>1d</option></select></label>
 <label>Benchmark (optional)<input id='bench' placeholder='ETHUSDT' size='10'></label>
-<label>Equity USD (optional)<input id='equity' type='number' min='0' placeholder='10000' size='10'></label>
-<label>Auto-refresh<select id='every'><option value='30'>30 s</option><option value='60' selected>60 s</option><option value='120'>120 s</option></select></label>
+<label>Equity USD (needed for sizing)<input id='equity' type='number' min='0' placeholder='10000' size='10'></label>
+<label>Refresh every<select id='every'><option value='30'>30 s</option><option value='60' selected>60 s</option><option value='120'>120 s</option></select></label>
 <label>Audit token (optional)<input id='auditToken' type='password' autocomplete='off' placeholder='Bearer token' size='16'></label>
-<button id='run'>Run analysis</button><button id='llmReview'>Run LLM evidence review</button><button id='llmUsage'>LLM usage</button><button id='loadHistory'>Load D1 history</button><button id='moreHistory' disabled>Load more</button><button id='start'>Start auto</button><button id='pause'>Pause</button><button id='resume'>Resume</button><button id='stop'>Stop</button>
+<button id='run'>Run analysis</button><button id='start'>Start auto-refresh</button><button id='pause' disabled>Pause</button><button id='resume' disabled>Resume</button><button id='stop' disabled>Stop</button><button id='checkProviders'>Check data providers</button>
 <span>State: <b id='state'>idle</b> &middot; <span id='last' class='mut'>not run yet</span></span></div>
-<div id='err' class='card' style='display:none;border-color:var(--bad)'></div>
-<h2>Autonomous trading agents</h2><div id='autopilot' class='card mut'>Loading autopilot status&hellip;</div>
-<h2>Runtime and exchange integration</h2><div id='runtime' class='card mut'>Loading runtime inventory&hellip;</div>
-<h2>Commander decision</h2><div id='decision' class='card mut'>No analysis has been run in this session.</div>
-<h2>LLM Evidence Review</h2><div id='llmReviewResult' class='card mut'>Optional Anthropic-powered second opinion. Enter the execution/audit token and configure ANTHROPIC_API_KEY plus KV to enable it. The LLM is advisory only.</div><div id='llmUsageResult' class='card mut'>LLM usage has not been loaded.</div>\n<h2>Agents</h2><div id='agents' class='grid'></div>
+<div class='mut'>Analysis is read-only and places no order. Without account equity the Risk Manager rejects every trade.</div>
+<div id='err' class='card' role='alert' style='display:none;border-color:var(--bad)'></div>
+<h2>Commander decision</h2><div id='decision' class='card mut' aria-live='polite'>No analysis has been run in this session.</div>
+<h2>Agents and responsibilities</h2><div id='agents' class='grid'>${agentCardsHtml()}</div>
 <h2>Risk Manager checks</h2><div id='risk' class='card wrap mut'>Risk Manager has not evaluated a proposal yet.</div>
-<h2>Data providers</h2><div id='prov' class='card wrap mut'>Run an analysis to see provider health.</div>
+<h2>Data providers</h2><div id='prov' class='card wrap mut'>Run an analysis or check the providers.</div>
 <h2>Agent-to-agent messages</h2><div id='msgs' class='card wrap mut'>None yet.</div>
-<h2>Auditor</h2><div id='audit' class='card mut'>Loading&hellip;</div>
-<h2>Durable D1 decision history</h2><div id='decisionHistory' class='card wrap mut'>Enter the audit token above and load the latest stored council decisions.</div>
+<h2>Auditor</h2><div id='audit' class='card wrap mut'>Loading&hellip;</div><div class='row'><button id='runAudit'>Run audit now (needs audit token)</button></div>
+<h2>Durable D1 decision history</h2><div class='row'><button id='loadHistory'>Load D1 history</button><button id='moreHistory' disabled>Load more</button></div><div id='decisionHistory' class='card wrap mut'>Enter the audit token above and load the latest stored council decisions.</div>
 <script>
 (function(){
 var $=function(i){return document.getElementById(i)};
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!==undefined&&x!==null)e.textContent=String(x);return e}
 function clear(n){while(n.firstChild)n.removeChild(n.firstChild)}
 function fmt(v){if(typeof v==='number')return Number.isInteger(v)?String(v):String(Number(v.toPrecision(5)));return v===null||v===undefined?'-':String(v)}
-function api(u,o){return fetch(u,o).then(function(r){return r.json().catch(function(){return {}}).then(function(j){j._status=r.status;return j})})}
-var roster=[],timer=null,busy=false,paused=false,historyRows=[],historyCursor=null,historyBusy=false;
+function api(u,o){return fetch(u,o).then(function(r){return r.json().catch(function(){return null}).then(function(j){if(!j){j={error:'invalid_response'}}j._status=r.status;if(!r.ok&&!j.error)j.error='http_'+r.status;return j})})}
+var timer=null,busy=false,paused=false,historyRows=[],historyCursor=null,historyBusy=false;
 function setState(s){$('state').textContent=s}
 function badge(t,c){return el('span','badge '+(c||t),t)}
 function table(head,rows){var t=el('table'),h=el('tr');head.forEach(function(x){h.appendChild(el('th',null,x))});t.appendChild(h);rows.forEach(function(r){var tr=el('tr');r.forEach(function(c){tr.appendChild(el('td',null,c))});t.appendChild(tr)});return t}
-function agentCard(a,r){var c=el('div','card'),h=el('div');h.appendChild(el('b',null,a.number+'. '+a.name));c.appendChild(h);
-if(r){var b=el('div');b.appendChild(badge(r.status));b.appendChild(badge(r.stance));b.appendChild(el('span','mut','confidence '+fmt(r.confidence)));c.appendChild(b);
-var bar=el('div','bar'),i=el('i');i.style.width=Math.round(r.confidence*100)+'%';bar.appendChild(i);c.appendChild(bar);c.appendChild(el('div',null,r.summary));
-if(r.missingInputs&&r.missingInputs.length){c.appendChild(el('div','mut','Missing: '+r.missingInputs.join('; ')))}
-if(r.warnings&&r.warnings.length){var u=el('ul');r.warnings.forEach(function(w){u.appendChild(el('li','mut',w))});c.appendChild(u)}
-if(r.evidence&&r.evidence.length){var d=el('details');d.appendChild(el('summary',null,'Evidence ('+r.evidence.length+')'));d.appendChild(table(['Item','Value','Note'],r.evidence.map(function(e){return [e.label,fmt(e.value),e.note||'']})));c.appendChild(d)}
-c.appendChild(el('div','mut','as of '+r.generatedAt))}else{c.appendChild(badge('not run','no_data'))}
-var m=el('div','mut',a.mandate);m.style.marginTop='6px';c.appendChild(m);if(a.externalDataRequired){c.appendChild(el('div','mut','Needs: '+a.externalDataRequired))}return c}
-function renderAgents(reports){var g=$('agents');clear(g);var by={};(reports||[]).forEach(function(r){by[r.agent]=r});roster.forEach(function(a){g.appendChild(agentCard(a,by[a.id]))})}
+function renderAgents(reports){var by={};(reports||[]).forEach(function(r){by[r.agent]=r});
+Array.prototype.forEach.call(document.querySelectorAll('.result'),function(n){var r=by[n.getAttribute('data-agent')];if(!r)return;var open=!!n.querySelector('details[open]');clear(n);
+var b=el('div');b.appendChild(badge(r.status));b.appendChild(badge(r.stance));b.appendChild(el('span','mut','confidence '+fmt(r.confidence)));n.appendChild(b);
+var bar=el('div','bar'),i=el('i');i.style.width=Math.round(r.confidence*100)+'%';bar.appendChild(i);n.appendChild(bar);n.appendChild(el('div',null,r.summary));
+if(r.missingInputs&&r.missingInputs.length)n.appendChild(el('div','mut','Missing: '+r.missingInputs.join('; ')));
+if(r.warnings&&r.warnings.length){var u=el('ul');r.warnings.forEach(function(w){u.appendChild(el('li','mut',w))});n.appendChild(u)}
+if(r.evidence&&r.evidence.length){var d=el('details');d.open=open;d.appendChild(el('summary',null,'Evidence ('+r.evidence.length+')'));d.appendChild(table(['Item','Value','Note'],r.evidence.map(function(e){return [e.label,fmt(e.value),e.note||'']})));n.appendChild(d)}
+n.appendChild(el('div','mut','as of '+r.generatedAt))})}
 function renderDecision(res){var d=res.decision,n=$('decision');clear(n);n.className='card';
 var h=el('div');h.appendChild(el('span','big',d.action));h.appendChild(el('span','mut',' confidence '+fmt(d.confidence)+' (heuristic, not a probability)'));n.appendChild(h);
 if(d.vetoedBy){var v=el('div','error badge','VETOED BY '+d.vetoedBy.toUpperCase());n.appendChild(v)}
@@ -67,7 +80,12 @@ if(d.disagreements.length){n.appendChild(el('b',null,'Disagreements'));d.disagre
 if(d.proposal){var p=d.proposal;n.appendChild(el('div','mut','Proposal: '+p.side+' @ '+fmt(p.entry)+' stop '+fmt(p.stop)+' targets '+p.targets.map(fmt).join(' / ')))}
 if(d.risk&&d.risk.sizing){n.appendChild(el('div','mut','Risk-approved size: '+fmt(d.risk.sizing.quantity)+' units, notional $'+fmt(d.risk.sizing.notionalUsd)+', risk $'+fmt(d.risk.sizing.riskUsd)))}}
 function renderRisk(res){var n=$('risk');clear(n);if(!res.risk){n.textContent='No proposal reached the Risk Manager (no directional consensus).';return}n.className='card wrap';n.appendChild(el('div',null,'Decision: '+res.risk.decision.toUpperCase()));n.appendChild(table(['Check','Passed','Detail'],res.risk.checks.map(function(c){return [c.id,c.passed?'yes':'NO ('+c.severity+')',c.detail]})))}
-function renderProviders(res){var n=$('prov');clear(n);n.className='card wrap';var rows=(res.providers||[]).map(function(p){return [p.provider,p.ok?'ok':'FAILED',fmt(p.latencyMs)+' ms',p.items===undefined?'':p.items,p.detail||'']});var q=res.dataQuality||{};rows.unshift(['market:'+q.provider,'ok','', q.candles+' candles','book: '+q.orderBook+'; cross-check: '+q.priceCrossCheck]);Object.keys(q.failures||{}).forEach(function(k){rows.push(['market:'+k,'FAILED','','',q.failures[k]])});n.appendChild(table(['Provider','Status','Latency','Items','Detail'],rows))}
+function providerRows(list){return (list||[]).map(function(p){return [p.provider,p.ok?'ok':'FAILED',fmt(p.latencyMs)+' ms',p.items===undefined?'':p.items,p.detail||'']})}
+function renderProviders(res){var n=$('prov');clear(n);n.className='card wrap';var rows=providerRows(res.providers),q=res.dataQuality||{},x=q.priceCrossCheck||{},f=q.orderFlow;
+var cross=x.status==='verified'?'price verified by '+x.provider:'price not cross-checked ('+(x.reason||'unavailable')+')';
+rows.unshift(['market:'+q.provider,'ok','',q.candles+' candles','book: '+q.orderBook+'; '+cross+'; trade flow: '+(f&&f.status==='available'?f.trades+' trades':'unavailable')]);
+Object.keys(q.failures||{}).forEach(function(k){rows.push(['market:'+k,'FAILED','','',q.failures[k]])});n.appendChild(table(['Provider','Status','Latency','Items','Detail'],rows))}
+function checkProviders(){var b=$('checkProviders'),n=$('prov');b.disabled=true;n.textContent='Checking providers…';api('/api/agents/providers?symbol='+encodeURIComponent($('symbol').value.trim().toUpperCase())).then(function(r){if(r.error){n.textContent='Provider check failed: '+r.error;return}clear(n);n.className='card wrap';n.appendChild(table(['Provider','Status','Latency','Items','Detail'],providerRows(r.providers)))}).catch(function(e){n.textContent='Provider check failed: '+e}).then(function(){b.disabled=false})}
 function renderMsgs(res){var n=$('msgs');clear(n);n.className='card wrap';n.appendChild(table(['#','From','To','Type','Payload (truncated)'],res.messages.map(function(m){return [m.seq,m.from,m.to,m.type,JSON.stringify(m.payload).slice(0,160)]})))}
 function showErr(t){var e=$('err');e.style.display='block';e.textContent=t}
 function renderHistory(){
@@ -85,47 +103,46 @@ function loadHistory(append){
   if(!append)historyRows=[];(res.records||[]).forEach(function(x){historyRows.push(x)});historyCursor=res.nextBefore!==null&&res.nextBeforeId?{before:res.nextBefore,id:res.nextBeforeId}:null;renderHistory();$('moreHistory').disabled=!historyCursor;
  }).catch(function(e){$('decisionHistory').textContent='Could not load D1 history: '+e}).then(function(){historyBusy=false;$('loadHistory').disabled=false});
 }
-function loadAutopilot(){api('/api/agents/autopilot').then(function(r){var n=$('autopilot');clear(n);n.className='card wrap';var mode=r.mode||'unknown';n.appendChild(el('div','big',r.ready?'READY':r.enabled?'ENABLED · BLOCKED':'DISABLED'));n.appendChild(el('div','mut','Mode: '+mode+' | Scheduler: '+(r.scheduler&&r.scheduler.cron||'not configured')+' | Live orders: disabled | Kill switch: '+(r.killSwitch?'ACTIVE':'inactive')));n.appendChild(el('div','mut','Council-first: '+(r.councilRunsBeforeStrategyGates?'yes':'no')+' | NO_TRADE audit: '+(r.recordsNoTradeDecisions?'enabled':'disabled')+' | D1 audit: '+(r.durableAuditConfigured?'connected':'unavailable')));n.appendChild(el('div','mut','Symbols: '+(r.symbols||[]).join(', ')+' | Interval: '+r.interval+' | Minimum confidence: '+fmt(r.minConfidence)+' | Minimum agreement: '+fmt(r.minAgreement)+' | Max positions: '+r.maxPositions+' | Strategies: '+(r.strategies||[]).join(', ')+' ('+r.minStrategyAgreement+' aligned; score '+r.minOmniConfidence+'+)));if(!r.ready){var reasons=r.blockedReasons||[];n.appendChild(el('div','error','Automatic paper cycle blocked: '+(reasons.length?reasons.join(', '):'configuration not ready')))}var x=r.latest;if(x){n.appendChild(el('div',null,'Last cycle: '+x.at+' | Evaluated: '+x.evaluated+' | Paper orders submitted: '+x.submitted));n.appendChild(table(['Symbol','Status','Reason / action'],(x.outcomes||[]).map(function(o){return [o.symbol,o.status,o.reason||o.action||o.error||'']})))}else n.appendChild(el('div','mut','No scheduled cycle has been recorded yet.'))}).catch(function(e){$('autopilot').textContent='Autopilot status unavailable: '+e})}
-function loadRuntime(){api('/api/agents/runtime').then(function(r){var n=$('runtime');clear(n);n.className='card wrap';n.appendChild(el('div','big',(r.orchestration&&r.orchestration.agentCount||0)+' registered specialist agents'));n.appendChild(el('div','mut','Decision engine: '+(r.orchestration&&r.orchestration.decisionModel||'unknown')+' | LLM assistance: '+(r.orchestration&&r.orchestration.llmAssistance||'unknown')+' | Review endpoint: '+(r.orchestration&&r.orchestration.llmReviewReady?'READY':'BLOCKED')));n.appendChild(el('div','mut','Worker market provider order: '+((r.marketData&&r.marketData.workerProviderOrder)||[]).join(' → ')+' | Bitget public data: '+(r.marketData&&r.marketData.bitgetPublicTransport||'unknown')));if(r.orchestration&&r.orchestration.llmReviewBlockers&&r.orchestration.llmReviewBlockers.length)n.appendChild(el('div','mut','LLM review blockers: '+r.orchestration.llmReviewBlockers.join(', ')));n.appendChild(el('div','mut','Autopilot: '+(r.autopilot&&r.autopilot.enabled?'enabled':'disabled')+' | Mode: '+(r.autopilot&&r.autopilot.mode||'unknown')+' | Live orders: disabled'));var b=r.bitget||{};n.appendChild(el('div',b.agentCouncilExecutionIntegrated?'ok':'error','Bitget agent execution: '+(b.agentCouncilExecutionIntegrated?'integrated':'not wired')+' | Gateway preflight: '+(b.gatewayPreflightReady?'ready':'blocked')));if(b.blockers&&b.blockers.length)n.appendChild(el('div','mut','Bitget blockers: '+b.blockers.join(', ')));n.appendChild(el('div','mut','Risk Manager veto: '+(r.safety&&r.safety.riskManagerVetoIsBinding?'binding':'unknown')+' | Kill switch: '+(r.safety&&r.safety.killSwitchActive?'ACTIVE':'inactive')))}).catch(function(e){$('runtime').textContent='Runtime inventory unavailable: '+e})}
-function renderLlmReview(r){
- var n=$('llmReviewResult');clear(n);n.className='card wrap';
- if(r.error){n.appendChild(el('div','error','LLM review unavailable: '+r.error+(r.llmStatus?' (HTTP '+r.llmStatus+')':'')));return}
- n.appendChild(el('div','big','Evidence strength: '+r.brief.evidenceStrength.toUpperCase()));
- n.appendChild(el('div',null,r.brief.summary));
- n.appendChild(el('div','mut','Model: '+r.model+' | Cached: '+(r.cached?'yes':'no')+' | Context: '+r.tokens.contextLevel+' | Prompt tokens sent (estimate): '+r.tokens.estimatedTokensSent));
- function section(title,items){if(!items||!items.length)return;n.appendChild(el('b',null,title));var u=el('ul');items.forEach(function(x){u.appendChild(el('li',null,x))});n.appendChild(u)}
- if(r.brief.agentNotes&&r.brief.agentNotes.length)n.appendChild(table(['Agent','Assessment','Concern'],r.brief.agentNotes.map(function(x){return [x.agent,x.assessment,x.concern]})));
- section('Contradictions',r.brief.contradictions);section('Weak evidence',r.brief.weakEvidence);section('Verify next',r.brief.verifyNext);
- n.appendChild(el('div','mut','Advisory review only. It does not change the Commander decision, Risk Manager verdict, trade sizing or execution permissions.'));
-}
-function runLlmReview(){
- var token=$('auditToken').value.trim(),symbol=$('symbol').value.trim().toUpperCase(),interval=$('interval').value;
- if(!token){$('llmReviewResult').textContent='Enter the execution/audit bearer token first. This endpoint is authenticated and metered.';return}
- $('llmReview').disabled=true;$('llmReviewResult').textContent='Running fresh market analysis and requesting advisory LLM review…';
- api('/api/agents/brief',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({symbol:symbol,interval:interval,providers:true})})
- .then(function(r){if(r.error){renderLlmReview(r);return}renderLlmReview(r)}).catch(function(e){$('llmReviewResult').textContent='LLM request failed: '+e}).then(function(){$('llmReview').disabled=false});
-}
-function loadLlmUsage(){
- var token=$('auditToken').value.trim();if(!token){$('llmUsageResult').textContent='Enter the execution/audit bearer token first.';return}
- api('/api/llm/usage',{headers:{authorization:'Bearer '+token}}).then(function(r){var n=$('llmUsageResult');clear(n);n.className='card wrap';if(r.error){n.textContent='Usage unavailable: '+r.error+' (HTTP '+r._status+')';return}
- var s=r.last7Days||{};n.appendChild(el('b',null,'Last 7 days'));n.appendChild(table(['Calls','Cache hits','Input tokens','Output tokens','Estimated input savings'],[[fmt(s.calls),fmt(s.cacheHits),fmt(s.actualInputTokens),fmt(s.actualOutputTokens),fmt(s.estimatedSavingsPct)+'%']]));n.appendChild(el('div','mut',r.note||''))}).catch(function(e){$('llmUsageResult').textContent='Usage request failed: '+e});
-}
+function loadAutopilot(){api('/api/agents/autopilot').then(function(r){var n=$('autopilot');clear(n);n.className='card wrap m-demo';if(r.error){n.textContent='Autopilot status unavailable: '+r.error;return}var mode=r.mode||'unknown';n.appendChild(el('div','big',r.ready?'READY':r.enabled?'ENABLED · BLOCKED':'DISABLED'));n.appendChild(el('div','mut','Mode: '+mode+' | Scheduler: '+(r.scheduler&&r.scheduler.cron||'not configured')+' | Live orders: disabled | Kill switch: '+(r.killSwitch?'ACTIVE':'inactive')));n.appendChild(el('div','mut','Council-first: '+(r.councilRunsBeforeStrategyGates?'yes':'no')+' | NO_TRADE audit: '+(r.recordsNoTradeDecisions?'enabled':'disabled')+' | D1 audit: '+(r.durableAuditConfigured?'connected':'unavailable')));n.appendChild(el('div','mut','Symbols: '+(r.symbols||[]).join(', ')+' | Interval: '+r.interval+' | Minimum confidence: '+fmt(r.minConfidence)+' | Minimum agreement: '+fmt(r.minAgreement)+' | Max positions: '+r.maxPositions+' | Strategies: '+(r.strategies||[]).join(', ')+' ('+r.minStrategyAgreement+' aligned; score '+r.minOmniConfidence+'+)'));if(!r.ready){var reasons=r.blockedReasons||[];n.appendChild(el('div','error','Automatic paper cycle blocked: '+(reasons.length?reasons.join(', '):'configuration not ready')))}n.appendChild(el('div',r.lastDispatchFresh?'mut':'insufficient_data','Scheduler heartbeat: '+(r.lastDispatchAgeMs===null?'none recorded yet':Math.round(r.lastDispatchAgeMs/60000)+' min ago'+(r.lastDispatchFresh?'':' (stale: check the Cron Trigger)'))));var x=r.latest;if(x){n.appendChild(el('div',null,'Last cycle: '+x.at+' | Evaluated: '+x.evaluated+' | Paper orders submitted: '+x.submitted));n.appendChild(table(['Symbol','Status','Reason / action'],(x.outcomes||[]).map(function(o){return [o.symbol,o.status,o.reason||o.action||o.error||'']})))}else n.appendChild(el('div','mut','No scheduled cycle has been recorded yet.'))}).catch(function(e){$('autopilot').textContent='Autopilot status unavailable: '+e})}
+function loadRuntime(){api('/api/agents/runtime').then(function(r){var n=$('runtime');clear(n);n.className='card wrap';if(r.error){n.textContent='Runtime inventory unavailable: '+r.error;return}
+var o=r.orchestration||{},p=r.persistence||{},m=r.marketData||{},f=r.safety||{};n.appendChild(el('div','big',fmt(o.agentCount)+' registered specialist agents'));
+n.appendChild(el('div','mut','Decision engine: deterministic rules | Market data: '+((m.workerProviderOrder||[]).join(', then ')||'unknown')));
+n.appendChild(el('div','mut','D1 audit: '+(p.durableD1?'connected':'unavailable')+' | Execution log: '+(p.executionKv?'connected':'unavailable')));
+n.appendChild(el('div','mut','Risk Manager veto: '+(f.riskManagerVetoIsBinding?'binding':'unknown')+' | Kill switch: '+(f.killSwitchActive?'ACTIVE':'inactive')))}).catch(function(e){$('runtime').textContent='Runtime inventory unavailable: '+e})}
+function checks(id,rows,note){var n=$(id);clear(n);n.appendChild(table(['Item','State'],rows.map(function(r){return [r[0],r[1]]})));Array.prototype.forEach.call(n.querySelectorAll('tr'),function(tr,i){if(i)tr.lastChild.className=rows[i-1][2]?'ok':'insufficient_data'});if(note)n.appendChild(el('div','mut',note))}
+function loadExecutionStatus(){api('/api/execution/status').then(function(s){if(s.error){$('demoStatus').textContent=$('liveStatus').textContent='Execution status unavailable: '+s.error;return}
+function row(label,ok,yes,no){return [label,ok?yes:no,ok]}
+var off=!s.kill_switch;
+checks('demoStatus',[row('ETI Internal Paper',s.internal_paper_available,'available','unavailable'),row('Alpaca Paper',s.alpaca_paper_configured,'configured','not configured'),row('Binance Spot Testnet',s.binance_testnet_configured,'configured','not configured'),row('Execution token',s.master_execution_token_configured,'set','missing'),row('Audit log',s.audit_log_configured,'connected','missing'),row('Kill switch',off,'off','ACTIVE')]);
+checks('liveStatus',[row('Bitget live trading',s.bitget_live_enabled,'enabled','disabled'),row('Worker egress to Bitget',s.bitget_egress_verified,'verified','not verified'),row('Bitget credentials',s.bitget_configured,'configured','missing'),row('Execution token',s.master_execution_token_configured,'set','missing'),row('Audit log',s.audit_log_configured,'connected','missing'),row('Kill switch',off,'off','ACTIVE'),['Agent council to live orders','not connected (by design)',false]],s.live_trading_available&&off&&s.audit_log_configured&&s.master_execution_token_configured?'Manual live orders are possible from the main dashboard.':'Manual live orders are currently blocked.')
+}).catch(function(e){$('demoStatus').textContent=$('liveStatus').textContent='Execution status unavailable: '+e})}
+function renderAudit(s){var a=$('audit');clear(a);
+if(!s||!s.resolved){a.textContent='No resolved decisions yet'+(s?' ('+s.decisions+' checked, '+s.open+' open, '+s.unfilled+' unfilled)':'')+', so there is no measured performance to show.';return}
+a.appendChild(el('div',null,s.resolved+' resolved decisions; win rate '+(s.winRate*100).toFixed(0)+'% (95% CI '+(s.winRateCi95[0]*100).toFixed(0)+'-'+(s.winRateCi95[1]*100).toFixed(0)+'%); avg R '+fmt(s.avgR)));
+a.appendChild(table(['Agent','n','Accuracy','Flag'],Object.keys(s.agentAccuracy).map(function(k){var x=s.agentAccuracy[k];return [k,x.n,fmt(x.accuracy),x.flag]})))}
+function runAudit(){var token=$('auditToken').value.trim();if(!token){$('audit').textContent='Enter the audit token above first.';return}$('runAudit').disabled=true;$('audit').textContent='Replaying recorded decisions…';
+api('/api/agents/audit',{headers:{authorization:'Bearer '+token}}).then(function(r){if(r.error){$('audit').textContent='Audit failed: '+r.error+' (HTTP '+r._status+')';return}renderAudit(r.summary)}).catch(function(e){$('audit').textContent='Audit failed: '+e}).then(function(){$('runAudit').disabled=false})}
 function run(){if(busy)return;busy=true;setState('running');$('err').style.display='none';
 var body={symbol:$('symbol').value.trim().toUpperCase(),interval:$('interval').value},b=$('bench').value.trim(),eq=parseFloat($('equity').value),token=$('auditToken').value.trim(),headers={'content-type':'application/json'};
 if(b)body.benchmark=b.toUpperCase();if(isFinite(eq)&&eq>0)body.account={equityUsd:eq};if(token){body.record=true;headers.authorization='Bearer '+token;}
 return api('/api/agents/analyze',{method:'POST',headers:headers,body:JSON.stringify(body)}).then(function(res){
 if(res.error){showErr('Backend error: '+res.error+(res.detail?' ('+JSON.stringify(res.detail)+')':''));return}
-renderAgents(res.reports);renderDecision(res);renderRisk(res);renderProviders(res);renderMsgs(res);$('last').textContent='last run '+res.generatedAt+' | audit: '+(res.auditPersistence||'not_requested')}).catch(function(e){showErr('Request failed: '+e)}).then(function(){busy=false;setState(timer?'auto-refresh':paused?'paused':'idle')})}
+renderAgents(res.reports);renderDecision(res);renderRisk(res);renderProviders(res);renderMsgs(res);var saved=res.auditPersistence||'not_requested';if(token&&saved==='not_requested')showErr('Token rejected: the analysis ran but was not recorded.');$('last').textContent='last run '+res.generatedAt+' | audit: '+saved}).catch(function(e){showErr('Request failed: '+e)}).then(function(){busy=false;setState(timer?'auto-refresh':paused?'paused':'idle')})}
+function syncButtons(){$('start').disabled=!!timer;$('pause').disabled=!timer;$('resume').disabled=!paused;$('stop').disabled=!timer&&!paused}
 function stopTimer(){if(timer){clearInterval(timer);timer=null}}
-function startTimer(){stopTimer();timer=setInterval(run,parseInt($('every').value,10)*1000);paused=false;run()}
-$('run').onclick=run;$('llmReview').onclick=runLlmReview;$('llmUsage').onclick=loadLlmUsage;$('loadHistory').onclick=function(){loadHistory(false)};$('moreHistory').onclick=function(){loadHistory(true)};$('start').onclick=startTimer;
-$('pause').onclick=function(){stopTimer();paused=true;setState('paused')};
-$('resume').onclick=function(){if(paused)startTimer()};
-$('stop').onclick=function(){stopTimer();paused=false;setState('stopped')};
-loadAutopilot();setInterval(loadAutopilot,30000);loadRuntime();setInterval(loadRuntime,60000);
-api('/api/agents').then(function(r){roster=r.agents||[];renderAgents([]);var a=$('audit');clear(a);var s=r.auditSummary;
-if(!s||!s.resolved){a.textContent='No resolved recorded decisions yet, so there is no measured performance to show. Record decisions with an authorised request and call GET /api/agents/audit.';return}
-a.appendChild(el('div',null,s.resolved+' resolved decisions; win rate '+(s.winRate*100).toFixed(0)+'% (95% CI '+(s.winRateCi95[0]*100).toFixed(0)+'-'+(s.winRateCi95[1]*100).toFixed(0)+'%); avg R '+fmt(s.avgR)));
-a.appendChild(table(['Agent','n','Accuracy','Flag'],Object.keys(s.agentAccuracy).map(function(k){var x=s.agentAccuracy[k];return [k,x.n,fmt(x.accuracy),x.flag]})))}).catch(function(e){showErr('Could not load roster: '+e)});
+function startTimer(){stopTimer();paused=false;timer=setInterval(run,parseInt($('every').value,10)*1000);syncButtons();setState('auto-refresh');run()}
+function remember(k,v){try{localStorage.setItem('eti.agents.'+k,v)}catch(e){}}
+function recall(k){try{return localStorage.getItem('eti.agents.'+k)}catch(e){return null}}
+function setMode(m){if(m!=='demo'&&m!=='live')m='both';document.body.setAttribute('data-mode',m);Array.prototype.forEach.call(document.querySelectorAll('.seg button'),function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-m')===m))});remember('mode',m)}
+Array.prototype.forEach.call(document.querySelectorAll('.seg button'),function(b){b.onclick=function(){setMode(b.getAttribute('data-m'))}});
+setMode(recall('mode'));
+['symbol','interval','bench','every'].forEach(function(k){var v=recall(k);if(v!==null&&v!=='')$(k).value=v;$(k).addEventListener('change',function(){remember(k,$(k).value)})});
+$('every').addEventListener('change',function(){if(timer)startTimer()});
+$('run').onclick=run;$('start').onclick=startTimer;$('resume').onclick=startTimer;
+$('pause').onclick=function(){stopTimer();paused=true;syncButtons();setState('paused')};
+$('stop').onclick=function(){stopTimer();paused=false;syncButtons();setState('stopped')};
+$('checkProviders').onclick=checkProviders;$('runAudit').onclick=runAudit;$('loadHistory').onclick=function(){loadHistory(false)};$('moreHistory').onclick=function(){loadHistory(true)};
+loadAutopilot();setInterval(loadAutopilot,30000);loadRuntime();setInterval(loadRuntime,60000);loadExecutionStatus();setInterval(loadExecutionStatus,60000);
+api('/api/agents').then(function(r){if(r.error){$('audit').textContent='Audit summary unavailable: '+r.error;return}renderAudit(r.auditSummary)}).catch(function(e){$('audit').textContent='Audit summary unavailable: '+e});
 })();
 </script></body></html>`;

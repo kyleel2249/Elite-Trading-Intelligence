@@ -1,6 +1,6 @@
 # ETI multi-agent system
 
-Twelve specialised agents exchange schema-validated JSON (`eti.agent.report/1`, `eti.agent.message/1`, `eti.risk.decision/1`, `eti.decision/1`). Code: `worker/agents/`. The twelve agents are **deterministic statistical/rule-based modules, not language models**. A separate, advisory LLM reviewer can comment on their output (see `docs/LLM_BRIEF.md`); it never changes a decision.
+Twelve specialised agents exchange schema-validated JSON (`eti.agent.report/1`, `eti.agent.message/1`, `eti.risk.decision/1`, `eti.decision/1`). Code: `worker/agents/`. The twelve agents are **deterministic statistical/rule-based modules, not language models**.
 
 | # | Agent | Data it uses |
 |---|---|---|
@@ -33,7 +33,6 @@ Twelve specialised agents exchange schema-validated JSON (`eti.agent.report/1`, 
 * `POST /api/agents/execute` – bearer token required. Body: `symbol`, `interval`, `account`, supplied data, `execution: { broker, clientOrderId, riskConfirmed: true, executionSource? }`.
 * `GET /api/agents/decisions?limit=25[&before=UNIX_MS&beforeId=DECISION_ID][&symbol=BTCUSDT]` – bearer token required; returns full immutable D1 snapshots with reports, evidence, message trail, dissent, risk checks and final decisions. Page size is capped at 100; use the returned `nextBefore` and `nextBeforeId` together for stable pagination when several decisions share the same timestamp; requires `ETI_PORTFOLIO_DB`.
 * `GET /api/agents/audit` – bearer token required. Replays recorded decisions against later candles (stop-first, fees ignored), reports win rate with a Wilson interval and per-agent accuracy. Agents with ≥20 resolved trades and accuracy below 50% have their Commander weight reduced (floor 0.5×).
-* `POST /api/agents/brief` – bearer token required; advisory LLM review (needs `ANTHROPIC_API_KEY`).
 
 ```json
 {"symbol":"BTCUSDT","interval":"1h","account":{"equityUsd":10000,"dailyPnlPct":0,"drawdownPct":0,"openRiskPct":0},
@@ -55,10 +54,10 @@ Migration `0017_agent_decision_audit.sql` creates an append-only `eti_agent_deci
 
 ## Configuration still required
 
-Account state per request (or Binance testnet credentials so it can be read); broker secrets, `ETI_EXECUTION_TOKEN` and the `ETI_EXECUTION_LOG` KV binding for execution; `FRED_API_KEY` for macro data; `ANTHROPIC_API_KEY` for the advisory review.
+Account state per request (or Binance testnet credentials so it can be read); broker secrets, `ETI_EXECUTION_TOKEN` and the `ETI_EXECUTION_LOG` KV binding for execution; `FRED_API_KEY` for macro data.
 
 ## Limits
 
-Researcher methodologies are simplified readings of public descriptions, not the traders' systems. News sentiment in the News agent is a lexicon heuristic (the LLM reviewer does not feed it). The Fraud & Security agent is an anomaly screen, not forensics. Auditor outcomes ignore fees and slippage. Binance order filters (lot size, tick, minimum notional) are applied by the agent execute route; Alpaca filters are not.
+Researcher methodologies are simplified readings of public descriptions, not the traders' systems. News sentiment in the News agent is a lexicon heuristic. The Fraud & Security agent is an anomaly screen, not forensics. Auditor outcomes ignore fees and slippage. Binance order filters (lot size, tick, minimum notional) are applied by the agent execute route; Alpaca filters are not.
 
-Limits: specialist reports remain deterministic statistical/rule-based modules; the optional LLM reviewer remains advisory only. Durable D1 snapshots preserve the complete decision evidence and agent message trail. Performance calibration remains governed by the Auditor and its minimum sample-size threshold.
+Limits: specialist reports remain deterministic statistical/rule-based modules. Durable D1 snapshots preserve the complete decision evidence and agent message trail. Performance calibration remains governed by the Auditor and its minimum sample-size threshold.

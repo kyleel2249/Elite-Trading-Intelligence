@@ -9,8 +9,7 @@ The Commander consolidates directional evidence; the Risk Manager has a binding 
 Decision snapshots are persisted to D1, with a compact KV fallback where configured.
 
 The specialist modules are deterministic statistical and rule-based components. They
-are not twelve independent language-model instances. An optional Anthropic-backed
-briefing route provides advisory review; it does not control orders or override risk.
+are not language models, and the Worker makes no language-model calls.
 
 ## Execution boundaries
 
@@ -35,7 +34,7 @@ would make scheduled analysis unreliable, so the configuration must remain hones
 
 ## Runtime diagnostics
 
-- GET /api/agents/runtime reports agent registration, deterministic/LLM modes,
+- GET /api/agents/runtime reports agent registration, deterministic mode,
   persistence bindings, market-data transport, autopilot mode and Bitget readiness.
 - GET /api/agents includes the same runtime inventory for dashboard clients.
 - No credentials, raw secret values, account balances or private exchange responses

@@ -62,9 +62,9 @@ pytest -q
 
 Profiles & methods: `GET /api/intelligence/traders`
 
-## LLM Evidence Review
+## AI Agents page
 
-ETI's optional Anthropic LLM Evidence Reviewer adds an authenticated, metered second opinion to the twelve-agent analysis. The AI Agents dashboard exposes the review and usage controls; configure the Anthropic Worker secret as documented in [docs/LLM_INTEGRATION.md](docs/LLM_INTEGRATION.md). Its output is advisory only and cannot change the Commander, Risk Manager or execution path.
+`/agents` lists the twelve rule-based agents, their responsibilities, and how they operate in Demo (paper/testnet) and Live. The agents cannot place real-money orders.
 
 ## Key APIs
 

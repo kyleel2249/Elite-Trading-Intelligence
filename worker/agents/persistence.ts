@@ -28,7 +28,7 @@ export async function persistAgentDecision(db: AgentAuditDb, snapshot: AgentDeci
     .bind(snapshot.id, createdAt, snapshot.symbol, snapshot.interval, typeof snapshot.dataQuality?.provider === "string" ? snapshot.dataQuality.provider.slice(0, 80) : "unknown", snapshot.decision.action, safeConfidence(snapshot.decision.confidence), executed ? 1 : 0, payload).run();
   return { status: (result.meta?.changes ?? 0) > 0 ? "stored" : "duplicate", id: snapshot.id };
 }
-export async function listAgentDecisions(db: AgentAuditDb, options: { limit?: number; before?: number; beforeId?: string; symbol?: string } = {}): Promise<{ records: AgentDecisionSnapshot[]; nextBefore: number | null; nextBeforeId: string | null }> {
+export async function listAgentDecisions(db: AgentAuditDb, options: { limit?: number; before?: number; beforeId?: string; symbol?: string; actionableOnly?: boolean } = {}): Promise<{ records: AgentDecisionSnapshot[]; nextBefore: number | null; nextBeforeId: string | null }> {
   const limit = Math.max(1, Math.min(100, Math.floor(options.limit ?? 25)));
   const before = Number.isFinite(options.before) ? Number(options.before) : null;
   const beforeId = options.beforeId;
@@ -43,6 +43,7 @@ export async function listAgentDecisions(db: AgentAuditDb, options: { limit?: nu
     values.push(before);
   }
   if (symbol) { clauses.push("symbol = ?"); values.push(symbol); }
+  if (options.actionableOnly) clauses.push("action IN ('BUY', 'SELL')");
   const where = clauses.join(" AND ") || "1=1";
   const result = await db.prepare(`SELECT payload_json, created_at, id FROM eti_agent_decisions WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT ?`).bind(...values, limit + 1).all();
   const rows = result.results ?? [], page = rows.slice(0, limit);

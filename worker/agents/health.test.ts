@@ -2,11 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { agentRuntimeStatus } from "./health.ts";
 
-test("runtime inventory reports deterministic agents and advisory-only LLM status", () => {
+test("runtime inventory reports deterministic agents and no language-model dependency", () => {
   const status = agentRuntimeStatus({});
   assert.equal(status.orchestration.agentCount, 12);
   assert.equal(status.orchestration.decisionModel, "deterministic_specialist_modules");
-  assert.equal(status.orchestration.llmAssistance, "not_configured");
+  assert.ok(!JSON.stringify(status).toLowerCase().includes("llm"));
   assert.equal(status.autopilot.liveOrdersAllowed, false);
   assert.equal(status.bitget.agentCouncilExecutionIntegrated, false);
 });
@@ -39,16 +39,4 @@ test("runtime status identifies the actual Worker provider order and paper-only 
   assert.equal(status.autopilot.enabled, true);
   assert.equal(status.autopilot.mode, "internal_paper_only");
   assert.equal(status.autopilot.liveOrdersAllowed, false);
-});
-
-
-test("LLM review readiness requires the provider key, bearer token and KV usage binding", () => {
-  const configured = { ANTHROPIC_API_KEY: "key", ETI_EXECUTION_TOKEN: "token", ETI_EXECUTION_LOG: {} };
-  const ready = agentRuntimeStatus(configured);
-  assert.equal(ready.orchestration.llmAssistance, "configured_advisory_only");
-  assert.equal(ready.orchestration.llmReviewReady, true);
-  assert.deepEqual(ready.orchestration.llmReviewBlockers, []);
-  const missingKv = agentRuntimeStatus({ ANTHROPIC_API_KEY: "key", ETI_EXECUTION_TOKEN: "token" });
-  assert.equal(missingKv.orchestration.llmReviewReady, false);
-  assert.deepEqual(missingKv.orchestration.llmReviewBlockers, ["execution_kv_binding_missing"]);
 });
