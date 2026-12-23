@@ -1,4 +1,4 @@
-# ETI — Elite Trading Intelligence
+# Sigmael Auto Trade
 
 Production-oriented multi-asset trading intelligence platform with a named elite desk, risk-gated paper/live paths, and probabilistic research tools.
 
@@ -136,9 +136,9 @@ Dashboard keys now use tab-session storage instead of persistent local storage. 
 Docker Compose binds port 8000 to host loopback and sets production mode. Use a local reverse proxy or tunnel for HTTPS. If a containerized reverse proxy needs direct access, connect it to the Compose network rather than exposing port 8000 publicly.
 
 Run Python regressions with `python -m pytest -q`. Run offline Worker and dashboard regressions with `npm run test:security` using Node 22.6 or newer (Node 22 LTS recommended). No provider calls are made by those security tests.
-# ETI — Elite Trading Intelligence
+# Sigmael Auto Trade
 
-ETI Cloudflare-native edge dashboard for live public market data.
+Sigmael Auto Trade Cloudflare-native edge dashboard for live public market data.
 
 ## Cloudflare-only deployment
 

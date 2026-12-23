@@ -1,5 +1,5 @@
 {
-  "name": "elite-trading-intelligence-eti",
+  "name": "sigmael-auto-trade",
   "main": "worker/main.ts",
   "build": {
     "command": "node scripts/build-knowledge.mjs",
@@ -53,7 +53,7 @@
     "ETI_RISK_MAX_DRAWDOWN": "0.1",
     "MTM_INTERVAL_SECONDS": "60",
     "MARKET_PROVIDER_ORDER": "bybit",
-    "SEC_USER_AGENT": "ETI (Elite Trading Intelligence; contact: davinatirzah@gmail.com)"
+    "SEC_USER_AGENT": "Sigmael Auto Trade ( contact: davinatirzah@gmail.com)"
   },
   "d1_databases": [
     {

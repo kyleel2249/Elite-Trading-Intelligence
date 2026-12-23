@@ -1,8 +1,8 @@
 /** Installable ETI web-app shell for Android, iOS and desktop browsers. */
 export const PWA_MANIFEST = JSON.stringify({
   id: "/",
-  name: "ETI — Elite Trading Intelligence",
-  short_name: "ETI",
+  name: "Sigmael Auto Trade",
+  short_name: "Sigmael",
   description: "Live market intelligence, chart analysis and trading risk tools.",
   start_url: "/",
   scope: "/",
@@ -26,7 +26,7 @@ export const PWA_HEAD = `<link rel="manifest" href="/manifest.webmanifest">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="ETI">
+<meta name="apple-mobile-web-app-title" content="Sigmael">
 <link rel="apple-touch-icon" href="/app-icon.svg">`;
 export const PWA_CSS = `<style id="eti-pwa-css">
 .eti-install-app{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:7px 12px;border:1px solid rgba(83,170,255,.55);border-radius:8px;background:linear-gradient(135deg,#123e73,#0c263f);color:#f3f8ff;font:700 12px system-ui,sans-serif;white-space:nowrap;cursor:pointer}
@@ -66,7 +66,7 @@ try{
 var standalone=!!(window.matchMedia&&window.matchMedia("(display-mode: standalone)").matches)||!!navigator.standalone;
 var ios=/iphone|ipad|ipod/i.test(navigator.userAgent||"");
 var host=document.querySelector("header>div:nth-child(2)")||document.querySelector("header")||document.body;
-var button=document.createElement("button");button.type="button";button.id="eti-install-app";button.className="eti-install-app";button.textContent="Install ETI";button.hidden=standalone;button.setAttribute("aria-label","Install ETI as an app");
+var button=document.createElement("button");button.type="button";button.id="eti-install-app";button.className="eti-install-app";button.textContent="Install Sigmael";button.hidden=standalone;button.setAttribute("aria-label","Install Sigmael as an app");
 host.appendChild(button);
 var deferred=null,toastTimer=0;
 function toast(message){
@@ -76,7 +76,7 @@ function toast(message){
 }
 if(ios&&!standalone)button.hidden=false;
 window.addEventListener("beforeinstallprompt",function(event){event.preventDefault();deferred=event;button.hidden=false;});
-window.addEventListener("appinstalled",function(){deferred=null;button.hidden=true;toast("ETI has been installed on this device.");});
+window.addEventListener("appinstalled",function(){deferred=null;button.hidden=true;toast("Sigmael has been installed on this device.");});
 button.addEventListener("click",async function(){
  if(deferred){deferred.prompt();var choice=await deferred.userChoice;deferred=null;if(choice&&choice.outcome==="accepted")button.hidden=true;return;}
  if(ios){toast("To install ETI on iPhone or iPad: tap Share in Safari, then choose Add to Home Screen.");return;}
@@ -84,14 +84,14 @@ button.addEventListener("click",async function(){
 });
 var ready=Promise.resolve(null);
 if("serviceWorker" in navigator&&location.protocol==="https:"){
- ready=navigator.serviceWorker.register("/sw.js",{scope:"/"}).then(function(reg){return reg;}).catch(function(err){if(window.console)console.warn("ETI offline shell registration failed",err&&err.message);return null;});
+ ready=navigator.serviceWorker.register("/sw.js",{scope:"/"}).then(function(reg){return reg;}).catch(function(err){if(window.console)console.warn("Sigmael offline shell registration failed",err&&err.message);return null;});
 }
 window.etiPwa={standalone:standalone,install:function(){button.click();},serviceWorker:ready,showInstallButton:function(){button.hidden=false;}};
 }catch(e){if(window.console)console.warn("ETI PWA layer unavailable",e&&e.message);}
 })();
 </script>`;
 export const PWA_SERVICE_WORKER = String.raw`"use strict";
-const CACHE_NAME="eti-shell-v1";
+const CACHE_NAME="sigmael-shell-v1";
 const SHELL_URL="/";
 self.addEventListener("install",event=>{
  event.waitUntil((async()=>{const cache=await caches.open(CACHE_NAME);try{await cache.add(new Request(SHELL_URL,{cache:"reload"}));}catch(_){}await self.skipWaiting();})());
@@ -103,7 +103,7 @@ self.addEventListener("fetch",event=>{
  const request=event.request,url=new URL(request.url);
  if(request.method!=="GET"||url.origin!==self.location.origin||url.pathname.startsWith("/api/")||url.pathname.startsWith("/socket"))return;
  if(request.mode==="navigate"){
-  event.respondWith(fetch(request).then(response=>{if(response.ok)caches.open(CACHE_NAME).then(cache=>cache.put(SHELL_URL,response.clone()));return response;}).catch(async()=>await caches.match(SHELL_URL)||new Response("ETI is offline. Reconnect to refresh live market data and trading services.",{status:503,headers:{"content-type":"text/plain; charset=utf-8"}})));
+  event.respondWith(fetch(request).then(response=>{if(response.ok)caches.open(CACHE_NAME).then(cache=>cache.put(SHELL_URL,response.clone()));return response;}).catch(async()=>await caches.match(SHELL_URL)||new Response("Sigmael is offline. Reconnect to refresh live market data and trading services.",{status:503,headers:{"content-type":"text/plain; charset=utf-8"}})));
   return;
  }
  if(url.pathname==="/manifest.webmanifest"||url.pathname==="/app-icon.svg"){
@@ -111,9 +111,9 @@ self.addEventListener("fetch",event=>{
  }
 });
 self.addEventListener("push",event=>{
- let payload={title:"ETI market alert",body:"A new trading intelligence alert is available.",url:"/"};
+ let payload={title:"Sigmael market alert",body:"A new trading intelligence alert is available.",url:"/"};
  if(event.data){try{payload=Object.assign(payload,event.data.json());}catch(_){payload.body=event.data.text()||payload.body;}}
- event.waitUntil(self.registration.showNotification(payload.title||"ETI alert",{body:payload.body||"Open ETI to review this alert.",icon:"/app-icon.svg",badge:"/app-icon.svg",tag:payload.tag||"eti-market-alert",data:{url:payload.url||"/"}}));
+ event.waitUntil(self.registration.showNotification(payload.title||"Sigmael alert",{body:payload.body||"Open ETI to review this alert.",icon:"/app-icon.svg",badge:"/app-icon.svg",tag:payload.tag||"eti-market-alert",data:{url:payload.url||"/"}}));
 });
 self.addEventListener("notificationclick",event=>{
  event.notification.close();
