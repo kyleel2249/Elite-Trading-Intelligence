@@ -1,6 +1,6 @@
 /**
  * Scheduled deterministic multi-agent autopilot.
- * Runs separate one-minute scalping and five-minute intraday profiles. Paper is
+ * Runs separate one-minute scalping and fifteen-minute intraday profiles. Paper is
  * the fallback; Bitget USDT perpetual live mode is available only when all
  * Worker, account, exchange, audit and kill-switch gates are satisfied.
  */

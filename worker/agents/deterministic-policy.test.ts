@@ -33,12 +33,18 @@ test("runtime remains LLM-free: no hosted model SDKs or inference endpoints", ()
   assert.doesNotMatch(sources, /from\s+["'](?:openai|@anthropic-ai\/sdk|@google\/generative-ai)["']/i);
 });
 
-test("agent automation is structurally paper-only until a separately tested live controller exists", () => {
+test("agent automation uses gated Bitget futures live execution with internal-paper fallback", () => {
   const autopilot = read("./autopilot.ts");
   const runtime = read("./health.ts");
-  assert.match(autopilot, /mode:\s*"internal_paper_only"/);
+  assert.match(autopilot, /ETI_AGENT_AUTOPILOT_EXECUTION_MODE/);
+  assert.match(autopilot, /requested\s*\?\s*"bitget_live"\s*:\s*"internal_paper_only"/);
+  assert.match(autopilot, /broker:\s*"bitget"/);
   assert.match(autopilot, /broker:\s*"eti_paper"/);
-  assert.match(autopilot, /liveOrdersAllowed:\s*false/);
+  assert.match(autopilot, /liveOrdersAllowed:\s*ready/);
+  assert.match(autopilot, /getOpenOrders/);
+  assert.match(autopilot, /getPositions/);
+  assert.match(autopilot, /existing_live_position_missing_protective_stop/);
+  assert.match(autopilot, /live_order_already_open/);
   const executableAutopilot = autopilot.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "");
   assert.doesNotMatch(executableAutopilot, /\/api\/orders\/live/);
   assert.match(runtime, /mode:\s*"internal_paper_only"/);

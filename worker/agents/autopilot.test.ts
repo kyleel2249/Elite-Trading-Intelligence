@@ -65,7 +65,7 @@ test("fifteen-minute intraday autopilot is scheduled independently of one-minute
   assert.equal(last.submitted, 0);
   const heartbeat = JSON.parse(kv.data.get("agent-autopilot:heartbeat") || "null");
   assert.equal(heartbeat.status, "completed");
-  assert.equal(heartbeat.cron, "*/5 * * * *");
+  assert.equal(heartbeat.cron, "*/15 * * * *");
   assert.equal(heartbeat.mode, "internal_paper_only");
   assert.equal(heartbeat.liveOrdersAllowed, false);
   assert.equal(heartbeat.skipped, "autopilot_disabled");
