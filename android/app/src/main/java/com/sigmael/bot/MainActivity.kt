@@ -262,7 +262,7 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
         memory?.let {
             if (!it.durable) "Durable D1 memory is not configured. No persistent history is being claimed."
             else "Stored decisions: ${it.total} · BUY/SELL/NO TRADE: ${it.buy}/${it.sell}/${it.noTrade}\n" +
-                "Paper executions recorded: ${it.executedPaper} · Average council confidence: ${String.format(java.util.Locale.US, "%.1f%%", it.averageConfidence * 100)}\n" +
+                "Successful executions recorded: ${it.executedPaper} · Average council confidence: ${String.format(java.util.Locale.US, "%.1f%%", it.averageConfidence * 100)}\n" +
                 "Latest record: ${it.latestAtMillis?.let { at -> java.text.DateFormat.getDateTimeInstance().format(java.util.Date(at)) } ?: "none"}\n" +
                 "Aggregated metadata only; private account details and raw agent messages are not exposed."
         } ?: "Agent memory summary is unavailable. Refresh when the Worker API is reachable."
@@ -288,16 +288,24 @@ private fun ReportsScreen(dashboard: NativeDashboard?) {
     InfoCard("Market feed", dashboard?.ticker?.let { "Latest " + it.symbol + ": " + formatPrice(it.lastPrice) + " · " + it.provider } ?: "No verified quote is currently available.")
     Spacer(Modifier.height(10.dp))
     InfoCard("Provider health", dashboard?.providers?.joinToString("\n") { it.id + ": " + (it.lastStatus?.toString() ?: "not yet checked") + (it.lastError?.let { err -> " · " + err } ?: "") } ?: "Provider registry has not loaded.")
-    val backtest = remember(dashboard?.candles) {
+    val backtestConfig = remember {
+        BacktestConfig(
+            spreadBpsPerSide = 1.0,
+            marketImpactBpsPerSide = 1.0,
+            fundingCostBpsPer8h = 2.0,
+            assumedFillFraction = 0.75
+        )
+    }
+    val backtest = remember(dashboard?.candles, backtestConfig) {
         runCatching {
             val bars = dashboard?.candles.orEmpty().map { MarketBar(it.openedAt, it.open, it.high, it.low, it.close, it.volume) }
-            BacktestEngine.run(bars, BacktestConfig())
+            BacktestEngine.run(bars, backtestConfig)
         }.getOrNull()
     }
     val walkForward = remember(dashboard?.candles) {
         runCatching {
             val bars = dashboard?.candles.orEmpty().map { MarketBar(it.openedAt, it.open, it.high, it.low, it.close, it.volume) }
-            WalkForwardEngine.run(bars, WalkForwardConfig(trainingBars = 180, testingBars = 60, stepBars = 60))
+            WalkForwardEngine.run(bars, WalkForwardConfig(trainingBars = 180, testingBars = 60, stepBars = 60, backtest = backtestConfig))
         }.getOrNull()
     }
     val riskMetrics = remember(backtest?.trades) {
@@ -335,7 +343,7 @@ private fun ReportsScreen(dashboard: NativeDashboard?) {
                 "Max drawdown: ${String.format(java.util.Locale.US, "%.2f%%", it.maxDrawdownPct)}\n" +
                 "Win rate: ${String.format(java.util.Locale.US, "%.1f%%", it.winRatePct)} · " +
                 "Profit factor: ${it.profitFactor?.let { pf -> String.format(java.util.Locale.US, "%.2f", pf) } ?: "n/a"}\n" +
-                "Assumed fees: 5 bps/side · slippage: 2 bps/side. Research only."
+                "Assumptions: fees 5 + slippage 2 + spread 1 + impact 1 bps/side; funding reserve 2 bps/8h; 75% fill. Research only."
         } ?: "A minimum history window is required. Backtest results will appear when enough valid public candles are available."
     )
     Spacer(Modifier.height(10.dp))
@@ -356,7 +364,7 @@ private fun ReportsScreen(dashboard: NativeDashboard?) {
             "Folds: ${it.folds.size} · Net compounded return: ${String.format(java.util.Locale.US, "%.2f%%", it.aggregateReturnPct)}\n" +
                 "Max drawdown: ${String.format(java.util.Locale.US, "%.2f%%", it.aggregateMaxDrawdownPct)} · " +
                 "Win rate: ${String.format(java.util.Locale.US, "%.1f%%", it.aggregateWinRatePct)}\n" +
-                "Fixed parameters; training windows are context only. Funding, spread and market impact are not modelled."
+                "Fixed parameters; same cost model as backtest. Flat funding reserve and 75% assumed fill; not historical exchange fills."
         } ?: "At least 240 valid 15-minute candles are required for the first evaluation fold."
     )
     Spacer(Modifier.height(10.dp))
