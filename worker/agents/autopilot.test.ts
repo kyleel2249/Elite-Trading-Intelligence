@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { agreementMagnitudeMeetsThreshold, autopilotTradingProfile, readAutopilotConfig, runAgentAutopilotCycle, scheduleAgentAutopilot } from "./autopilot.ts";
+import { agreementMagnitudeMeetsThreshold, autopilotSlot, autopilotTradingProfile, readAutopilotConfig, runAgentAutopilotCycle, scheduleAgentAutopilot } from "./autopilot.ts";
 
 function memoryKV() {
   const data = new Map<string, string>();
@@ -30,6 +30,12 @@ test("consolidated autopilot JSON config supplies all strategy and risk settings
     minStrategyAgreement: 2, minOmniConfidence: 68,
   }) } as any);
   assert.deepEqual(config, { symbols: "BTCUSDT,ETHUSDT", interval: "1h", maxPerCycle: 1, minConfidence: 0.7, minAgreement: 0.75, maxPositions: 2, strategies: "intraday,swing", minStrategyAgreement: 2, minOmniConfidence: 68 });
+});
+
+test("scalping claims advance every minute while day-trading claims advance every five minutes",()=>{
+ const t=1_800_000;
+ assert.notEqual(autopilotSlot("scalping",t),autopilotSlot("scalping",t+60_000));
+ assert.equal(autopilotSlot("day_trading",t),autopilotSlot("day_trading",t+60_000));
 });
 
 test("autopilot trading profiles separate one-minute scalping from intraday day trading", () => {

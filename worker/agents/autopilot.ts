@@ -45,6 +45,8 @@ export interface AutopilotConfig {
   symbols: string; interval: string; maxPerCycle: number; minConfidence: number; minAgreement: number;
   maxPositions: number; strategies: string; minStrategyAgreement: number; minOmniConfidence: number;
 }
+export function autopilotSlot(style: "scalping" | "day_trading", now: number) { return Math.floor(now / (style === "scalping" ? 60_000 : 300_000)); }
+
 export function autopilotTradingProfile(style: "scalping" | "day_trading", env: AgentAutopilotEnv) {
   const interval = style === "scalping" ? (env.ETI_AGENT_AUTOPILOT_SCALP_INTERVAL || "1m") : (env.ETI_AGENT_AUTOPILOT_DAY_INTERVAL || "15m");
   return { style, interval, strategies: style === "scalping" ? ["scalp"] : ["intraday"], minStrategyAgreement: 1 } as const;
@@ -166,7 +168,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   const activePositions = Object.values(ledger.positions ?? {}).filter((p: any) => Number(p.qty) > 0);
   const activeOrders = Object.values(ledger.orders ?? {}).filter((o: any) => ["pending", "open", "partially_filled"].includes(o.status));
   const pendingEntryCount = activeOrders.filter((o: any) => o.side === "buy").length;
-  const slot = Math.floor(now / 300_000);
+  const slot = autopilotSlot(style, now);
   const outcomes: any[] = [];
   let submitted = 0;
   const startIndex = (slot * maxPerCycle) % symbols.length;
