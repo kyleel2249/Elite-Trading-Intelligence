@@ -54,6 +54,7 @@ data class NativeDashboard(
     val agents: List<NativeAgent>,
     val providers: List<NativeProvider>,
     val warnings: List<String>,
+    val timeframeCandles: Map<String, List<NativeCandle>> = emptyMap(),
     val receivedAtMillis: Long = System.currentTimeMillis()
 )
 
@@ -99,32 +100,34 @@ class WorkerApiClient(
             null
         }
 
-        val candleResponse = request("/api/market/klines?venue=bybit&market=futures&symbol=" + enc(symbol) + "&interval=15m&limit=48")
-        val candles = if (candleResponse.code in 200..299) {
-            runCatching {
-                val array = JSONArray(candleResponse.body)
+        fun loadCandles(interval: String, limit: Int): List<NativeCandle> {
+            val response = request("/api/market/klines?venue=bybit&market=futures&symbol=" + enc(symbol) + "&interval=" + interval + "&limit=" + limit)
+            if (response.code !in 200..299) {
+                warnings += "${interval} candles unavailable (HTTP ${response.code})."
+                return emptyList()
+            }
+            return runCatching {
+                val array = JSONArray(response.body)
                 buildList {
                     for (i in 0 until array.length()) {
                         val row = array.optJSONArray(i) ?: continue
                         if (row.length() < 6) continue
-                        val candle = NativeCandle(
-                            openedAt = row.optLong(0),
-                            open = row.optDouble(1, Double.NaN),
-                            high = row.optDouble(2, Double.NaN),
-                            low = row.optDouble(3, Double.NaN),
-                            close = row.optDouble(4, Double.NaN),
-                            volume = row.optDouble(5, Double.NaN)
-                        )
+                        val candle = NativeCandle(row.optLong(0), row.optDouble(1, Double.NaN),
+                            row.optDouble(2, Double.NaN), row.optDouble(3, Double.NaN),
+                            row.optDouble(4, Double.NaN), row.optDouble(5, Double.NaN))
                         if (listOf(candle.open, candle.high, candle.low, candle.close, candle.volume).all { it.isFinite() } &&
                             candle.open > 0 && candle.high >= maxOf(candle.open, candle.close, candle.low) &&
                             candle.low <= minOf(candle.open, candle.close, candle.high) && candle.volume >= 0) add(candle)
                     }
-                }
-            }.getOrElse { warnings += "Candle payload could not be parsed."; emptyList() }
-        } else {
-            warnings += "Candles unavailable (HTTP ${candleResponse.code})."
-            emptyList()
+                }.sortedBy { it.openedAt }.distinctBy { it.openedAt }
+            }.getOrElse { warnings += "${interval} candle payload could not be parsed."; emptyList() }
         }
+        val candles = loadCandles("15m", 240)
+        val timeframeCandles = mapOf(
+            "4h" to loadCandles("4h", 60),
+            "1h" to loadCandles("1h", 60),
+            "5m" to loadCandles("5m", 60)
+        )
 
         val agentsResponse = request("/api/agents")
         val agents = if (agentsResponse.code in 200..299) {
@@ -163,7 +166,7 @@ class WorkerApiClient(
             emptyList()
         }
 
-        NativeDashboard(ticker, candles, agents, providers, warnings)
+        NativeDashboard(ticker, candles, agents, providers, warnings, timeframeCandles)
     }
 
     private data class HttpResult(val code: Int, val body: String, val provider: String?)
