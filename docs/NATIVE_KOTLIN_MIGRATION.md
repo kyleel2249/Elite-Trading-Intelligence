@@ -19,6 +19,8 @@ No-login does not mean public access to private exchange accounts. The native ap
 - Historical backtesting uses completed-candle signals and next-candle-open entries, with configurable fee and slippage assumptions.
 - Chronological walk-forward evaluation with non-overlapping test windows and fixed parameters. Training windows provide warm-up context; there is no in-sample parameter optimization.
 - Research trade-risk metrics include expectancy, win rate, average win/loss and consecutive-loss streak.
+- Native research backtests model configurable fees, slippage, spread, market impact, flat funding reserves and assumed partial-fill exposure. Walk-forward compounding respects partial-fill exposure; the funding reserve is an estimate, not historical exchange funding.
+- The native client reads a public-safe, aggregate-only 30-day agent-memory summary from `GET /api/agents/insights`. Raw decision snapshots, agent messages and private fields are not exposed by this endpoint.
 - Reports displays local backtest, multi-timeframe, walk-forward and research risk results where enough fresh public data is available.
 - No broker secret, execution token or private exchange credential is stored in the APK.
 
@@ -33,13 +35,14 @@ No-login does not mean public access to private exchange accounts. The native ap
 
 ## Remaining migration work
 
-1. Port the production agent orchestration and specialist reasoning only after defining public, non-sensitive input/output contracts; compare native deterministic aggregation with server decisions.
-2. Add strategy-by-strategy golden fixtures and parity tests against the current Python/Worker implementations. The native catalogue is a bounded research set, not a complete copy of every server strategy.
-3. Extend backtest realism with funding, spread, market impact, partial fills, latency and instrument-specific contract rules; verify results against independent fixtures.
-4. Add regime-aware strategy selection and a larger set of documented strategy implementations.
-5. Map the Python and Worker dependency graph and port bounded pure-domain services incrementally. Do not attempt to run Kotlin/JVM inside Cloudflare Workers.
-6. Keep production risk controls, exchange validation, credentials, order lifecycle, audit and reconciliation server-side. Do not port an execution client into the unauthenticated APK.
-7. Add native UI accessibility, offline/cache behavior, lifecycle, network-failure and device/emulator tests.
+1. Add an optional, server-only language-model reasoning provider with bounded prompts, strict schema validation, timeouts, cost controls, redaction and deterministic fallback. The current twelve-agent council remains deterministic; no LLM provider is configured or active.
+2. Extend persistent memory beyond append-only decision snapshots and aggregate-only public insights: add outcome resolution, strategy/regime learning, decay/retention and evidence-quality controls. The current public insights endpoint is descriptive, not a learned model.
+3. Add strategy-by-strategy golden fixtures and parity tests against the current Python/Worker implementations. The native catalogue is a bounded research set, not a complete copy of every server strategy.
+4. Backtest cost modeling now includes estimated funding, spread, market impact and assumed partial fills. Still outstanding: historical funding series, latency, queue position, actual partial-fill paths, slippage calibration and instrument-specific contract rules; verify against independent exchange fixtures.
+5. Add regime-aware strategy selection and a larger set of documented strategy implementations.
+6. Map the Python and Worker dependency graph and port bounded pure-domain services incrementally. Do not attempt to run Kotlin/JVM inside Cloudflare Workers.
+7. Keep production risk controls, exchange validation, credentials, order lifecycle, audit and reconciliation server-side. Do not port an execution client into the unauthenticated APK.
+8. Add native UI accessibility, offline/cache behavior, lifecycle, network-failure and device/emulator tests.
 
 ## Explicitly unavailable in the no-login client
 
