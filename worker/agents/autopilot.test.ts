@@ -38,6 +38,12 @@ test("autopilot trading profiles separate one-minute scalping from intraday day 
  assert.deepEqual(autopilotTradingProfile("day_trading",env),{style:"day_trading",interval:"15m",strategies:["intraday"],minStrategyAgreement:1});
 });
 
+test("autopilot trading profiles separate one-minute scalping from intraday day trading", () => {
+ const env:any={ETI_AGENT_AUTOPILOT_SCALP_INTERVAL:"1m",ETI_AGENT_AUTOPILOT_DAY_INTERVAL:"15m"};
+ assert.deepEqual(autopilotTradingProfile("scalping",env),{style:"scalping",interval:"1m",strategies:["scalp"],minStrategyAgreement:1});
+ assert.deepEqual(autopilotTradingProfile("day_trading",env),{style:"day_trading",interval:"15m",strategies:["intraday"],minStrategyAgreement:1});
+});
+
 test("five-minute autopilot is scheduled even when the universe scanner uses the same cron", async () => {
   const kv = memoryKV();
   const waits: Promise<unknown>[] = [];
@@ -59,6 +65,15 @@ test("five-minute autopilot is scheduled even when the universe scanner uses the
   assert.equal(heartbeat.skipped, "autopilot_disabled");
   assert.ok(Date.parse(heartbeat.at) > 0);
   assert.ok(Date.parse(heartbeat.completedAt) >= Date.parse(heartbeat.at));
+});
+
+test("one-minute cron schedules the independent scalping cycle", async () => {
+  const kv = memoryKV(); const waits: Promise<unknown>[] = [];
+  const scheduled = scheduleAgentAutopilot("* * * * *", { ETI_AGENT_AUTOPILOT_ENABLED: "false", ETI_EXECUTION_LOG: kv as any } as any, { fetch: () => { throw new Error("disabled autopilot must not call app"); } }, { waitUntil(p) { waits.push(p); } });
+  assert.equal(scheduled, true); await Promise.all(waits);
+  const last = JSON.parse(kv.data.get("agent-autopilot:last") || "null");
+  assert.equal(last.tradingStyle, "scalping");
+  assert.equal(last.liveOrdersAllowed, false);
 });
 
 test("one-minute cron schedules the independent scalping cycle", async () => {

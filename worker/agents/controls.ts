@@ -165,7 +165,7 @@ export function prepareTicket(a: {
   if (!a.integrity.executionTokenConfigured) blockers.push("execution_token_not_configured");
   if (!a.integrity.auditLogConfigured) blockers.push("audit_log_not_configured");
   let qty = a.risk?.sizing?.quantity ?? 0;
-  if (a.proposal?.side === "sell") {
+  if (a.proposal?.side === "sell" && !(q.broker === "bitget" && (q.bitgetMarket ?? "spot").endsWith("futures"))) {
     const held = a.account?.positionQuantity ?? 0;
     if (!(held > 0)) blockers.push("spot_short_not_supported"); else qty = Math.min(qty, held);
   }
