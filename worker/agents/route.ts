@@ -107,7 +107,7 @@ export const loadMarket: MarketLoader = async (env, symbol, interval, opts) => {
     try {
       const trades = normalizeTrades(t.data), depth = normalizeDepth(d.data);
       if (trades && depth) {
-        const analysis = buildOrderFlow({ symbol, venue: k.provider.startsWith("bitget") ? "bitget" : "bybit", market: "spot", provider: k.provider, trades, depth, candles: k.data as MarketInput["candles"], now: Date.now() });
+        const analysis = buildOrderFlow({ symbol, venue: k.provider.startsWith("bitget") ? "bitget" : "bybit", market: k.provider === "bitget_mix" || k.provider === "binance_usdm" ? "futures" : "spot", provider: k.provider, trades, depth, candles: k.data as MarketInput["candles"], now: Date.now() });
         orderFlow = { provider: analysis.provider, generatedAt: analysis.generatedAt, tape: analysis.tape, depth: { spreadBps: analysis.depth.spreadBps, imbalance: analysis.depth.imbalance, microprice: analysis.depth.microprice, bidNotional: analysis.depth.bidNotional, askNotional: analysis.depth.askNotional }, dataQuality: { tradeAgeMs: analysis.dataQuality.tradeAgeMs, tradeCount: analysis.dataQuality.tradeCount, notes: analysis.dataQuality.notes } };
       } else failures.orderflow = "trade_or_depth_validation_failed";
     } catch (e) { failures.orderflow = name(e); }

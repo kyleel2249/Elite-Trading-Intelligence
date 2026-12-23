@@ -45,6 +45,11 @@ export interface AutopilotConfig {
   symbols: string; interval: string; maxPerCycle: number; minConfidence: number; minAgreement: number;
   maxPositions: number; strategies: string; minStrategyAgreement: number; minOmniConfidence: number;
 }
+export function autopilotTradingProfile(style: "scalping" | "day_trading", env: AgentAutopilotEnv) {
+  const interval = style === "scalping" ? (env.ETI_AGENT_AUTOPILOT_SCALP_INTERVAL || "1m") : (env.ETI_AGENT_AUTOPILOT_DAY_INTERVAL || "15m");
+  return { style, interval, strategies: style === "scalping" ? ["scalp"] : ["intraday"], minStrategyAgreement: 1 } as const;
+}
+
 export function readAutopilotConfig(env: AgentAutopilotEnv): AutopilotConfig {
   let raw: any = {};
   try { raw = JSON.parse(env.ETI_AGENT_AUTOPILOT_CONFIG || "{}"); } catch { raw = {}; }
@@ -141,13 +146,14 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
 
   const config = readAutopilotConfig(env);
   const symbols = [...new Set(config.symbols.split(",").map(s => s.trim().toUpperCase()).filter(s => /^[A-Z0-9]{5,20}$/.test(s)))].slice(0, 30);
-  const interval = style === "scalping" ? (env.ETI_AGENT_AUTOPILOT_SCALP_INTERVAL || "1m") : (env.ETI_AGENT_AUTOPILOT_DAY_INTERVAL || config.interval || "15m");
+  const profile = autopilotTradingProfile(style, env);
+  const interval = style === "day_trading" && !env.ETI_AGENT_AUTOPILOT_DAY_INTERVAL ? config.interval : profile.interval;
   if (!ALLOWED_INTERVALS.has(interval)) return skippedResult(env, disabled, "invalid_interval", now);
   const maxPerCycle = Math.floor(config.maxPerCycle);
   const minConfidence = config.minConfidence, minAgreement = config.minAgreement;
   const maxPositions = Math.floor(config.maxPositions);
-  const strategies = style === "scalping" ? ["scalp"] : ["intraday"];
-  const minStrategyAgreement = 1;
+  const strategies = [...profile.strategies];
+  const minStrategyAgreement = profile.minStrategyAgreement;
   const minOmniConfidence = config.minOmniConfidence;
   if (!symbols.length) return skippedResult(env, disabled, "no_valid_symbols", now);
   if (!strategies.length || minStrategyAgreement > strategies.length) return skippedResult(env, disabled, "invalid_strategy_configuration", now);

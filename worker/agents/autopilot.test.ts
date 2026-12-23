@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { agreementMagnitudeMeetsThreshold, readAutopilotConfig, runAgentAutopilotCycle, scheduleAgentAutopilot } from "./autopilot.ts";
+import { agreementMagnitudeMeetsThreshold, autopilotTradingProfile, readAutopilotConfig, runAgentAutopilotCycle, scheduleAgentAutopilot } from "./autopilot.ts";
 
 function memoryKV() {
   const data = new Map<string, string>();
@@ -32,6 +32,12 @@ test("consolidated autopilot JSON config supplies all strategy and risk settings
   assert.deepEqual(config, { symbols: "BTCUSDT,ETHUSDT", interval: "1h", maxPerCycle: 1, minConfidence: 0.7, minAgreement: 0.75, maxPositions: 2, strategies: "intraday,swing", minStrategyAgreement: 2, minOmniConfidence: 68 });
 });
 
+test("autopilot trading profiles separate one-minute scalping from intraday day trading", () => {
+ const env:any={ETI_AGENT_AUTOPILOT_SCALP_INTERVAL:"1m",ETI_AGENT_AUTOPILOT_DAY_INTERVAL:"15m"};
+ assert.deepEqual(autopilotTradingProfile("scalping",env),{style:"scalping",interval:"1m",strategies:["scalp"],minStrategyAgreement:1});
+ assert.deepEqual(autopilotTradingProfile("day_trading",env),{style:"day_trading",interval:"15m",strategies:["intraday"],minStrategyAgreement:1});
+});
+
 test("five-minute autopilot is scheduled even when the universe scanner uses the same cron", async () => {
   const kv = memoryKV();
   const waits: Promise<unknown>[] = [];
@@ -55,9 +61,18 @@ test("five-minute autopilot is scheduled even when the universe scanner uses the
   assert.ok(Date.parse(heartbeat.completedAt) >= Date.parse(heartbeat.at));
 });
 
+test("one-minute cron schedules the independent scalping cycle", async () => {
+  const kv = memoryKV(); const waits: Promise<unknown>[] = [];
+  const scheduled = scheduleAgentAutopilot("* * * * *", { ETI_AGENT_AUTOPILOT_ENABLED: "false", ETI_EXECUTION_LOG: kv as any } as any, { fetch: () => { throw new Error("disabled autopilot must not call app"); } }, { waitUntil(p) { waits.push(p); } });
+  assert.equal(scheduled, true); await Promise.all(waits);
+  const last = JSON.parse(kv.data.get("agent-autopilot:last") || "null");
+  assert.equal(last.tradingStyle, "scalping");
+  assert.equal(last.liveOrdersAllowed, false);
+});
+
 test("autopilot scheduler ignores unrelated cron expressions", () => {
   const waits: Promise<unknown>[] = [];
-  const scheduled = scheduleAgentAutopilot("* * * * *", {} as any, { fetch: () => { throw new Error("must not call"); } }, { waitUntil(p: Promise<unknown>) { waits.push(p); } });
+  const scheduled = scheduleAgentAutopilot("0 * * * *", {} as any, { fetch: () => { throw new Error("must not call"); } }, { waitUntil(p: Promise<unknown>) { waits.push(p); } });
   assert.equal(scheduled, false);
   assert.equal(waits.length, 0);
 });
