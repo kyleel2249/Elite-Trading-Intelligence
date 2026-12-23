@@ -28,3 +28,19 @@ test("Bitget ticket rejects unconfirmed and malformed client order identities",(
  const malformed=prepareTicket({request:{broker:"bitget",clientOrderId:"x",riskConfirmed:true},action:"BUY",proposal,risk,integrity,decisionId:"decision-0004"});
  assert.ok(malformed.blockers.includes("client_order_id_required"));
 });
+
+test("Bitget USDT futures tickets preserve short-side, leverage, margin and protective plan",()=>{
+ const r=prepareTicket({request:{broker:"bitget",bitgetMarket:"usdt-futures",leverage:5,marginMode:"isolated",tradeSide:"open",riskConfirmed:true,clientOrderId:"agent-order-0005"},action:"SELL",proposal:{...proposal,side:"sell"},risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:0},integrity,maxOrderQuantity:1,decisionId:"decision-0005"});
+ assert.equal(r.eligible,true);
+ assert.equal(r.ticket?.bitgetMarket,"usdt-futures");
+ assert.equal(r.ticket?.side,"sell");
+ assert.equal(r.ticket?.tradeSide,"open");
+ assert.equal(r.ticket?.leverage,5);
+ assert.equal(r.ticket?.plan?.stop,95);
+});
+test("Bitget spot sells still require existing inventory; futures sells can open shorts",()=>{
+ const spot=prepareTicket({request:{broker:"bitget",bitgetMarket:"spot",clientOrderId:"agent-order-0006",riskConfirmed:true},action:"SELL",proposal:{...proposal,side:"sell"},risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:0},integrity,decisionId:"decision-0006"});
+ assert.ok(spot.blockers.includes("spot_short_not_supported"));
+ const futures=prepareTicket({request:{broker:"bitget",bitgetMarket:"coin-futures",clientOrderId:"agent-order-0007",riskConfirmed:true},action:"SELL",proposal:{...proposal,side:"sell"},risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:0},integrity,decisionId:"decision-0007"});
+ assert.equal(futures.eligible,true);
+});

@@ -135,7 +135,7 @@ test("security analyst flags provider disagreement and unsafe live configuration
   const cs = candles(300, 0.002, 0.004), m = market(cs), last = cs[cs.length - 1][4];
   const s = securityAnalyst({ market: { ...m, crossCheck: { provider: "other", price: last * 1.03 } }, supplied: {}, now: NOW, integrity: { ...integrity, liveFlagSet: true } });
   assert.equal(s.severity, "critical");
-  assert.ok(s.flags.some((f) => f.id === "provider_price_disagreement") && s.flags.some((f) => f.id === "live_flag_ignored"));
+  assert.ok(s.flags.some((f) => f.id === "provider_price_disagreement") && s.flags.some((f) => f.id === "bitget_live_configured"));
 });
 
 test("performance auditor replays outcomes stop-first", () => {
