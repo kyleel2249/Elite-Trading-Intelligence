@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
-    <application android:allowBackup="false" android:label="Sigmael Auto Trade"
-        android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <application android:allowBackup="false" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:label="Sigmael Auto Trade"
+        android:usesCleartextTraffic="false" android:theme="@style/SigmaelTheme">
         <activity android:name=".MainActivity" android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="true" android:screenOrientation="unspecified">
             <intent-filter>
