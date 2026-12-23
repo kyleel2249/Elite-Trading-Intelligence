@@ -1,4 +1,4 @@
-/** Read-only Futures Control page. The bearer token is typed by the operator, held in memory only and never stored. There is deliberately no order-placement control. */
+/** Read-only Futures Control page. There is deliberately no order-placement control. */
 export const FUTURES_PAGE_HTML = `<!doctype html>
 <html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>
 <title>ETI Futures Control (testnet)</title>
@@ -13,8 +13,8 @@ label{display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:2px
 table{width:100%;border-collapse:collapse;font-size:12px}td,th{border-bottom:1px solid var(--bd);padding:4px;text-align:left;vertical-align:top;word-break:break-word}ul{margin:4px 0;padding-left:18px}
 </style></head><body>
 <h1>ETI Futures Control <span class='badge warning'>TESTNET ONLY</span></h1>
-<div class='mut'>Read-only. Values come from the live gateway. "Run monitor now" may place a protective STOP_MARKET for a position ETI opened; it never opens or closes positions. The token stays in this page's memory only.</div>
-<h2>Access</h2><div class='row'><label>Execution token<input id='tok' type='password' autocomplete='off' size='28'></label><button id='load'>Load everything</button><span id='when' class='mut'></span></div>
+<div class='mut'>Read-only. Values come from the live gateway. "Run monitor now" may place a protective STOP_MARKET for a position ETI opened; it never opens or closes positions. Nothing is stored in this page's memory only.</div>
+<h2>Access</h2><div class='row'><button id='load'>Load everything</button><span id='when' class='mut'></span></div>
 <div id='err' class='card' style='display:none;border-color:var(--bad)'></div>
 <h2>Gateway status</h2><div id='status' class='card mut'>Not loaded.</div>
 <h2>Open positions &amp; liquidation risk</h2><div id='pos' class='card mut'>Not loaded.</div>
@@ -29,11 +29,11 @@ function clear(n){while(n.firstChild)n.removeChild(n.firstChild)}
 function fmt(v){if(typeof v==='number')return Number.isInteger(v)?String(v):String(Number(v.toPrecision(6)));return v===null||v===undefined?'-':String(v)}
 function table(head,rows){var t=el('table'),h=el('tr');head.forEach(function(x){h.appendChild(el('th',null,x))});t.appendChild(h);rows.forEach(function(r){var tr=el('tr');r.forEach(function(c){var td=el('td');if(c&&c.nodeType){td.appendChild(c)}else{td.textContent=fmt(c)}tr.appendChild(td)});t.appendChild(tr)});return t}
 function badge(t,c){return el('span','badge '+(c||''),t)}
-function hdr(){return {authorization:'Bearer '+$('tok').value.trim()}}
+function hdr(){return {}}
 function api(u,o){o=o||{};o.headers=Object.assign({},hdr(),o.headers||{});return fetch(u,o).then(function(r){return r.json().catch(function(){return {}}).then(function(j){j._status=r.status;return j})})}
 function err(t){var e=$('err');e.style.display='block';e.textContent=t}
 function show(id,node){var n=$(id);clear(n);n.className='card';n.appendChild(node)}
-function authFail(j){if(j._status===401){err('Unauthorized: check the execution token.');return true}return false}
+function authFail(j){if(j._status===401){err('Open trading is off on this Worker.');return true}return false}
 function status(){return fetch('/api/futures/status').then(function(r){return r.json()}).then(function(j){var rows=Object.keys(j).map(function(k){var v=j[k];return [k,typeof v==='boolean'?badge(String(v),v?'ok':'warning'):v]});show('status',table(['Setting','Value'],rows))})}
 function positions(){return api('/api/futures/positions').then(function(j){if(authFail(j))return;if(j.error){err('Positions: '+j.error);return}if(!j.positions.length){show('pos',el('div','mut','No open futures positions.'));return}
 show('pos',table(['Symbol','Dir','Size','Entry','Mark','Liq','Dist %','Lev','Margin','uPnL','Risk'],j.positions.map(function(p){return [p.symbol,p.direction,p.positionAmt,p.entryPrice,p.markPrice,p.liquidationPrice,p.liquidationDistancePct===null?null:Number(p.liquidationDistancePct.toFixed(1)),p.leverage,p.marginType,p.unrealizedPnl,badge(p.liquidationRisk,p.liquidationRisk==='critical'?'critical':p.liquidationRisk==='warning'?'warning':'ok')]})))})}

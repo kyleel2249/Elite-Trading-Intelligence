@@ -28,6 +28,8 @@ export interface AuthEnv {
   ETI_EXECUTION_LOG?: KV | any;
   ETI_SESSION_SECRET?: string;
   ETI_SESSION_SECRET_PREVIOUS?: string;
+  /** "true": anyone may trade without signing in. Operator functions stay protected. */
+  ETI_OPEN_TRADING?: string;
   /** off | paper | paper_testnet (default). Controls what the server may issue without a manual token. */
   ETI_AUTO_SESSIONS?: string;
   ETI_KEY_ROTATION_DAYS?: string;
@@ -151,7 +153,7 @@ export async function revokeAll(env: AuthEnv, scope: EnvScope | "all"): Promise<
 
 // ---------- request authentication ----------
 export interface AuthUser { uid: string; email: string; role: string; mfa: boolean; limited: boolean }
-export interface Auth { agent?: boolean; master: boolean; scopes: Set<EnvScope>; refs: Partial<Record<EnvScope, string>>; viaCookie: boolean; rejected: string[]; user?: AuthUser }
+export interface Auth { open?: boolean; agent?: boolean; master: boolean; scopes: Set<EnvScope>; refs: Partial<Record<EnvScope, string>>; viaCookie: boolean; rejected: string[]; user?: AuthUser }
 /** Break-glass master token, or a signed-in administrator who has completed MFA. Used for key rotation, migration, backup and user management. */
 export const isOperator = (a: Auth) => a.master || (a.user?.role === "admin" && a.user.mfa && !a.user.limited);
 export function readCookie(req: Request, name: string): string | null {
@@ -173,6 +175,11 @@ export function sameOrigin(req: Request): boolean {
 export async function authenticate(req: Request, env: AuthEnv & { ETI_EXECUTION_TOKEN?: string }, now = Date.now()): Promise<Auth> {
   const auth: Auth = { master: false, scopes: new Set(), refs: {}, viaCookie: false, rejected: [] };
   if (isInternal(req)) { auth.agent = true; for (const scope of SCOPES) auth.scopes.add(scope); return auth; }
+  if (env.ETI_OPEN_TRADING === "true") {
+    auth.open = true;
+    const ref = await refOf("open|" + (req.headers.get("cf-connecting-ip") || "unknown"));
+    for (const scope of SCOPES) { auth.scopes.add(scope); auth.refs[scope] = ref; }
+  }
   const bearer = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
   if (bearer && !bearer.startsWith("eti1.")) { auth.master = await masterMatches(bearer, env.ETI_EXECUTION_TOKEN); return auth; }
   const mutating = !["GET", "HEAD", "OPTIONS"].includes(req.method);

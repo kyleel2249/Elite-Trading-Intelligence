@@ -76,7 +76,7 @@ test("one symbol's data failure is isolated; the other symbols still run; total 
 });
 test("the Worker entrypoint exposes fetch and a scheduled handler that runs the cycle", async () => {
   assert.equal(typeof (main as any).fetch, "function"); assert.equal(typeof (main as any).scheduled, "function");
-  const env = mkEnv({ ETI_PAPER_SYMBOLS: "BTCUSDT" }) as any; const waited: Promise<unknown>[] = [];
+  const env = mkEnv({ ETI_PAPER_SYMBOLS: "BTCUSDT", ETI_OPEN_TRADING: "false" }) as any; const waited: Promise<unknown>[] = [];
   await (main as any).scheduled({}, env, { waitUntil: (p: Promise<unknown>) => { waited.push(p); } }); await Promise.allSettled(waited);
   assert.ok(env.kv.m.has("eti:paper:lastrun"), "scheduled run recorded its summary");
   assert.equal((await (main as any).fetch(new Request("https://e/api/paper/status"), env)).status, 401);

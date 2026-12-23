@@ -25,7 +25,7 @@ data class AgentStatus(val text: String, val enabled: Boolean, val live: Boolean
 
 /**
  * Orders and agent control sent from the phone. Exchange keys stay on the Worker.
- * The execution token is passed in per call and is never stored; the demo session cookie lives in memory only.
+ * No sign-in or token is needed; the demo session cookie lives in memory only.
  */
 class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
     private val base = baseUrl.trimEnd('/')
@@ -42,17 +42,16 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
         fun error(): String = json.optString("message").ifBlank { json.optString("error") }.ifBlank { "HTTP $code" }
     }
 
-    private fun request(path: String, body: JSONObject? = null, token: String? = null, cookie: String? = null, readTimeoutMs: Int = 20_000): Reply {
+    private fun request(path: String, body: JSONObject? = null, cookie: String? = null, readTimeoutMs: Int = 20_000): Reply {
         val connection = URL(base + path).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = if (body == null) "GET" else "POST"
-            connection.instanceFollowRedirects = false // never forward the token elsewhere
+            connection.instanceFollowRedirects = false // never follow redirects with a session
             connection.connectTimeout = 10_000
             connection.readTimeout = readTimeoutMs
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("Cache-Control", "no-cache")
             connection.setRequestProperty("Origin", origin)
-            token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
             cookie?.let { connection.setRequestProperty("Cookie", it) }
             if (body != null) {
                 connection.doOutput = true
@@ -170,9 +169,9 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
     }
 
     /** Places a user-confirmed order and returns a plain-language result. Never retries an order that may have reached a venue. */
-    suspend fun placeOrder(ticket: OrderTicket, token: String): String {
+    suspend fun placeOrder(ticket: OrderTicket): String {
         TradeRules.problem(ticket)?.let { throw TradeException(it) }
-        return if (ticket.mode == DeskMode.DEMO) placeDemo(ticket) else placeLive(ticket, token)
+        return if (ticket.mode == DeskMode.DEMO) placeDemo(ticket) else placeLive(ticket)
     }
 
     private suspend fun placeDemo(ticket: OrderTicket): String =
@@ -195,8 +194,7 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
             else "Demo order " + (reply.json.optJSONObject("order")?.optString("status") ?: "resting")
         }
 
-    private suspend fun placeLive(ticket: OrderTicket, token: String): String {
-        if (token.isBlank()) throw TradeException("Enter the execution token.")
+    private suspend fun placeLive(ticket: OrderTicket): String {
         return io("No reply from the server. The live order may or may not exist: check Bitget before retrying.") {
             val market = tickerNow(ticket.symbol)
             TradeRules.problem(ticket, market)?.let { throw TradeException(it) }
@@ -209,7 +207,7 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
                 .put("referencePrice", market)
                 .put("referencePriceTimestamp", System.currentTimeMillis())
                 .put("plan", JSONObject().put("stop", ticket.stopLoss).put("tp1", ticket.takeProfit))
-            val reply = request("/api/orders/live", body, token = token, readTimeoutMs = 60_000)
+            val reply = request("/api/orders/live", body, readTimeoutMs = 60_000)
             if (!reply.ok) throw TradeException(reply.error())
             "Bitget accepted the live order (ID " + reply.json.optString("brokerOrderId", "unknown") + "). Confirm the fill in Bitget."
         }
@@ -237,7 +235,7 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
     }
 
     /** [action] is start, stop or run. Live start/run must already be confirmed by the user typing LIVE. */
-    suspend fun autoTrade(action: String, mode: DeskMode, symbols: List<String>, styles: Collection<DeskStyle>, token: String): String {
+    suspend fun autoTrade(action: String, mode: DeskMode, symbols: List<String>, styles: Collection<DeskStyle>): String {
         return io("No reply from the server. Refresh agent status before trying again.") {
             val body = JSONObject()
                 .put("action", action)
@@ -245,8 +243,7 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
                 .put("symbols", JSONArray(symbols))
                 .put("styles", JSONArray(styles.map { it.wire }))
             if (mode == DeskMode.LIVE && action != "stop") body.put("confirm", "LIVE")
-            val reply = if (token.isBlank()) request("/api/autotrade", body, cookie = session(), readTimeoutMs = 90_000)
-                else request("/api/autotrade", body, token = token, readTimeoutMs = 90_000)
+            val reply = request("/api/autotrade", body, readTimeoutMs = 90_000)
             if (!reply.ok) throw TradeException(reply.error())
             when (action) {
                 "start" -> "Auto-trade is ON. Agents run on the server's schedule, even with the app closed, and trade only when the council and risk checks approve."

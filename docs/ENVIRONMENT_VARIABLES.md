@@ -203,3 +203,12 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 Kinds: **secret** = private, never exposed to the browser or logs; **config** = non-sensitive setting; **binding** = Cloudflare KV/D1 resource; **legacy** = removed, ignored.
 
 No variable is public to the browser. Real values must never be committed; the Python app's own settings are in `.env.example`.
+
+## Open trading
+
+| Variable | Type | Purpose |
+| --- | --- | --- |
+| `ETI_OPEN_TRADING` | config | `true` (default): anyone may trade without signing in. |
+| `ETI_PUBLIC_MAX_NOTIONAL_USDT` | config | Largest public live order, default 100. |
+| `ETI_PUBLIC_MAX_LEVERAGE` | config | Highest public futures leverage, default 3. |
+| `ETI_PUBLIC_MAX_LIVE_ORDERS_PER_DAY` | config | Public live orders per UTC day, default 20. |

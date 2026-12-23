@@ -439,6 +439,10 @@ Public endpoints require no exchange API keys. Private balances, authenticated a
 
 ## Agents trade without a token
 
-Scheduled and on-demand agents are trusted in-process (`worker/auth/internal.ts`); nothing sent over HTTP can claim that trust. Browser demo sessions can execute agent decisions on the demo ledger and run demo cycles. While the saved or default mode is live, only an administrator signed in with MFA (or the optional API token) can change the auto-trade switch. To stop all agents at once set `ETI_KILL_SWITCH=true`.
+Scheduled and on-demand agents are trusted in-process (`worker/auth/internal.ts`); nothing sent over HTTP can claim that trust. Browser demo sessions can execute agent decisions on the demo ledger and run demo cycles. To stop all agents at once set `ETI_KILL_SWITCH=true`.
 
-`/agents` and `/terminal` show the agent floor (`worker/agents/floor.ts`): live agent stances, decision flow and order flashes, with a pause control and reduced-motion support.
+`/`, `/pro`, `/agents` and `/terminal` show the agent floor (`worker/agents/floor.ts`): live agent stances, decision flow and order flashes, with a pause control and reduced-motion support.
+
+## Open trading
+
+`ETI_OPEN_TRADING=true` (the default) lets anyone trade, live or demo, without signing in. Backup, user management and key rotation stay protected. Public live orders are limited so a stranger cannot empty the exchange account: `ETI_PUBLIC_MAX_NOTIONAL_USDT` (100), `ETI_PUBLIC_MAX_LEVERAGE` (3) and `ETI_PUBLIC_MAX_LIVE_ORDERS_PER_DAY` (20). Raise them as Worker variables if you accept the risk. Agents are not limited by these. Set `ETI_OPEN_TRADING=false` to require authorisation again; `ETI_KILL_SWITCH=true` stops all trading.

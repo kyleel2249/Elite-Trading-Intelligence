@@ -17,7 +17,7 @@ test("terminal gets the trade desk and its script is valid", async () => {
   assert.match(TRADE_DESK_JS, /if\(busy\|\|!armed\)return/);
 });
 test("auto-trade needs the token; demo can never resolve to live", async () => {
-  const store = kv(), env = { ETI_EXECUTION_TOKEN: token, ETI_EXECUTION_LOG: store };
+  const store = kv(), env = { ETI_EXECUTION_TOKEN: token, ETI_EXECUTION_LOG: store, ETI_OPEN_TRADING: "false" };
   assert.equal((await entry.fetch(post(start, "bad"), env)).status, 401);
   assert.equal((await entry.fetch(post(start), env)).status, 200);
   const state: any = await (await entry.fetch(new Request("https://x.test/api/autotrade"), env)).json();

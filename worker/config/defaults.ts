@@ -21,6 +21,7 @@ export const DEFAULT_VARS: Readonly<Record<string, string>> = Object.freeze({
   "ETI_AGENT_AUTOPILOT_MARGIN_MODE": "isolated",
   "OANDA_ENVIRONMENT": "live",
   "OANDA_LIVE_ENABLED": "false",
+  "ETI_OPEN_TRADING": "true",
   "OANDA_EGRESS_VERIFIED": "false",
   "ETI_OANDA_MAX_UNITS": "100000",
   "ETI_AGENT_AUTOPILOT_CONFIG": "{\"symbols\":\"BTCUSDT,ETHUSDT,SOLUSDT\",\"interval\":\"15m\",\"maxPerCycle\":2,\"minConfidence\":0.65,\"minAgreement\":0.65,\"maxPositions\":3,\"strategies\":\"scalp,intraday,swing,position\",\"minStrategyAgreement\":3,\"minOmniConfidence\":60}",

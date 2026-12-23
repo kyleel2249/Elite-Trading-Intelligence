@@ -73,7 +73,7 @@ export function workflowHtml(): string {
   const live = [
     "The agents run the same analysis, as advice only.",
     "No agent and no autopilot can place a real-money order.",
-    "A person places a Bitget live order from the main dashboard, signed in as an administrator with MFA.",
+    "A person places a Bitget live order from the main dashboard, with no sign-in, within the public size limits.",
     "The live gateway requires live trading enabled, verified Worker egress, Bitget credentials, an audit log and the kill switch off.",
     "It enforces maximum quantity, maximum notional, fresh market data and unique order IDs. The agent Risk Manager is not part of that path.",
   ];

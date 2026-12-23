@@ -10,6 +10,7 @@
  * A refusal at any step never reaches the broker and is written to the audit log under "reject:".
  * No separately hosted risk service is required.
  */
+import { checkPublicLiveOrder } from "./public-limits.ts";
 import { marketRiskReview } from "./markets.ts";
 import { placeBitgetLiveOrder } from "./bitget/trading.ts";
 import { placeOandaLiveOrder } from "./oanda.ts";
@@ -64,6 +65,7 @@ export interface ExecutionEnv {
   ETI_SESSION_SECRET_PREVIOUS?: string;
   /** off | paper | paper_testnet (default). */
   ETI_AUTO_SESSIONS?: string;
+  ETI_OPEN_TRADING?: string;
   ETI_KEY_ROTATION_DAYS?: string;
   ETI_ROUND_TRIP_COST_BPS?: string;
   /** Simulated starting balance (default 10000), fee and slippage in basis points for the internal paper venue. */
@@ -236,9 +238,14 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
   const auth = await authenticate(req, env, now);
   if (!auth.master && auth.scopes.size === 0) return reply({ error: "unauthorized", message: "No valid ETI session or execution token. Open the dashboard to start an automatic session." }, 401);
   if (url.pathname === "/api/orders/live") {
-    if (!auth.agent && !isOperator(auth)) return reply({ error: "live_requires_operator", message: "Live orders come from the Worker's agents, or from an administrator signed in with MFA (or a master API token). Paper and testnet sessions cannot place real-money orders." }, 403);
+    if (!auth.agent && !auth.open && !isOperator(auth)) return reply({ error: "live_requires_operator", message: "Live orders come from the Worker's agents, or from an administrator signed in with MFA (or a master API token). Paper and testnet sessions cannot place real-money orders." }, 403);
     let liveBody: any;
     try { liveBody = await req.json(); } catch { return reply({ error: "invalid_json" }, 400); }
+    if (!auth.agent && !isOperator(auth) && (liveBody?.broker === "bitget" || liveBody?.broker === "oanda")) {
+      const checked = await checkPublicLiveOrder(env as any, liveBody, now, deps.priceOf);
+      if (!checked.ok) return reply({ ok: false, error: checked.error, message: checked.message, broker_contacted: false }, checked.status);
+      liveBody = checked.body;
+    }
     if (liveBody?.broker === "bitget") return placeBitgetLiveOrder(env as any, liveBody, deps);
     if (liveBody?.broker === "oanda") return placeOandaLiveOrder(env as any, liveBody, deps);
     return reply({ error: "live_broker_not_supported", message: "Select a configured live venue adapter. Bitget supports spot/margin/perpetual futures; OANDA supports only instruments listed and tradeable on the connected account." }, 423);

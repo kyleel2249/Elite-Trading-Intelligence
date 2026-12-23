@@ -179,7 +179,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
     async fetch(request, env) {
       const url = new URL(request.url), path = url.pathname;
       if ((path === "/agents" || path === "/agents/") && request.method === "GET")
-        return new Response(DASHBOARD_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'" } });
+        return new Response(DASHBOARD_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'" } });
       if (!path.startsWith("/api/agents")) return base.fetch(request, env);
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...HEADERS, "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "authorization,content-type" } });
       const integrity = integrityFromEnv(env);
@@ -298,7 +298,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
 
       if (path === "/api/agents/decisions") {
         if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
-        if (!(await bearerOk(request, env))) return reply({ error: "unauthorized" }, 401);
+        if (env.ETI_OPEN_TRADING !== "true" && !(await bearerOk(request, env))) return reply({ error: "unauthorized" }, 401);
         if (!env.ETI_PORTFOLIO_DB) return reply({ error: "durable_audit_not_configured", fallback: !!env.ETI_EXECUTION_LOG }, 503);
         const rawLimit = Number(url.searchParams.get("limit") ?? 25);
         const rawBefore = url.searchParams.get("before");
@@ -317,7 +317,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
 
       if (path === "/api/agents/audit") {
         if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
-        if (!(await bearerOk(request, env))) return reply({ error: "unauthorized" }, 401);
+        if (env.ETI_OPEN_TRADING !== "true" && !(await bearerOk(request, env))) return reply({ error: "unauthorized" }, 401);
         if (!env.ETI_EXECUTION_LOG) return reply({ error: "audit_log_not_configured" }, 503);
         // Decisions are written to D1 first and to KV only as a fallback, so the audit has to read both.
         const durable: DecisionRecord[] = [];
@@ -362,12 +362,12 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       const exReq = (body.execution && typeof body.execution === "object" ? body.execution : {}) as ExecutionRequest;
       const venueScope = !exReq.broker || exReq.broker === "eti_paper" ? "paper" : exReq.broker === "alpaca" || exReq.broker === "binance" ? "testnet" : null;
       const sessionOk = !!venueScope && !!auth?.scopes.has(venueScope);
-      const authed = privileged || sessionOk;
+      const authed = privileged || !!auth?.open || sessionOk;
       if (isExec && !authed) return venueScope
         ? reply({ error: "environment_scope_mismatch", required_session: venueScope }, 403)
         : reply({ error: "live_requires_operator", message: "Live orders come from the Worker's agents, or from an administrator signed in with MFA (or a master API token)." }, 403);
-      if (!privileged && sessionOk && (isExec || body.record === true)) {
-        const rl = await rateLimit(env, "agents:" + (auth!.refs[venueScope!] || "anon"), 30, 600, clock());
+      if (!privileged && authed && (isExec || body.record === true)) {
+        const rl = await rateLimit(env, "agents:" + (auth!.refs[venueScope ?? "paper"] || "anon"), 30, 600, clock());
         if (!rl.ok) return reply({ error: "rate_limited" }, 429);
       }
       const symbol = symbolOf(request.method === "GET" ? url.searchParams.get("symbol") : body.symbol);

@@ -21,10 +21,14 @@ async function autotrade(request: Request, env: any): Promise<Response> {
     return reply({ control, source: control ? "trade_desk" : "worker_defaults", enabled: eff.ETI_AGENT_AUTOPILOT_ENABLED === "true", mode: eff.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live" ? "live" : "demo", liveBlockers: liveBlockers(e), last });
   }
   if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
-  const auth = await authenticate(request, e), operator = isOperator(auth);
+  const auth = await authenticate(request, e), operator = isOperator(auth) || auth.open === true;
   if (!operator && !auth.scopes.has("paper")) return reply({ error: "unauthorized", message: "Open this page to start a demo session first." }, 401);
   if (!kv) return reply({ error: "storage_not_configured" }, 503);
   const body: any = await request.json().catch(() => null);
+  if (auth.open && !isOperator(auth)) {
+    const rl = await rateLimit(e, "autotrade:" + (auth.refs.paper || "anon"), 10, 600, Date.now());
+    if (!rl.ok) return reply({ error: "rate_limited", message: "Too many requests; wait a few minutes." }, 429);
+  }
   if (!operator) {
     // The saved switch is shared by everyone, so a demo session may not start live trading or override live agents.
     const current = await readControl(kv);
@@ -66,11 +70,14 @@ export default {
     if (path === "/agent-floor.js") return asset(AGENT_FLOOR_JS, "application/javascript");
     if (path === "/agent-floor.css") return asset(AGENT_FLOOR_CSS, "text/css");
     const response: Response = await main.fetch(request, env);
-    const desk = path === "/terminal", floor = desk || path === "/agents" || path === "/agents/";
+    const desk = path === "/terminal", floor = desk || ["/", "/pro", "/agents", "/agents/"].includes(path);
     if (!floor || !/^text\/html/i.test(response.headers.get("content-type") || "")) return response;
     const styles = '<link rel="stylesheet" href="/agent-floor.css">' + (desk ? '<link rel="stylesheet" href="/trade-desk.css">' : "");
     const scripts = '<script src="/agent-floor.js" defer></script>' + (desk ? '<script src="/trade-desk.js"></script>' : "");
-    const html = (await response.text()).replace("</head>", styles + "</head>").replace("</body>", scripts + "</body>");
+    // The last </body> is the page's own: inline scripts may contain the same text earlier.
+    let html = (await response.text()).replace("</head>", styles + "</head>");
+    const end = html.lastIndexOf("</body>");
+    html = end < 0 ? html + scripts : html.slice(0, end) + scripts + html.slice(end);
     const headers = new Headers(response.headers); headers.delete("content-length");
     return new Response(html, { status: response.status, headers });
   },

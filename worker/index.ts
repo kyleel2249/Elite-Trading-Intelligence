@@ -219,7 +219,7 @@ small,.muted{color:#848e9c!important}
 ${PERP_ORDER_HTML}
 <div class="spotonly" style="display:contents">${PLAN_HTML}</div>
 </div>
-<div id="authBanner" class="authbanner" role="status" aria-live="polite">Starting authenticated sessions…</div>
+<div id="authBanner" class="authbanner" role="status" aria-live="polite">Connecting…</div>
 <div id="authEnvs" class="authenvs" aria-label="Execution environments"></div>
 <div id="manualAuth" class="execution-grid" style="margin-top:10px;display:none">
 <label style="grid-column:span 2">Execution token (not saved; only needed when automatic sessions are off)<input id="executionToken" type="password" autocomplete="off" placeholder="Paste ETI_EXECUTION_TOKEN"></label>
@@ -769,7 +769,7 @@ async function startSessions(){
   const t=await authPost('testnet');testnetOk=t.r.ok&&t.d.environment==='testnet';
   if(testnetOk)scheduleRefresh('testnet',t.d.refreshAfter);
   const notes=(t.d.notices||[]).join(' ');
-  authBanner(testnetOk?'Authenticated automatically: ETI Internal Paper and exchange testnet sessions are active.':('ETI Internal Paper is active and authenticated. '+(notes||'Exchange testnet is unavailable.')),testnetOk?'ok':'warn');
+  authBanner(testnetOk?'No sign-in needed: ETI Internal Paper and exchange testnet are ready.':('No sign-in needed: ETI Internal Paper is ready. '+(notes||'Exchange testnet is unavailable.')),testnetOk?'ok':'warn');
   if(!testnetOk&&$('orderBroker').value!=='eti_paper')$('orderBroker').value='eti_paper';
  }catch(e){authBanner('Session service unreachable: '+e.message,'warn');}
  await renderAuthEnvs();updateManualAuth();
@@ -1251,7 +1251,7 @@ export default {
       } catch (e) { return json({ error: "onchain_scan_failed", detail: e instanceof Error ? e.message.slice(0,160) : "unknown" }, 502); }
     }
     if (url.pathname === "/api/trading-coach/watchlist" || url.pathname === "/api/trading-coach/alerts") {
-      const auth=await authenticate(request,_env);if(!auth.user&&!auth.master)return json({error:"authentication_required"},401);const owner=auth.user?.uid||"__master__",db=_env.ETI_PORTFOLIO_DB;if(!db||typeof db.prepare!=="function")return json({error:"storage_unavailable"},503);
+      const auth=await authenticate(request,_env);if (!auth.user && !auth.master && !auth.open)return json({error:"authentication_required"},401);const owner=auth.user?.uid||"__master__",db=_env.ETI_PORTFOLIO_DB;if(!db||typeof db.prepare!=="function")return json({error:"storage_unavailable"},503);
       await db.prepare("CREATE TABLE IF NOT EXISTS eti_onchain_watchlist (owner_id TEXT NOT NULL, watch_id TEXT NOT NULL, chain TEXT NOT NULL, address TEXT NOT NULL, label TEXT NOT NULL, min_amount_native REAL NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, last_scan_at INTEGER, next_scan_at INTEGER NOT NULL, PRIMARY KEY(owner_id,watch_id), UNIQUE(owner_id,chain,address)").run();
       await db.prepare("CREATE TABLE IF NOT EXISTS eti_onchain_alerts (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, watch_id TEXT NOT NULL, chain TEXT NOT NULL, address TEXT NOT NULL, tx_hash TEXT NOT NULL, kind TEXT NOT NULL, direction TEXT, amount_native REAL, asset TEXT, event_at INTEGER, detail TEXT NOT NULL, created_at INTEGER NOT NULL, acknowledged_at INTEGER)").run();
       if(url.pathname==="/api/trading-coach/watchlist"&&request.method==="GET"){const rows=await db.prepare("SELECT watch_id,chain,address,label,min_amount_native,created_at,last_scan_at,next_scan_at FROM eti_onchain_watchlist WHERE owner_id=? ORDER BY created_at DESC LIMIT 10").bind(owner).all();return json({watchlist:rows.results||[]});}
@@ -1272,7 +1272,7 @@ export default {
       return json(advancedAssessment({ ...body, candles, evidence: Array.isArray(body.evidence) ? body.evidence.slice(0, 300) : [], transactions: Array.isArray(body.transactions) ? body.transactions.slice(0, 200) : [] }));
     }
     if (url.pathname === "/api/trading-coach/predictions" && request.method === "GET") {
-      const auth = await authenticate(request, _env); if (!auth.user && !auth.master) return json({ error: "authentication_required" }, 401); const owner = auth.user?.uid || "__master__";
+      const auth = await authenticate(request, _env); if (!auth.user && !auth.master && !auth.open) return json({ error: "authentication_required" }, 401); const owner = auth.user?.uid || "__master__";
       const ip = request.headers.get("cf-connecting-ip") || "unknown", wait = coachRateLimited(ip, 1, Date.now(), 30); if (wait !== null) return json({ error: "rate_limited", retryAfterSeconds: wait }, 429);
       const db = _env.ETI_PORTFOLIO_DB; if (!db || typeof db.prepare !== "function") return json({ error: "prediction_storage_unavailable", note: "ETI_PORTFOLIO_DB binding is required for persistent prediction records." }, 503);
       await db.prepare("CREATE TABLE IF NOT EXISTS eti_coach_predictions (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, created_at INTEGER NOT NULL, symbol TEXT NOT NULL, direction TEXT NOT NULL, probability REAL NOT NULL, entry REAL, stop REAL, target REAL, payload TEXT NOT NULL, evaluated_at INTEGER, outcome TEXT, score_json TEXT)").run();
@@ -1281,7 +1281,7 @@ export default {
       return json({ count: rows.results?.length || 0, predictions: (rows.results || []).map((r:any)=>({...r,payload:JSON.parse(r.payload),score:r.score_json?JSON.parse(r.score_json):null})) });
     }
     if (url.pathname === "/api/trading-coach/predictions" && request.method === "POST") {
-      const auth = await authenticate(request, _env); if (!auth.user && !auth.master) return json({ error: "authentication_required" }, 401); const owner = auth.user?.uid || "__master__";
+      const auth = await authenticate(request, _env); if (!auth.user && !auth.master && !auth.open) return json({ error: "authentication_required" }, 401); const owner = auth.user?.uid || "__master__";
       const db = _env.ETI_PORTFOLIO_DB; if (!db || typeof db.prepare !== "function") return json({ error: "prediction_storage_unavailable", note: "ETI_PORTFOLIO_DB binding is required for persistent prediction records." }, 503);
       const ip = request.headers.get("cf-connecting-ip") || "unknown", wait = coachRateLimited(ip, 3, Date.now(), 10); if (wait !== null) return json({ error: "rate_limited", retryAfterSeconds: wait }, 429);
       const raw = await request.text(); if (raw.length > 50000) return json({ error: "payload_too_large" }, 413);
@@ -1295,7 +1295,7 @@ export default {
       return json({saved:true,id,createdAt:now,symbol,direction,probability,note:"Forecast saved. Evaluate it later against an independently recorded outcome."},201);
     }
     if (url.pathname === "/api/trading-coach/predictions/evaluate" && request.method === "POST") {
-      const auth = await authenticate(request, _env); if (!auth.user && !auth.master) return json({ error: "authentication_required" }, 401); const owner = auth.user?.uid || "__master__";
+      const auth = await authenticate(request, _env); if (!auth.user && !auth.master && !auth.open) return json({ error: "authentication_required" }, 401); const owner = auth.user?.uid || "__master__";
       const db = _env.ETI_PORTFOLIO_DB; if (!db || typeof db.prepare !== "function") return json({ error: "prediction_storage_unavailable" }, 503);
       const raw=await request.text();if(raw.length>50000)return json({error:"payload_too_large"},413);let body:any;try{body=JSON.parse(raw)}catch{return json({error:"invalid_json"},400)}
       const id=String(body?.id||""),outcome=String(body?.outcome||"").toLowerCase();if(!id||!["long","short","neutral"].includes(outcome))return json({error:"prediction_id_and_outcome_required"},400);

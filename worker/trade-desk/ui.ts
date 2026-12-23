@@ -35,7 +35,6 @@ box.innerHTML='<h2>Order entry &amp; auto-trade</h2>'
 +'<div class="td-row"><input id="td-add" list="td-list" placeholder="Add pair: XRPUSDT, EUR/USD, XAUUSD, CL" aria-label="Add trading pair"><datalist id="td-list"></datalist><button id="td-add-btn">Add pair</button></div><p id="td-add-note" class="td-out" role="status"></p><div id="td-pairs" class="td-chips"></div><div id="td-catalog" class="td-group"></div>'
 +'<div class="td-row"><label>Order type<select id="td-type"><option value="market">Market</option><option value="limit">Limit</option></select></label></div>'
 +'<div class="td-row"><label>Quantity (base asset)<input id="td-qty" inputmode="decimal"></label><label>Limit price<input id="td-price" inputmode="decimal" disabled></label><label>Stop loss<input id="td-sl" inputmode="decimal"></label><label>Take profit<input id="td-tp" inputmode="decimal"></label></div>'
-+'<input id="td-token" type="password" autocomplete="off" placeholder="API token (optional; not needed for demo or for agents)" aria-label="Execution token">'
 +'<button id="td-arm" aria-pressed="false">Enable order entry</button>'
 +'<div class="td-row"><button id="td-buy" class="buy" disabled>Buy</button><button id="td-sell" class="sell" disabled>Sell</button></div>'
 +'<div class="td-group" role="group" aria-label="Trading style"><h3>Trading style (one or both)</h3><div class="td-row"><button id="td-style-scalping" aria-pressed="false">Scalping 1m</button><button id="td-style-day_trading" aria-pressed="true">Day trading 15m</button></div><p id="td-style-note" class="td-out" role="status"></p></div>'
@@ -47,7 +46,7 @@ function chart(){var s=$("tt-symbol"),i=$("tt-interval"),l=$("tt-load");if(!s||!
 function select(p){active=p;chips();chart();save()}
 function arm(on){armed=on;var b=$("td-arm");b.classList.toggle("on",on);b.setAttribute("aria-pressed",String(on));b.textContent=on?"Order entry ENABLED · tap to lock":"Enable order entry";$("td-buy").disabled=$("td-sell").disabled=!on}
 function setMode(m){if(m!==mode)arm(false);mode=m;$("td-demo").classList.toggle("on",m==="demo");$("td-live").classList.toggle("on",m==="live");out(m==="live"?"LIVE: real money on Bitget USDT futures. Stop loss and take profit are required.":"DEMO: simulated fills only; no exchange is contacted.")}
-async function call(url,body,token){var h={"content-type":"application/json"};if(token)h.authorization="Bearer "+$("td-token").value.trim();var r=await fetch(url,{method:body?"POST":"GET",headers:h,credentials:"same-origin",cache:"no-store",body:body?JSON.stringify(body):undefined});var j=await r.json().catch(function(){return{}});if(!r.ok&&r.status!==202)throw new Error(j.message||j.error||"HTTP "+r.status);return j}
+async function call(url,body){var h={"content-type":"application/json"};var r=await fetch(url,{method:body?"POST":"GET",headers:h,credentials:"same-origin",cache:"no-store",body:body?JSON.stringify(body):undefined});var j=await r.json().catch(function(){return{}});if(!r.ok&&r.status!==202)throw new Error(j.message||j.error||"HTTP "+r.status);return j}
 function id(){var a=crypto.getRandomValues(new Uint8Array(12));return "eti"+Array.from(a,function(v){return v.toString(16).padStart(2,"0")}).join("")}
 function positive(n){var v=Number($(n).value);return v>0?v:null}
 async function order(side){
@@ -63,7 +62,7 @@ async function order(side){
    var t=await call("/api/market/ticker?venue=bitget&market=futures&category=USDT-FUTURES&symbol="+sym);
    Object.assign(body,{broker:"bitget",bitgetMarket:"usdt-futures",leverage:1,marginMode:"isolated",tradeSide:"open",referencePrice:Number(t.lastPrice),referencePriceTimestamp:Date.now(),plan:{stop:sl,tp1:tp}});
    if(!window.confirm("REAL MONEY: "+summary+" · SL "+sl+" · TP "+tp+". Send to Bitget?"))return;
-   var r=await call("/api/orders/live",body,true);out("Live order accepted by Bitget. ID "+r.brokerOrderId+". Confirm the fill in Bitget.");
+   var r=await call("/api/orders/live",body);out("Live order accepted by Bitget. ID "+r.brokerOrderId+". Confirm the fill in Bitget.");
   }else{
    body.broker="eti_paper";if(side==="buy"&&(sl||tp))body.plan={stop:sl,tp1:tp};
    if(!window.confirm(summary+". Place demo order?"))return;
@@ -80,7 +79,7 @@ async function auto(action){
  var body={action:action,mode:mode,symbols:pairs,styles:styles};
  if(action!=="stop"&&mode==="live"){body.confirm=window.prompt("Agents will trade REAL money on: "+pairs.join(", ")+". Styles: "+styles.join(" + ").split("_").join(" ")+". Type LIVE to confirm.");if(body.confirm!=="LIVE"){out("Cancelled.");return}}
  busy=true;out("Working…");
- try{if(!$("td-token").value)await call("/api/auth/session",{environment:"paper"});var r=await call("/api/autotrade",body,!!$("td-token").value);out(action==="run"?r.results.map(describe).join("\\n"):action==="start"?"Auto-trade is ON. Agents run on schedule, even with this phone closed. They trade only when the council and risk checks approve.":"Auto-trade stopped. Open positions and resting orders are not closed.");await status()}
+ try{var r=await call("/api/autotrade",body);out(action==="run"?r.results.map(describe).join("\\n"):action==="start"?"Auto-trade is ON. Agents run on schedule, even with this phone closed. They trade only when the council and risk checks approve.":"Auto-trade stopped. Open positions and resting orders are not closed.");await status()}
  catch(e){out(e.message)}finally{busy=false}
 }
 function mount(){

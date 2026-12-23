@@ -29,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,7 +62,7 @@ private sealed interface Pending {
     data class LiveAgents(val action: String) : Pending
 }
 
-/** Held above the tabs so a request in flight and the typed token survive tab changes. Nothing secret is persisted. */
+/** Held above the tabs so a request in flight survives tab changes. Nothing secret is persisted. */
 class TradeDeskState(context: Context, private val scope: CoroutineScope, private val api: TradeApiClient = TradeApiClient()) {
     private val prefs = context.applicationContext.getSharedPreferences("trade_desk", Context.MODE_PRIVATE)
 
@@ -91,7 +90,6 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
     var limitPrice by mutableStateOf("")
     var stopLoss by mutableStateOf("")
     var takeProfit by mutableStateOf("")
-    var token by mutableStateOf("")
     var newPair by mutableStateOf("")
     var message by mutableStateOf("")
         private set
@@ -230,14 +228,13 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
             active, mode, buy, limit, TradeRules.positive(quantity), TradeRules.positive(limitPrice),
             TradeRules.positive(stopLoss), TradeRules.positive(takeProfit)
         )
-        val problem = TradeRules.problem(ticket, price) ?: if (mode == DeskMode.LIVE && token.isBlank()) "Live needs an API token." else null
+        val problem = TradeRules.problem(ticket, price)
         if (problem != null) message = problem else pending = Pending.Order(ticket)
     }
 
     fun agentsAction(action: String) {
         if (busy) return
         when {
-            mode == DeskMode.LIVE && token.isBlank() -> message = "Live needs an API token."
             action != "stop" && styles.isEmpty() -> message = "Choose scalping, day trading or both."
             action != "stop" && mode == DeskMode.LIVE -> pending = Pending.LiveAgents(action)
             else -> sendAgents(action, mode)
@@ -245,7 +242,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
     }
 
     private fun sendAgents(action: String, sendMode: DeskMode) = perform {
-        val result = api.autoTrade(action, sendMode, pairs.toList(), styles, token.trim())
+        val result = api.autoTrade(action, sendMode, pairs.toList(), styles)
         refreshAgents()
         result
     }
@@ -288,7 +285,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
                 title = { Text(if (current.ticket.mode == DeskMode.LIVE) "Send REAL order?" else "Place demo order?") },
                 text = { Text(current.ticket.summary()) },
                 confirmButton = {
-                    TextButton(onClick = { pending = null; perform { api.placeOrder(current.ticket, token.trim()) } }) {
+                    TextButton(onClick = { pending = null; perform { api.placeOrder(current.ticket) } }) {
                         Text(if (current.ticket.mode == DeskMode.LIVE) "Send to Bitget" else "Place")
                     }
                 },
@@ -411,12 +408,6 @@ fun TradeDesk(state: TradeDeskState) {
             Action("Run agents now", Accent, !state.busy, Modifier.fillMaxWidth()) { state.agentsAction("run") }
         }
 
-        OutlinedTextField(
-            value = state.token, onValueChange = { state.token = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            label = { Text("API token (live only; not saved)") },
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false)
-        )
         if (state.message.isNotBlank()) Text(state.message, fontSize = 13.sp, color = Accent)
     }
     state.Dialogs()
