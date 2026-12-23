@@ -49,4 +49,4 @@ Each generation makes many upstream calls. Cloudflare limits subrequests per inv
 
 ## Tests
 
-`npm test` runs `worker/daily.test.ts` (report assembly, setup validation rules, API, caching, KV storage, scheduler, route wrapper, offline degradation).
+`npm test` runs `worker/daily.test.ts` (report assembly, setup validation rules, JSON/Markdown/PDF API, D1-backed caching, scheduler, route wrapper, offline degradation).
