@@ -55,6 +55,8 @@ import com.sigmael.bot.data.ApiConnectivity
 import com.sigmael.bot.data.WorkerApiClient
 import com.sigmael.bot.data.NativeDashboard
 import com.sigmael.bot.domain.MarketBar
+import com.sigmael.bot.domain.BacktestConfig
+import com.sigmael.bot.domain.BacktestEngine
 import com.sigmael.bot.domain.TechnicalSignalEngine
 import com.sigmael.bot.ui.MarketSparkline
 import kotlinx.coroutines.launch
@@ -214,7 +216,7 @@ private fun HomeScreen(connection: ApiConnectivity, checking: Boolean, dashboard
     Spacer(Modifier.height(12.dp))
     InfoCard("SYSTEM CONNECTION", connection.detail + if (checking) " · refreshing" else "")
     Spacer(Modifier.height(12.dp))
-    InfoCard("Execution authority", "Agent recommendations and Kotlin analysis are informational. The Worker remains the sole execution authority and enforces identity, risk approval, audit and exchange validation.")
+    InfoCard("Execution authority", "Agent recommendations and Kotlin analysis are informational. The Worker remains the sole execution authority. This no-login app is read-only and cannot submit or authorize orders.")
     dashboard?.warnings?.takeIf { it.isNotEmpty() }?.let { InfoCard("Data quality notices", it.joinToString("\n")) }
 }
 
@@ -227,7 +229,7 @@ private fun TradeScreen(dashboard: NativeDashboard?) {
     Spacer(Modifier.height(16.dp))
     MarketPanel(dashboard)
     Spacer(Modifier.height(12.dp))
-    InfoCard("Order execution", "Order entry remains disabled. The current Worker reports live trading disabled; authenticated paper/testnet session integration is required before enabling native order actions.")
+    InfoCard("Order execution", "Order entry is disabled in this no-login application. Public market analysis does not provide account access or permission to trade.")
 }
 
 @Composable
@@ -243,7 +245,7 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
         InfoCard(agent.name.ifBlank { agent.id }, agent.mandate.ifBlank { "No mandate description provided." })
         Spacer(Modifier.height(9.dp))
     }
-    InfoCard("Decision governance", "The backend Commander coordinates recommendations. Risk Manager rejection is binding; Kotlin UI calculations cannot approve or submit orders.")
+    InfoCard("Decision governance", "The backend Commander coordinates public research recommendations. Kotlin analysis is informational; this no-login client cannot approve or submit orders.")
 }
 
 @Composable
@@ -251,13 +253,32 @@ private fun ReportsScreen(dashboard: NativeDashboard?) {
     Eyebrow("PERFORMANCE")
     Text("Reports & data quality", fontSize = 25.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(8.dp))
-    Text("Verified service and market-data status", color = Muted, fontSize = 13.sp)
+    Text("Verified service status and local research analytics", color = Muted, fontSize = 13.sp)
     Spacer(Modifier.height(16.dp))
     InfoCard("Market feed", dashboard?.ticker?.let { "Latest " + it.symbol + ": " + formatPrice(it.lastPrice) + " · " + it.provider } ?: "No verified quote is currently available.")
     Spacer(Modifier.height(10.dp))
     InfoCard("Provider health", dashboard?.providers?.joinToString("\n") { it.id + ": " + (it.lastStatus?.toString() ?: "not yet checked") + (it.lastError?.let { err -> " · " + err } ?: "") } ?: "Provider registry has not loaded.")
+    val backtest = remember(dashboard?.candles) {
+        runCatching {
+            val bars = dashboard?.candles.orEmpty().map { MarketBar(it.openedAt, it.open, it.high, it.low, it.close, it.volume) }
+            BacktestEngine.run(bars, BacktestConfig())
+        }.getOrNull()
+    }
     Spacer(Modifier.height(10.dp))
-    InfoCard("Private trading history", "Positions, orders and realised P/L require an authenticated native session contract. The existing portfolio ledger remains server-side; no account figures are fabricated.")
+    InfoCard(
+        "Kotlin historical research backtest",
+        backtest?.let {
+            "Bars: ${it.barsUsed} · Trades: ${it.trades.size}\n" +
+                "Net return: ${String.format(java.util.Locale.US, "%.2f%%", it.totalReturnPct)} · " +
+                "Max drawdown: ${String.format(java.util.Locale.US, "%.2f%%", it.maxDrawdownPct)}\n" +
+                "Win rate: ${String.format(java.util.Locale.US, "%.1f%%", it.winRatePct)} · " +
+                "Profit factor: ${it.profitFactor?.let { pf -> String.format(java.util.Locale.US, "%.2f", pf) } ?: "n/a"}\n" +
+                "Assumed fees: 5 bps/side · slippage: 2 bps/side. " +
+                "Research only; not out-of-sample validated."
+        } ?: "A minimum history window is required. Backtest results will appear when enough valid public candles are available."
+    )
+    Spacer(Modifier.height(10.dp))
+    InfoCard("Account data and execution", "This app intentionally has no login. Private balances, positions, personal order history and P/L are not exposed. Live order placement, amendment and cancellation remain disabled.")
 }
 
 @Composable
