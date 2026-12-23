@@ -6,7 +6,7 @@
  *   GET|POST /api/agents/analyze      read-only analysis (providers auto-fetched unless providers=0 / providers:false)
  *   POST /api/agents/execute          bearer-authenticated; reaches /api/orders only if Commander AND Risk Manager approve and exchange filters pass
  *   GET  /api/agents/audit            bearer-authenticated; Performance Auditor over recorded decisions
- *   POST /api/agents/brief            bearer-authenticated; advisory LLM review of an analysis (see llm-route.ts)\n *   GET|POST /api/agents/jarvis        bearer-authenticated JARVIS command/orchestration layer\n *   GET /api/agents/jarvis/memory     bounded operational memory (bearer-authenticated)
+ *   POST /api/agents/brief            bearer-authenticated; advisory LLM review of an analysis (see llm-route.ts)
  */
 import { AllProvidersFailed, INTERVALS, getMarketData, providerOrder } from "../market.ts";
 import { buildOrderFlow, normalizeDepth, normalizeTrades } from "../analysis/orderflow.ts";
@@ -27,9 +27,7 @@ import { loadBinanceTestnetAccount } from "./account.ts";
 import { applyFilters, loadBinanceFilters } from "./filters.ts";
 import type { SymbolFilters } from "./filters.ts";
 import { DASHBOARD_HTML } from "./dashboard.ts";
-import { JARVIS_COMMAND_CENTRE_HTML } from "./command-centre.ts";
 import { withLlmBrief } from "./llm-route.ts";
-import { withJarvis } from "./jarvis.ts";
 import { readAutopilotConfig } from "./autopilot.ts";
 import { listAgentDecisions, persistAgentDecision } from "./persistence.ts";
 import type { AgentAuditDb, AgentDecisionSnapshot } from "./persistence.ts";
@@ -139,8 +137,6 @@ function withAgentsCore<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps = {}
   return {
     async fetch(request, env) {
       const url = new URL(request.url), path = url.pathname;
-      if ((path === "/jarvis" || path === "/command-centre") && request.method === "GET")
-        return new Response(JARVIS_COMMAND_CENTRE_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
       if ((path === "/agents" || path === "/agents/") && request.method === "GET")
         return new Response(DASHBOARD_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'" } });
       if (!path.startsWith("/api/agents")) return base.fetch(request, env);
@@ -336,5 +332,5 @@ function withAgentsCore<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps = {}
 
 /** Public entry point. The advisory LLM review route sits in front of the agent routes; everything else is handled by the core above. */
 export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps = {}): App<E> {
-  return withJarvis(withLlmBrief(withAgentsCore(base, deps) as App<any>, { loadMarket: deps.loadMarket, loadProviders: deps.loadProviders, now: deps.now }) as App<any>) as App<E>;
+  return withLlmBrief(withAgentsCore(base, deps) as App<any>, { loadMarket: deps.loadMarket, loadProviders: deps.loadProviders, now: deps.now }) as App<E>;
 }
