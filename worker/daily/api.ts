@@ -57,10 +57,10 @@ export async function handleDailyReport(req: Request, env: DailyEnv, deps: Daily
         forex_and_gold: sourceFor("forex", env) ? "connected (operator FX adapter)" : "not connected: set ETI_FX_CANDLES_URL (and ETI_FX_QUOTE_URL); EUR/USD and XAU/USD report schedule and calendar conditions only",
         equities: sourceFor("equities", env) ? "connected (Alpaca Market Data, IEX feed)" : "not connected: set ALPACA_API_KEY and ALPACA_SECRET_KEY; no stock can be selected",
         economicCalendar: ev ? { status: ev.status, events: ev.events.length, sources: ev.sources, error: ev.error ?? null } : { status: "error" },
-        storage: env.ETI_EXECUTION_LOG ? "ETI_EXECUTION_LOG bound: generated reports are kept 14 days" : "no KV bound: reports are generated on demand and not stored",
+        storage: env.ETI_EXECUTION_LOG ? "D1-backed report storage available: generated reports are kept 14 days" : "D1 portfolio database unavailable: reports are generated on demand and not stored",
       },
       limits: { subrequestBudget: budgetOf(env), costs: COST, watchlist: parseStocks(env.ETI_DAILY_STOCKS), planningRiskPerTradePct: riskPctOf(env), cacheSeconds: FRESH_MS / 1000, minRefreshSeconds: REFRESH_MIN_MS / 1000 },
-      schedule: { automatic: env.ETI_DAILY_ENABLED === "false" ? "disabled (ETI_DAILY_ENABLED=false)" : `weekdays from ${String(dailyHour(env)).padStart(2, "0")}:00 UTC on the Worker cron ticks, once per day`, kv: !!env.ETI_EXECUTION_LOG }, submitsOrders: false });
+      schedule: { automatic: env.ETI_DAILY_ENABLED === "false" ? "disabled (ETI_DAILY_ENABLED=false)" : `weekdays from ${String(dailyHour(env)).padStart(2, "0")}:00 UTC on the Worker cron ticks, once per day`, d1StorageAvailable: !!env.ETI_EXECUTION_LOG }, submitsOrders: false });
   }
   if (path !== "/api/daily-report" && path !== "/api/daily-report/latest") return json({ error: "not_found" }, 404);
 
@@ -93,9 +93,9 @@ export async function handleDailyReport(req: Request, env: DailyEnv, deps: Daily
 export const dailyHour = (env: { ETI_DAILY_HOUR_UTC?: string }): number => { const n = Number(env.ETI_DAILY_HOUR_UTC); return Number.isInteger(n) && n >= 0 && n <= 23 ? n : 6; };
 
 /** Cron entry: generate and store one report per UTC weekday once the configured hour has passed. Returns what it did, for logs and tests. */
-export async function runDailyReportCycle(env: DailyEnv, now = Date.now(), deps: DailyDeps = {}): Promise<"disabled" | "no_kv" | "weekend" | "too_early" | "exists" | "generated" | "generated_not_stored"> {
+export async function runDailyReportCycle(env: DailyEnv, now = Date.now(), deps: DailyDeps = {}): Promise<"disabled" | "no_storage" | "weekend" | "too_early" | "exists" | "generated" | "generated_not_stored"> {
   if (env.ETI_DAILY_ENABLED === "false") return "disabled";
-  if (!env.ETI_EXECUTION_LOG) return "no_kv";
+  if (!env.ETI_EXECUTION_LOG) return "no_storage";
   const d = new Date(now); if (!tradingDayInfo(now).isTradingDay) return "weekend";
   if (d.getUTCHours() < dailyHour(env)) return "too_early";
   if (await kvGet(env, keyFor(d.toISOString().slice(0, 10)))) return "exists";
