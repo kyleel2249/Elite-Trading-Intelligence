@@ -6,7 +6,7 @@ ETI already contains twelve structured specialist modules: Commander, Quantitati
 Technical, Fundamental, Macro, Crypto, News, Researcher, Risk, Execution, Auditor,
 and Security. They exchange schema-validated reports through the council message bus.
 The Commander consolidates directional evidence; the Risk Manager has a binding veto.
-Decision snapshots are persisted to D1, with a compact KV fallback where configured.
+Decision snapshots are persisted to D1, with a compact KV fallback where configured. The public `GET /api/agents/insights` endpoint exposes only 30-day aggregate counts and average confidence; it never returns raw snapshots or agent messages.
 
 The specialist modules are deterministic statistical and rule-based components. They
 are not language models, and the Worker makes no language-model calls.
