@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { oandaBase, placeOandaLiveOrder } from "./oanda.ts";
+import { loadOandaMarket, oandaBase, placeOandaLiveOrder } from "./oanda.ts";
 
 function kv(){const data=new Map<string,string>();return {data,async get(k:string){return data.get(k)??null;},async put(k:string,v:string){data.set(k,v);}};}
 test("OANDA selects production host by default and practice only when explicitly configured",()=>{
@@ -18,4 +18,27 @@ test("OANDA rejects non-USD-quoted instruments before contacting the broker",asy
  assert.equal(res.status,400);
  assert.equal((await res.json() as any).error,"invalid_oanda_order");
  assert.equal(store.data.size,0);
+});
+
+test("OANDA market loader uses fresh executable bid/ask liquidity and completed candles",async()=>{
+ const now=1_700_000_000_000;
+ const candles=Array.from({length:60},(_,i)=>({complete:true,time:new Date(now-(60-i)*60_000).toISOString(),mid:{o:"1.10",h:"1.12",l:"1.09",c:"1.11"},volume:100}));
+ const fetchImpl=(async(url:string)=>{
+  if(url.includes("/candles?"))return Response.json({candles});
+  return Response.json({prices:[{instrument:"EUR_USD",status:"tradeable",time:new Date(now).toISOString(),bids:[{price:"1.1099",liquidity:"50000"}],asks:[{price:"1.1101",liquidity:"50000"}]}]});
+ }) as any;
+ const market=await loadOandaMarket({OANDA_API_TOKEN:"token",OANDA_ACCOUNT_ID:"account"},"EUR_USD","1m",{fetchImpl,now:()=>now});
+ assert.equal(market.provider,"oanda");assert.equal(market.candles.length,60);assert.ok(Math.abs((market.lastPrice??0)-1.11)<1e-8);
+ assert.equal(market.depth?.bids[0][1],50000);assert.equal(market.fetchedAt,now);
+});
+test("OANDA accepted limit orders carry attached stop-loss and take-profit",async()=>{
+ const now=1_700_000_000_000,store=kv();let order:any;
+ const fetchImpl=(async(url:string,init:any)=>{
+  if(url.includes("/instruments")&&!url.includes("/candles"))return Response.json({instruments:[{name:"EUR_USD",tradeUnitsPrecision:0,minimumTradeSize:"1",maximumOrderUnits:"100000"}]});
+  order=JSON.parse(init.body).order;return Response.json({orderCreateTransaction:{id:"oanda-order-1"}});
+ }) as any;
+ const res=await placeOandaLiveOrder({OANDA_API_TOKEN:"token",OANDA_ACCOUNT_ID:"account",OANDA_ENVIRONMENT:"live",OANDA_LIVE_ENABLED:"true",OANDA_EGRESS_VERIFIED:"true",ETI_OANDA_MAX_UNITS:"100000",ETI_EXECUTION_LOG:store},{symbol:"EUR_USD",side:"buy",type:"limit",quantity:1000,limitPrice:1.11,referencePrice:1.11,referencePriceTimestamp:now,clientOrderId:"etiabcdef12345678",riskConfirmed:true,executionSource:{actorType:"manual_user",actorId:"operator",sourceName:"Agent dashboard"},plan:{stop:1.10,tp1:1.13,tp2:1.14,tp3:1.15}},{fetchImpl,now:()=>now});
+ assert.equal(res.status,201);assert.equal((await res.json() as any).outcome,"accepted");
+ assert.equal(order.units,"1000");assert.equal(order.stopLossOnFill.price,"1.1");assert.equal(order.takeProfitOnFill.price,"1.13");
+ assert.equal(order.timeInForce,"GTC");
 });
