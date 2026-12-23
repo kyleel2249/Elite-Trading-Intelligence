@@ -35,7 +35,7 @@ import type { AgentAuditDb, AgentDecisionSnapshot } from "./persistence.ts";
 
 export type AgentsEnv = MarketEnv & ExecutionEnv & ProviderEnv & { ETI_PORTFOLIO_DB?: AgentAuditDb; ETI_AGENT_AUTOPILOT_ENABLED?: string; ETI_AGENT_AUTOPILOT_SYMBOLS?: string; ETI_AGENT_AUTOPILOT_INTERVAL?: string; ETI_AGENT_AUTOPILOT_MIN_CONFIDENCE?: string; ETI_AGENT_AUTOPILOT_MIN_AGREEMENT?: string; ETI_AGENT_AUTOPILOT_MAX_POSITIONS?: string; ETI_AGENT_AUTOPILOT_CONFIG?: string };
 interface App<E> { fetch(request: Request, env: E): Promise<Response> | Response }
-export type MarketLoader = (env: AgentsEnv, symbol: string, interval: string, opts: { provider?: string | null; benchmark?: string | null; market?: "spot" | "futures" }) => Promise<MarketInput>;
+export type MarketLoader = (env: AgentsEnv, symbol: string, interval: string, opts: { provider?: string | null; benchmark?: string | null; market?: "spot" | "futures"; category?: "spot" | "linear" | "inverse" }) => Promise<MarketInput>;
 export type ProviderLoader = (env: AgentsEnv, symbol: string, now: number) => Promise<{ supplied: SuppliedData; status: ProviderStatus[] }>;
 export type AccountLoader = (env: AgentsEnv, symbol: string, lastPrice: number) => Promise<{ account?: AccountState; error?: string }>;
 export type FilterLoader = (symbol: string) => Promise<SymbolFilters | null>;
@@ -101,15 +101,15 @@ export const loadMarket: MarketLoader = async (env, symbol, interval, opts) => {
   if (opts.provider === "oanda") return loadOandaMarket(env as any, symbol, interval);
   const order = providerOrder(env, opts.provider ?? null), failures: Record<string, string> = {};
   const name = (e: unknown) => (e instanceof AllProvidersFailed ? "all_providers_failed" : e instanceof Error ? e.message : "unknown");
-  const kP = getMarketData("klines", { symbol, interval, limit: 300, market: opts.market }, order);
-  const dP = getMarketData("depth", { symbol, interval, limit: 100, market: opts.market }, order).catch((e) => { failures.depth = name(e); return null; });
-  const tP = getMarketData("trades", { symbol, interval, limit: 100, market: opts.market }, order).catch((e) => { failures.trades = name(e); return null; });
-  const bP = opts.benchmark ? getMarketData("klines", { symbol: opts.benchmark, interval, limit: 300, market: opts.market }, order).catch((e) => { failures.benchmark = name(e); return null; }) : Promise.resolve(null);
+  const kP = getMarketData("klines", { symbol, interval, limit: 300, market: opts.market, category: opts.category }, order);
+  const dP = getMarketData("depth", { symbol, interval, limit: 100, market: opts.market, category: opts.category }, order).catch((e) => { failures.depth = name(e); return null; });
+  const tP = getMarketData("trades", { symbol, interval, limit: 100, market: opts.market, category: opts.category }, order).catch((e) => { failures.trades = name(e); return null; });
+  const bP = opts.benchmark ? getMarketData("klines", { symbol: opts.benchmark, interval, limit: 300, market: opts.market, category: opts.category }, order).catch((e) => { failures.benchmark = name(e); return null; }) : Promise.resolve(null);
   const [k, d, t, b] = await Promise.all([kP, dP, tP, bP]);
   let crossCheck: MarketInput["crossCheck"] = null;
   const other = order.find((p) => p !== k.provider);
   if (other) {
-    try { const t = await getMarketData("ticker", { symbol, interval, limit: 1, market: opts.market }, [other]); crossCheck = { provider: t.provider, price: (t.data as Ticker).lastPrice }; }
+    try { const t = await getMarketData("ticker", { symbol, interval, limit: 1, market: opts.market, category: opts.category }, [other]); crossCheck = { provider: t.provider, price: (t.data as Ticker).lastPrice }; }
     catch (e) { failures.cross_check = name(e); }
   }
   let orderFlow: MarketInput["orderFlow"] = null;
@@ -364,9 +364,10 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       const askedProvider = request.method === "GET" ? url.searchParams.get("provider") : typeof body.provider === "string" ? body.provider : null;
       const provider = authed && exReq.broker === "bitget" ? (exReq.marketDataProvider || askedProvider || ((exReq.bitgetMarket ?? "spot").endsWith("futures") ? "bitget_mix" : "bitget")) : authed && exReq.broker === "oanda" ? "oanda" : askedProvider;
       const marketKind = authed && exReq.broker === "bitget" && (exReq.bitgetMarket ?? "spot").endsWith("futures") ? "futures" : (body.market === "futures" ? "futures" : "spot");
+      const marketCategory = authed && exReq.broker === "bitget" && exReq.bitgetMarket === "coin-futures" ? "inverse" : marketKind === "futures" ? "linear" : "spot";
 
       let market: MarketInput;
-      try { market = await load(env, symbol, interval, { provider, benchmark, market: marketKind }); }
+      try { market = await load(env, symbol, interval, { provider, benchmark, market: marketKind, category: marketCategory }); }
       catch (e) {
         return reply({ error: "market_data_unavailable", decision: "DATA_UNRELIABLE", detail: e instanceof AllProvidersFailed ? e.attempts.map((a) => `${a.provider}:${a.errorClass}`) : "loader_error", submitsOrder: false }, 503);
       }
