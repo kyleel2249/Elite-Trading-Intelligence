@@ -103,7 +103,7 @@ jobs:
       - name: Retry public production probes and validate responses
         shell: bash
         env:
-          ETI_BASE_URL: https://elite-trading-intelligence-eti.cintexatechnologies.workers.dev
+          ETI_BASE_URL: https://sigmael-auto-trade.cintexatechnologies.workers.dev
         run: |
           set -euo pipefail
           mkdir -p diagnostics
