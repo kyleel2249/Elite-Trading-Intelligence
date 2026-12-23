@@ -205,6 +205,9 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         const symbols = config.symbols.split(",").map((s) => s.trim().toUpperCase()).filter((s) => SYMBOL.test(s));
         const strategies = config.strategies.split(",").map((s) => s.trim().toLowerCase()).filter((s) => ["scalp", "intraday", "swing", "position"].includes(s));
         const portfolioStorageConfigured = !!(env.ETI_PORTFOLIO_DB || env.ETI_EXECUTION_LOG);
+        const runtimeStatus = agentRuntimeStatus(env);
+        const autopilotMode = runtimeStatus.autopilot.mode;
+        const liveOrdersAllowed = runtimeStatus.autopilot.liveOrdersAllowed === true;
         const blockedReasons = [
           ...(!enabled ? ["autopilot_disabled"] : []),
           ...(integrity.killSwitch ? ["kill_switch_active"] : []),
@@ -217,16 +220,16 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         ];
         return reply({
           enabled, ready: blockedReasons.length === 0, blockedReasons,
-          mode: "internal_paper_only", liveOrdersAllowed: false, killSwitch: integrity.killSwitch,
+          mode: autopilotMode, executionModeRequested: runtimeStatus.autopilot.executionModeRequested, liveOrdersAllowed, liveBlockers: runtimeStatus.autopilot.blockers, killSwitch: integrity.killSwitch,
           scheduler: {
-            enabled, cron: "*/5 * * * *", cadenceMinutes: 5,
+            enabled, cron: "*/15 * * * *", scalpCron: "* * * * *", cadenceMinutes: 15, scalpCadenceMinutes: 1,
             sharesCronWithUniverse: true,
             dispatchOrder: "autopilot_before_universe_early_return",
             dispatchRegistered: true,
           },
           lastCycleAgeMs, lastCycleFresh,
           lastDispatchAgeMs, lastDispatchFresh, lastDispatch,
-          lastCycleStatus: latest && typeof latest === "object" ? ((latest as any).skipped || ((latest as any).submitted > 0 ? "paper_orders_submitted" : "completed_without_orders")) : "not_observed",
+          lastCycleStatus: latest && typeof latest === "object" ? ((latest as any).skipped || ((latest as any).submitted > 0 ? ((latest as any).mode === "bitget_live" ? "live_orders_submitted" : "paper_orders_submitted") : "completed_without_orders")) : "not_observed",
           lastCycleError: latest && typeof latest === "object" ? ((latest as any).error || null) : null,
           executionTokenConfigured: integrity.executionTokenConfigured, auditLogConfigured: integrity.auditLogConfigured,
           durableAuditConfigured: !!env.ETI_PORTFOLIO_DB, portfolioStorageConfigured,
@@ -245,7 +248,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
 
       if (path === "/api/agents") {
         if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
-        return reply({ schema: "eti.agents.roster/1", agents: AGENT_ROSTER, runtime: agentRuntimeStatus(env), endpoints: ["GET /agents (dashboard)", "GET /api/agents/runtime (runtime and integration readiness)", "GET|POST /api/agents/analyze", "GET /api/agents/providers", "GET /api/agents/decisions (bearer, durable D1 audit)", "GET /api/agents/insights (public-safe aggregate memory)", "POST /api/agents/execute (bearer)", "GET /api/agents/audit (bearer)"], integrity, durableAuditConfigured: !!env.ETI_PORTFOLIO_DB, fredConfigured: !!env.FRED_API_KEY, liveExecutionAllowed: false, riskVeto: "binding", auditSummary: await stored() });
+        return reply({ schema: "eti.agents.roster/1", agents: AGENT_ROSTER, runtime: agentRuntimeStatus(env), endpoints: ["GET /agents (dashboard)", "GET /api/agents/runtime (runtime and integration readiness)", "GET|POST /api/agents/analyze", "GET /api/agents/providers", "GET /api/agents/decisions (bearer, durable D1 audit)", "GET /api/agents/insights (public-safe aggregate memory)", "POST /api/agents/execute (bearer)", "GET /api/agents/audit (bearer)"], integrity, durableAuditConfigured: !!env.ETI_PORTFOLIO_DB, fredConfigured: !!env.FRED_API_KEY, liveExecutionAllowed: agentRuntimeStatus(env).bitget.gatewayPreflightReady || agentRuntimeStatus(env).oanda.liveAvailable, riskVeto: "binding", auditSummary: await stored() });
       }
 
       const symbolOf = (v: unknown) => (typeof v === "string" ? v.toUpperCase() : "BTCUSDT");
