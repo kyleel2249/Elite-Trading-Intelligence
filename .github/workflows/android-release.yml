@@ -34,7 +34,7 @@ jobs:
           gradle-version: "8.14.3"
       - name: Build and test Android app
         working-directory: android
-        run: gradle --no-daemon clean :core:trading:test :app:testDebugUnitTest :app:assembleDebug
+        run: gradle --no-daemon clean :core:trading:test :app:testDebugUnitTest :app:assembleDebug -PsigmaelVersionCode=${{ github.run_number }} -PsigmaelVersionName=1.2.${{ github.run_number }}
       - name: Validate Android signing secrets
         shell: bash
         run: |
@@ -55,7 +55,7 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/release-key.jks
           test -s app/release-key.jks
           keytool -list -keystore app/release-key.jks -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
-          gradle --no-daemon assembleRelease
+          gradle --no-daemon assembleRelease -PsigmaelVersionCode=${{ github.run_number }} -PsigmaelVersionName=1.2.${{ github.run_number }}
           test -s app/build/outputs/apk/release/app-release.apk
       - name: Prepare APK artifacts
         run: |
