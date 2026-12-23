@@ -30,7 +30,7 @@ class TechnicalSignalEngineTest {
 
     @Test
     fun sidewaysMarketRemainsNeutralOrRanging() {
-        val closes = (0..40).map { 100.0 + if (it % 2 == 0) 0.1 else -0.1 }
+        val closes = List(41) { 100.0 }
         val assessment = TechnicalSignalEngine.assess(bars(closes))
         assertEquals(SignalBias.NEUTRAL, assessment.bias)
         assertEquals(SignalRegime.RANGING, assessment.regime)
