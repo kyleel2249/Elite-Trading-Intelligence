@@ -32,7 +32,7 @@ test("consolidated autopilot JSON config supplies all strategy and risk settings
   assert.deepEqual(config, { symbols: "BTCUSDT,ETHUSDT", interval: "1h", maxPerCycle: 1, minConfidence: 0.7, minAgreement: 0.75, maxPositions: 2, strategies: "intraday,swing", minStrategyAgreement: 2, minOmniConfidence: 68 });
 });
 
-test("scalping claims advance every minute while day-trading claims advance every five minutes",()=>{
+test("scalping claims advance every minute while day-trading claims advance every fifteen minutes",()=>{
  const t=1_800_000;
  assert.notEqual(autopilotSlot("scalping",t),autopilotSlot("scalping",t+60_000));
  assert.equal(autopilotSlot("day_trading",t),autopilotSlot("day_trading",t+60_000));
@@ -54,7 +54,7 @@ test("five-minute autopilot is scheduled even when the universe scanner uses the
   const kv = memoryKV();
   const waits: Promise<unknown>[] = [];
   const ctx = { waitUntil(p: Promise<unknown>) { waits.push(p); } };
-  const scheduled = scheduleAgentAutopilot("*/5 * * * *", {
+  const scheduled = scheduleAgentAutopilot("*/15 * * * *", {
     ETI_AGENT_AUTOPILOT_ENABLED: "false", ETI_EXECUTION_LOG: kv as any,
   } as any, { fetch: () => { throw new Error("disabled autopilot must not call app"); } }, ctx);
   assert.equal(scheduled, true);

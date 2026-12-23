@@ -49,9 +49,9 @@ async function loadBitgetState(env: AgentAutopilotEnv, market: BitgetMarket): Pr
   const [positions, orders] = await Promise.all([getPositions(env as any, market), getOpenOrders(env as any, market)]);
   return { positions: Array.isArray(positions) ? positions : [], orders: Array.isArray(orders) ? orders : [] };
 }
-export const AGENT_AUTOPILOT_CRON = "*/5 * * * *";
+export const AGENT_AUTOPILOT_CRON = "*/15 * * * *";
 export const AGENT_AUTOPILOT_SCALP_CRON = "* * * * *";
-export const AGENT_AUTOPILOT_DAY_CRON = "*/5 * * * *";
+export const AGENT_AUTOPILOT_DAY_CRON = "*/15 * * * *";
 const ALLOWED_INTERVALS = new Set(["1m", "3m", "5m", "15m", "30m", "1h", "4h", "1d"]);
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 const num = (v: unknown, fallback = 0) => Number.isFinite(Number(v)) ? Number(v) : fallback;
@@ -62,7 +62,7 @@ export interface AutopilotConfig {
   symbols: string; interval: string; maxPerCycle: number; minConfidence: number; minAgreement: number;
   maxPositions: number; strategies: string; minStrategyAgreement: number; minOmniConfidence: number;
 }
-export function autopilotSlot(style: "scalping" | "day_trading", now: number) { return Math.floor(now / (style === "scalping" ? 60_000 : 300_000)); }
+export function autopilotSlot(style: "scalping" | "day_trading", now: number) { return Math.floor(now / (style === "scalping" ? 60_000 : 900_000)); }
 
 export function autopilotTradingProfile(style: "scalping" | "day_trading", env: AgentAutopilotEnv) {
   const interval = style === "scalping" ? (env.ETI_AGENT_AUTOPILOT_SCALP_INTERVAL || "1m") : (env.ETI_AGENT_AUTOPILOT_DAY_INTERVAL || "15m");
@@ -120,7 +120,7 @@ async function skippedResult(env: AgentAutopilotEnv, disabled: { enabled: boolea
   return summary;
 }
 
-/** Schedule the paper-only agent cycle independently of other handlers sharing the same cron expression. */
+/** Schedule independent one-minute scalping and fifteen-minute intraday cycles. */
 export function scheduleAgentAutopilot(cron: string | undefined, env: AgentAutopilotEnv, app: App, ctx: { waitUntil(promise: Promise<unknown>): void }): boolean {
   if (cron !== AGENT_AUTOPILOT_SCALP_CRON && cron !== AGENT_AUTOPILOT_DAY_CRON) return false;
   const style = cron === AGENT_AUTOPILOT_SCALP_CRON ? "scalping" : "day_trading";
@@ -163,6 +163,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   const disabled = { enabled: env.ETI_AGENT_AUTOPILOT_ENABLED === "true", ...mode, tradingStyle: style };
   if (!disabled.enabled) return skippedResult(env, disabled, "autopilot_disabled", now);
   if (env.ETI_KILL_SWITCH === "true") return skippedResult(env, disabled, "kill_switch_active", now);
+  if (style === "scalping" && now % 900_000 < 60_000) return skippedResult(env, disabled, "intraday_cycle_reserved_slot", now);
   if (!env.ETI_EXECUTION_TOKEN || !env.ETI_EXECUTION_LOG) return skippedResult(env, disabled, "execution_token_or_audit_log_missing", now);
   if (liveMode && !mode.liveOrdersAllowed) return skippedResult(env, disabled, "bitget_live_gates_not_ready", now);
   if (!env.ETI_PORTFOLIO_DB && !env.ETI_EXECUTION_LOG) return skippedResult(env, disabled, "portfolio_storage_missing", now);
