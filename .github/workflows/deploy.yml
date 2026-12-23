@@ -131,9 +131,9 @@ jobs:
           # Deploy code and the full optional-secret set in one version. Secrets omitted here
           # remain inherited from the previous deployed version.
           if [ -n "${DATAX_API_URL:-}" ]; then
-            npx --yes wrangler@4.148.0 deploy --secrets-file "$secrets_file" --var "DATAX_API_URL:${DATAX_API_URL}"
+            npx --yes wrangler@4.148.0 deploy --name sigmael-auto-trade --secrets-file "$secrets_file" --var "DATAX_API_URL:${DATAX_API_URL}"
           else
-            npx --yes wrangler@4.148.0 deploy --secrets-file "$secrets_file"
+            npx --yes wrangler@4.148.0 deploy --name sigmael-auto-trade --secrets-file "$secrets_file"
           fi
           # Record the actual successful Worker deployment time, not workflow start time.
           echo "ETI_WORKER_DEPLOYED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
@@ -147,7 +147,7 @@ jobs:
           set -euo pipefail
           response="$(curl --silent --show-error --fail \
             -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/elite-trading-intelligence-eti/schedules")"
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/sigmael-auto-trade/schedules")"
           printf '%s' "$response" | node -e '
             let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const x=JSON.parse(s),crons=(x.result?.schedules||[]).map(v=>v.cron);
               const required=["* * * * *","*/5 * * * *","*/15 * * * *"];
@@ -302,7 +302,7 @@ jobs:
       - name: Verify unified multi-exchange gateway and ETI safeguards
         shell: bash
         run: |
-          base="https://elite-trading-intelligence-eti.cintexatechnologies.workers.dev"
+          base="https://sigmael-auto-trade.cintexatechnologies.workers.dev"
           failed=0
           region_response="$(curl --silent --show-error --fail "$base/api/market/region")" || { echo "::error::Could not read the public market transport diagnostic"; exit 1; }
           printf '%s' "$region_response" | node -e '
@@ -401,7 +401,7 @@ jobs:
 
       - name: Verify live charts in desktop and mobile Chromium
         env:
-          ETI_BROWSER_BASE_URL: https://elite-trading-intelligence-eti.cintexatechnologies.workers.dev
+          ETI_BROWSER_BASE_URL: https://sigmael-auto-trade.cintexatechnologies.workers.dev
         run: node scripts/eti-browser-smoke.mjs
 
       - name: Upload desktop and mobile chart screenshots
@@ -418,7 +418,7 @@ jobs:
           ETI_GAINZ_ADMIN_TOKEN: ${{ secrets.ETI_GAINZ_ADMIN_TOKEN }}
         run: |
           for attempt in $(seq 1 10); do
-            response="$(curl --silent --show-error --fail https://elite-trading-intelligence-eti.cintexatechnologies.workers.dev/api/gainz/status)" || { sleep 3; continue; }
+            response="$(curl --silent --show-error --fail https://sigmael-auto-trade.cintexatechnologies.workers.dev/api/gainz/status)" || { sleep 3; continue; }
             if printf '%s' "$response" | node -e '
               let input = "";
               process.stdin.on("data", chunk => input += chunk);
@@ -434,7 +434,7 @@ jobs:
               });
             '; then
               if [ -n "$ETI_GAINZ_ADMIN_TOKEN" ]; then
-                private_response="$(curl --silent --show-error --fail -H "Authorization: Bearer $ETI_GAINZ_ADMIN_TOKEN" https://elite-trading-intelligence-eti.cintexatechnologies.workers.dev/api/gainz/signals)" || { echo "::error::Gainz admin token was rejected by the live Worker"; exit 1; }
+                private_response="$(curl --silent --show-error --fail -H "Authorization: Bearer $ETI_GAINZ_ADMIN_TOKEN" https://sigmael-auto-trade.cintexatechnologies.workers.dev/api/gainz/signals)" || { echo "::error::Gainz admin token was rejected by the live Worker"; exit 1; }
                 printf '%s' "$private_response" | node -e 'let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const x=JSON.parse(s);if(!Array.isArray(x.signals)||typeof x.count!=="number")process.exit(1);console.log("Gainz authenticated signal-history API verified.");});'
               fi
               exit 0
@@ -450,7 +450,7 @@ jobs:
           ETI_EXECUTION_TOKEN: ${{ secrets.ETI_EXECUTION_TOKEN }}
         run: |
           set -euo pipefail
-          base="https://elite-trading-intelligence-eti.cintexatechnologies.workers.dev"
+          base="https://sigmael-auto-trade.cintexatechnologies.workers.dev"
           ready=0
           for attempt in $(seq 1 12); do
             response="$(curl --silent --show-error --fail --max-time 15 "$base/api/agents/autopilot")" || { sleep 5; continue; }
