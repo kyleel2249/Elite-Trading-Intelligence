@@ -64,3 +64,8 @@ test("Bitget coin-margined futures balances are converted to USD before risk siz
  const account=normalizeBitgetAgentAccount("coin-futures","BTCUSD",[{marginCoin:"BTC",accountEquity:"0.02",available:"0.015"}],[],50000);
  assert.deepEqual(account,{equityUsd:1000,availableUsd:750,positionQuantity:0});
 });
+
+test("OANDA execution reviews are classified as live and carry protective levels",()=>{
+ const r=prepareTicket({request:{broker:"oanda",clientOrderId:"agent-oanda-001",riskConfirmed:true},action:"BUY",proposal,risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:0},integrity,decisionId:"decision-oanda-001"});
+ assert.equal(r.eligible,true);assert.equal(r.mode,"oanda_live");assert.equal(r.ticket?.plan?.stop,95);assert.equal(r.ticket?.plan?.tp1,105);
+});

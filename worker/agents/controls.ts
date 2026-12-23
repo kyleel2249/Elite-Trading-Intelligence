@@ -152,9 +152,9 @@ export function prepareTicket(a: {
   account?: AccountState; integrity: Integrity; maxOrderQuantity?: number; decisionId: string;
 }): ExecutionReview {
   const q = a.request;
-  const base = { schema: "eti.execution.review/1" as const, mode: q?.broker === "eti_paper" ? "internal_paper_only" as const : q?.broker === "bitget" ? "bitget_live" as const : "paper_testnet_only" as const };
+  const base = { schema: "eti.execution.review/1" as const, mode: q?.broker === "eti_paper" ? "internal_paper_only" as const : q?.broker === "bitget" ? "bitget_live" as const : q?.broker === "oanda" ? "oanda_live" as const : "paper_testnet_only" as const };
   if (!q?.broker) return { ...base, requested: false, eligible: false, blockers: [], warnings: ["No broker specified: no ticket prepared. Live execution is not available through this system."], ticket: null };
-  const blockers: string[] = [], warnings: string[] = q.broker === "eti_paper" ? ["Simulated internal-paper order; no external exchange is contacted."] : ["Exchange lot-size, tick-size and minimum-notional filters are not checked here; the broker may still reject the order."];
+  const blockers: string[] = [], warnings: string[] = q.broker === "eti_paper" ? ["Simulated internal-paper order; no external exchange is contacted."] : q.broker === "oanda" ? ["OANDA account-specific instrument limits and final margin acceptance are checked by the live Worker adapter."] : q.broker === "bitget" ? ["Bitget contract precision, margin, leverage, notional and exchange limits are checked by the live Worker adapter."] : ["Exchange lot-size, tick-size and minimum-notional filters are not checked here; the broker may still reject the order."];
   if (a.action === "NO_TRADE" || !a.proposal) blockers.push("no_trade_decision");
   if (!a.risk?.approved || !a.risk.sizing) blockers.push("risk_not_approved");
   if (q.broker !== "alpaca" && q.broker !== "binance" && q.broker !== "eti_paper" && q.broker !== "bitget" && q.broker !== "oanda") blockers.push("unsupported_broker");
