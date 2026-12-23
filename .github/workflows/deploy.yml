@@ -82,6 +82,21 @@ jobs:
           test -n "$ETI_EXECUTION_TOKEN" || (echo "::error::Set ETI_EXECUTION_TOKEN in GitHub Actions secrets; scheduled paper autopilot is fail-closed without it"; exit 1)
           test "${#ETI_EXECUTION_TOKEN}" -ge 32 || (echo "::error::ETI_EXECUTION_TOKEN must contain at least 32 characters"; exit 1)
 
+      - name: Validate optional OANDA live credentials
+        shell: bash
+        env:
+          OANDA_API_TOKEN: ${{ secrets.OANDA_API_TOKEN }}
+          OANDA_ACCOUNT_ID: ${{ secrets.OANDA_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if grep -q '"OANDA_LIVE_ENABLED": "true"' wrangler.jsonc; then
+            test -n "$OANDA_API_TOKEN" || { echo "::error::OANDA_LIVE_ENABLED is true but OANDA_API_TOKEN is missing from GitHub Actions secrets."; exit 1; }
+            test -n "$OANDA_ACCOUNT_ID" || { echo "::error::OANDA_LIVE_ENABLED is true but OANDA_ACCOUNT_ID is missing from GitHub Actions secrets."; exit 1; }
+            echo "OANDA live credentials are present; runtime still requires the egress verification flag and account instrument checks."
+          else
+            echo "OANDA live execution remains disabled; OANDA credentials are optional."
+          fi
+
       - name: Deploy to Cloudflare Workers with versioned secrets
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -98,6 +113,8 @@ jobs:
           BITGET_API_PASSPHRASE: ${{ secrets.BITGET_API_PASSPHRASE }}
           BYBIT_API_KEY: ${{ secrets.BYBIT_API_KEY }}
           BYBIT_API_SECRET: ${{ secrets.BYBIT_API_SECRET }}
+          OANDA_API_TOKEN: ${{ secrets.OANDA_API_TOKEN }}
+          OANDA_ACCOUNT_ID: ${{ secrets.OANDA_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           secrets_file="/tmp/eti-worker-secrets.json"
@@ -110,6 +127,7 @@ jobs:
             "ETI_EXECUTION_TOKEN",
             "BITGET_API_KEY", "BITGET_API_SECRET", "BITGET_API_PASSPHRASE",
             "BYBIT_API_KEY", "BYBIT_API_SECRET",
+            "OANDA_API_TOKEN", "OANDA_ACCOUNT_ID",
           ];
           const secrets = Object.fromEntries(names.filter((name) => process.env[name]).map((name) => [name, process.env[name]]));
           fs.writeFileSync("/tmp/eti-worker-secrets.json", JSON.stringify(secrets), { mode: 0o600 });
