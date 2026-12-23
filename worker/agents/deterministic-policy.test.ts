@@ -14,7 +14,7 @@ test("runtime remains LLM-free: no hosted model SDKs or inference endpoints", ()
   const forbiddenPackages = /^(openai|@anthropic-ai\/sdk|anthropic|@google\/generative-ai|google-generativeai|litellm|langchain|langchain-openai)$/;
   assert.deepEqual(dependencies.filter((name) => forbiddenPackages.test(name)), []);
   for (const line of requirements.split(/\r?\n/)) {
-    const name = line.trim().split(/[<=>~!\\[]/, 1)[0];
+    const name = line.trim().split(/[<=>~!]/, 1)[0].split("[", 1)[0];
     assert.equal(forbiddenPackages.test(name), false, "Python requirements must not add an LLM client");
   }
 
