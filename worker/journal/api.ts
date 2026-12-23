@@ -15,6 +15,7 @@ import { openJournal, verifyChain, type JournalEnv, type JournalEntry } from "./
 import { buildTrades, computeStats, deriveInsights, type TradeRecord } from "./analytics.ts";
 import { fromAnalysis, fromManual, fromNote, validateManual, KINDS } from "./record.ts";
 import { syncJournal } from "./sync.ts";
+import { buildTextPdf } from "../reports/pdf.ts";
 
 export type JournalApiEnv = JournalEnv & { [k: string]: any };
 const H = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
@@ -85,6 +86,29 @@ export async function handleJournal(req: Request, env: JournalApiEnv, now = Date
   if (sub === "/summary") { const stats = computeStats(entries, now), v = await verifyChain(st); return reply({ stats, insights: deriveInsights(stats), verification: { ok: v.ok, entries: v.entries, head: v.head, storage: v.storage, note: v.note }, lastSync: await st.meta("lastSync", null), truncated }); }
   if (sub === "/export") {
     const fmt = q.get("format") || "json";
+    if (fmt === "pdf") {
+      const verification = await verifyChain(st);
+      const lines = [
+        "Execution log summary",
+        "Entries: " + entries.length,
+        "Storage: " + st.kind,
+        "Integrity: " + (verification.ok ? "verified" : "issues detected"),
+        "Checked: " + verification.checked,
+        "Broken links: " + verification.brokenLinks.length,
+        "Bad hashes: " + verification.badHashes.length,
+        "Forks: " + verification.forks,
+        "Truncated: " + truncated,
+        "", "Execution events (chronological)",
+        ...entries.map(e => [
+          "#" + e.seq + " | " + iso(e.at) + " | " + e.kind + " | " + (e.symbol || "n/a") + " | " + (e.tradeId || "n/a"),
+          "Environment: " + (e.environment || "n/a") + " | Source: " + e.source + " | Actor: " + e.actor,
+          "Data: " + JSON.stringify(e.data),
+          "Hash: " + e.hash,
+          "Previous: " + (e.prev || "GENESIS"), ""
+        ].join("\n"))
+      ].join("\n");
+      return new Response(buildTextPdf("Sigmael Auto Trade - Execution Log", lines, iso(now)), { headers: { ...H, "content-type": "application/pdf", "content-disposition": "attachment; filename=\\"sigmael-execution-log-" + new Date(now).toISOString().slice(0, 10) + ".pdf\\"" } });
+    }
     if (fmt === "csv") { const body = q.get("view") === "entries" ? entriesCsv(entries) : tradesCsv(buildTrades(entries)); return new Response(body, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="eti-journal-${q.get("view") === "entries" ? "entries" : "trades"}.csv"`, "cache-control": "no-store" } }); }
     return new Response(JSON.stringify({ exportedAt: now, storage: st.kind, truncated, entries }), { headers: { ...H, "content-disposition": 'attachment; filename="eti-journal.json"' } });
   }
