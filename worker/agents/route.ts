@@ -27,7 +27,7 @@ import { applyFilters, loadBinanceFilters } from "./filters.ts";
 import type { SymbolFilters } from "./filters.ts";
 import { DASHBOARD_HTML } from "./dashboard.ts";
 import { readAutopilotConfig } from "./autopilot.ts";
-import { listAgentDecisions, persistAgentDecision, summarizeAgentMemory } from "./persistence.ts";
+import { listAgentDecisions, persistAgentDecision, persistAgentOutcome, summarizeAgentMemory } from "./persistence.ts";
 import type { AgentAuditDb, AgentDecisionSnapshot } from "./persistence.ts";
 
 export type AgentsEnv = MarketEnv & ExecutionEnv & ProviderEnv & { ETI_PORTFOLIO_DB?: AgentAuditDb; ETI_AGENT_AUTOPILOT_ENABLED?: string; ETI_AGENT_AUTOPILOT_SYMBOLS?: string; ETI_AGENT_AUTOPILOT_INTERVAL?: string; ETI_AGENT_AUTOPILOT_MIN_CONFIDENCE?: string; ETI_AGENT_AUTOPILOT_MIN_AGREEMENT?: string; ETI_AGENT_AUTOPILOT_MAX_POSITIONS?: string; ETI_AGENT_AUTOPILOT_CONFIG?: string };
@@ -238,7 +238,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         }
       }
 
-      if (path === "/api/agents/decisions") {
+      if (path === "/api/agents/outcomes") {\n        if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);\n        if (!(await bearerOk(request, env))) return reply({ error: "unauthorized" }, 401);\n        if (!env.ETI_PORTFOLIO_DB) return reply({ error: "durable_outcomes_not_configured" }, 503);\n        let body: Record<string, unknown>;\n        try { const parsed = await readBody(request); if (!parsed) return reply({ error: "invalid_json" }, 400); body = parsed; }\n        catch (e) { const big = e instanceof Error && e.message === "body_too_large"; return reply({ error: big ? "body_too_large" : "invalid_json" }, big ? 413 : 400); }\n        try {\n          const result = await persistAgentOutcome(env.ETI_PORTFOLIO_DB, body as any, clock());\n          return reply({ schema: "eti.agent.outcome.receipt/1", durable: true, ...result }, result.status === "stored" ? 201 : 200);\n        } catch (e) { return reply({ error: e instanceof Error ? e.message : "invalid_outcome" }, 400); }\n      }\n\n      if (path === "/api/agents/decisions") {
         if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
         if (!(await bearerOk(request, env))) return reply({ error: "unauthorized" }, 401);
         if (!env.ETI_PORTFOLIO_DB) return reply({ error: "durable_audit_not_configured", fallback: !!env.ETI_EXECUTION_LOG }, 503);
