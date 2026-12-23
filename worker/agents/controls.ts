@@ -166,6 +166,14 @@ export function prepareTicket(a: {
   if (!a.integrity.auditLogConfigured) blockers.push("audit_log_not_configured");
   let qty = a.risk?.sizing?.quantity ?? 0;
   if (q.broker === "bitget" && (q.bitgetMarket ?? "spot").endsWith("futures") && q.tradeSide !== "close" && Math.abs(a.account?.positionQuantity ?? 0) > 0) blockers.push("futures_position_already_open");
+  if (q.broker === "oanda" && q.tradeSide === "close") {
+    const held = a.account?.positionQuantity ?? 0;
+    const matching = a.proposal?.side === "sell" ? held > 0 : held < 0;
+    if (!matching) blockers.push("no_matching_oanda_position_to_close");
+    else qty = Math.min(qty, Math.abs(held));
+    if (q.reduceOnly !== true) blockers.push("oanda_close_requires_reduce_only");
+  }
+  if (q.broker === "oanda" && q.tradeSide !== "close" && Math.abs(a.account?.positionQuantity ?? 0) > 0) blockers.push("oanda_position_already_open");
   if (q.broker === "bitget" && (q.bitgetMarket ?? "spot").endsWith("futures") && q.tradeSide === "close") {
     const held = a.account?.positionQuantity ?? 0;
     const matching = a.proposal?.side === "buy" ? held < 0 : held > 0;
@@ -181,7 +189,7 @@ export function prepareTicket(a: {
   if (!(qty > 0)) blockers.push("zero_quantity");
   if (blockers.length || !a.proposal) return { ...base, requested: true, eligible: false, blockers, warnings, ticket: null };
   const src = q.executionSource ?? { actorType: "strategy" as const, actorId: "eti-commander", sourceName: "ETI Multi-Agent Commander", strategyId: null, signalId: a.decisionId, triggerReason: "Commander consensus approved by Risk Manager" };
-  return { ...base, requested: true, eligible: true, blockers: [], warnings, ticket: { broker: q.broker as "alpaca" | "binance" | "eti_paper" | "bitget" | "oanda", symbol: a.proposal.symbol, side: a.proposal.side, type: "limit", quantity: qty, limitPrice: a.proposal.entry, timeInForce: "gtc", clientOrderId: q.clientOrderId as string, riskConfirmed: true, executionSource: src, ...(q.broker === "bitget" ? { bitgetMarket: q.bitgetMarket ?? "spot", ...(q.bitgetMarket?.endsWith("futures") ? { leverage: q.leverage ?? 1, marginMode: q.marginMode ?? "isolated", tradeSide: q.tradeSide ?? "open", reduceOnly: q.reduceOnly === true, plan: { stop: a.proposal.stop, tp1: a.proposal.targets[0], tp2: a.proposal.targets[1], tp3: a.proposal.targets[2] } } : {}) } : {}), ...(q.broker === "oanda" || (q.broker === "eti_paper" && a.proposal.side === "buy") ? { plan: { stop: a.proposal.stop, tp1: a.proposal.targets[0], tp2: a.proposal.targets[1], tp3: a.proposal.targets[2] } } : {}) } };
+  return { ...base, requested: true, eligible: true, blockers: [], warnings, ticket: { broker: q.broker as "alpaca" | "binance" | "eti_paper" | "bitget" | "oanda", symbol: a.proposal.symbol, side: a.proposal.side, type: "limit", quantity: qty, limitPrice: a.proposal.entry, timeInForce: "gtc", clientOrderId: q.clientOrderId as string, riskConfirmed: true, executionSource: src, ...(q.broker === "bitget" ? { bitgetMarket: q.bitgetMarket ?? "spot", ...(q.bitgetMarket?.endsWith("futures") ? { leverage: q.leverage ?? 1, marginMode: q.marginMode ?? "isolated", tradeSide: q.tradeSide ?? "open", reduceOnly: q.reduceOnly === true, plan: { stop: a.proposal.stop, tp1: a.proposal.targets[0], tp2: a.proposal.targets[1], tp3: a.proposal.targets[2] } } : {}) } : {}), ...(q.broker === "oanda" ? { tradeSide: q.tradeSide ?? "open", reduceOnly: q.reduceOnly === true, ...((q.tradeSide ?? "open") === "open" ? { plan: { stop: a.proposal.stop, tp1: a.proposal.targets[0], tp2: a.proposal.targets[1], tp3: a.proposal.targets[2] } } : {}) } : (q.broker === "eti_paper" && a.proposal.side === "buy") ? { plan: { stop: a.proposal.stop, tp1: a.proposal.targets[0], tp2: a.proposal.targets[1], tp3: a.proposal.targets[2] } } : {}) } };
 }
 
 export function executionReport(e: ExecutionReview, now: number): AgentReport {
