@@ -88,7 +88,7 @@ const BODY = `
   <section class="card c7" id="p-struct"><h3>Structure, Liquidity &amp; FVG <small>ETI SMC engine</small></h3><div id="bst" class="mut">Loading…</div><div id="bfv" class="mut" style="margin-top:8px"></div><div class="foot" id="fst"></div></section>
   <section class="card c5" id="p-agents"><h3>AI Agent Council <small>read-only analysis</small></h3><div id="ba" class="mut">Loading…</div><div class="foot" id="fa"></div><div class="foot" id="frc"></div></section>
   <section class="card c5" id="p-ready"><h3>Market Readiness Engine</h3><div id="br" class="mut">Loading…</div><div class="foot" id="fr"></div></section>
-  <section class="card c7" id="p-daily"><h3>ETI Daily Intelligence <small><a href="/daily">Open full report</a></small></h3><div id="bd" class="mut">Loading…</div><div class="foot" id="fd"></div></section>
+  <section class="card c7" id="p-daily"><h3>ETI Daily Intelligence</h3><p class="mut">Report contents are available only as a downloadable PDF.</p><a class="btn" href="/api/daily-report?format=pdf" download>Download daily report (PDF)</a></section>
   <section class="card c8" id="p-sys"><h3>System &amp; Execution <small>live checks</small></h3><div id="by" class="mut">Loading…</div></section>
   <section class="card c4"><h3>Paper account, trades, journal</h3><div class="empty">Paper balances, P/L, win rate and trade history need the authenticated paper-account token, so they are not shown here and no sample figures are used. Open the Command Centre to load them.</div><p><a class="btn" href="/command#trading">Open Command Centre</a></p></section>
   <section class="card c12" id="p-acct"><h3>Exchange accounts <small>read-only · needs the ETI execution token</small></h3><div class="seg"><input id="tok" class="tok" type="password" autocomplete="off" placeholder="ETI execution token" aria-label="ETI execution token"><button id="btnacct" type="button">Load Bybit snapshot</button></div><div id="bacct" class="empty">Not loaded. The snapshot comes from the Worker's read-only Bybit route. The token is sent only to this Worker, is never stored, and the field is cleared after each request.</div><div class="empty" style="margin-top:8px">Bitget private account: ETI has no Bitget account route yet, so no Bitget balances or positions are shown and none are simulated. Bybit open orders and fills are not exposed by a read-only ETI route yet either.</div></section>
@@ -303,12 +303,7 @@ async function loadAccount(){
  try{var r=await api('/api/bybit/account',{headers:{authorization:'Bearer '+tk}});$('tok').value='';o.className='';o.innerHTML=acctHtml(r.data);}
  catch(e){$('tok').value='';fail('bacct',e.message);}
 }
-async function loadDaily(){
- try{var r=await api('/api/daily-report');var d=r.data;if(!d||!d.finalVerdict||!Array.isArray(d.opportunities)||!d.dataQuality||!Array.isArray(d.dataQuality.assets))throw new Error('Daily report returned an incomplete data contract');
-  var h='<div class="decision">'+esc(d.finalVerdict.label)+'</div><div class="mut" style="margin:6px 0">'+esc(d.finalVerdict.summary)+'</div><div class="scroll"><table><tr><th>Asset</th><th>Direction</th><th>Setup</th><th>ETI verdict</th></tr>'+d.opportunities.map(function(o){var c=o.direction==='BUY'?'up':o.direction==='SELL'?'dn':'mut';return '<tr><td>'+esc(o.asset)+'</td><td class="'+c+'"><b>'+esc(o.direction)+'</b></td><td>'+esc(o.setup)+'</td><td>'+esc(o.verdict)+'</td></tr>';}).join('')+'</table></div>';
-  $('bd').className='';$('bd').innerHTML=h;$('fd').textContent=d.dateTimeUtc+(d.cache?(d.cache.hit?' · cached '+d.cache.ageSeconds+' s':' · freshly generated'):'')+' · '+d.dataQuality.assets.filter(function(a){return a.status==='evaluated';}).length+' of '+d.dataQuality.assets.length+' assets fully evaluated';}
- catch(e){fail('bd',e.message);}
-}
+function loadDaily(){ /* Report content is intentionally not rendered in the app. */ }
 function row(name,state,detail){return '<tr><td><i class="dot '+state+'"></i></td><td>'+esc(name)+'</td><td class="mut">'+esc(detail)+'</td></tr>';}
 async function loadSys(){
  var rs=await Promise.allSettled([api('/api/system/health'),api('/api/execution/status'),api('/api/readiness/status'),api('/api/daily-report/status'),api('/api/agents/autopilot')]);var h='<table>';
@@ -322,7 +317,7 @@ async function loadSys(){
  a=rs[2];if(a.status==='fulfilled'){var m=a.value.data.markets||{};var ec=a.value.data.economicCalendar||{};
   [['Crypto price data',m.crypto],['Forex price data',m.forex],['Equities price data',m.equities]].forEach(function(p){var t=p[1]&&p[1].priceData;h+=row(p[0],String(t).indexOf('connected')===0?'ok':'warn',t);});
   h+=row('Economic calendar',ec.status==='loaded'?'ok':'warn',(ec.status||'unknown')+' · '+(ec.events==null?0:ec.events)+' events');}else h+=row('Readiness engine','bad',a.reason.message);
- a=rs[3];if(a.status==='fulfilled'){var s=a.value.data;h+=row('Daily report storage',s.schedule&&s.schedule.kv?'ok':'warn',s.inputs&&s.inputs.storage);}else h+=row('Daily report engine','bad',a.reason.message);
+ a=rs[3];if(a.status==='fulfilled'){var s=a.value.data;h+=row('Daily report storage',s.schedule&&s.schedule.d1StorageAvailable?'ok':'warn',s.inputs&&s.inputs.storage);}else h+=row('Daily report engine','bad',a.reason.message);
  a=rs[4];if(a.status==='fulfilled'){var ap=a.value.data;h+=row('Agent autopilot',ap.killSwitch?'bad':'ok',(ap.enabled?'enabled':'disabled')+' · '+ap.mode+' · live orders '+(ap.liveOrdersAllowed?'ALLOWED':'not allowed')+(ap.killSwitch?' · KILL SWITCH ACTIVE':''));}else h+=row('Agent autopilot','warn',a.reason.message);
  h+='</table><div class="foot">Each row reflects a request made just now ('+esc(utc())+'). Amber means not configured or unverified; red means the check failed.</div>';
  $('by').className='';$('by').innerHTML=h;
