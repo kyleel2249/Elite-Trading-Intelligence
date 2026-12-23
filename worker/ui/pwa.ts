@@ -14,12 +14,12 @@ export const PWA_MANIFEST = JSON.stringify({
   categories: ["finance", "productivity"],
   icons: [{ src: "/app-icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any maskable" }]
 });
-export const PWA_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="ETI">
+export const PWA_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Sigmael Auto Trade">
 <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#123e73"/><stop offset="1" stop-color="#071321"/></linearGradient><linearGradient id="line" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#35a7ff"/><stop offset="1" stop-color="#43e0bd"/></linearGradient></defs>
 <rect width="512" height="512" rx="112" fill="url(#bg)"/>
 <path d="M74 345h72l45-76 47 38 70-112 43 34 87-102" fill="none" stroke="url(#line)" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M74 392h364" stroke="#8fb8df" stroke-opacity=".35" stroke-width="8" stroke-linecap="round"/>
-<text x="256" y="230" fill="#f4f8ff" font-family="Arial,Helvetica,sans-serif" font-size="116" font-weight="800" letter-spacing="-7" text-anchor="middle">ETI</text>
+<text x="256" y="230" fill="#f4f8ff" font-family="Arial,Helvetica,sans-serif" font-size="116" font-weight="800" letter-spacing="-7" text-anchor="middle">S</text>
 </svg>`;
 export const PWA_HEAD = `<link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#080d16">
@@ -79,15 +79,15 @@ window.addEventListener("beforeinstallprompt",function(event){event.preventDefau
 window.addEventListener("appinstalled",function(){deferred=null;button.hidden=true;toast("Sigmael has been installed on this device.");});
 button.addEventListener("click",async function(){
  if(deferred){deferred.prompt();var choice=await deferred.userChoice;deferred=null;if(choice&&choice.outcome==="accepted")button.hidden=true;return;}
- if(ios){toast("To install ETI on iPhone or iPad: tap Share in Safari, then choose Add to Home Screen.");return;}
- toast("Open your browser menu and choose Install app or Add to Home Screen to install ETI.");
+ if(ios){toast("To install Sigmael on iPhone or iPad: tap Share in Safari, then choose Add to Home Screen.");return;}
+ toast("Open your browser menu and choose Install app or Add to Home Screen to install Sigmael.");
 });
 var ready=Promise.resolve(null);
 if("serviceWorker" in navigator&&location.protocol==="https:"){
  ready=navigator.serviceWorker.register("/sw.js",{scope:"/"}).then(function(reg){return reg;}).catch(function(err){if(window.console)console.warn("Sigmael offline shell registration failed",err&&err.message);return null;});
 }
 window.etiPwa={standalone:standalone,install:function(){button.click();},serviceWorker:ready,showInstallButton:function(){button.hidden=false;}};
-}catch(e){if(window.console)console.warn("ETI PWA layer unavailable",e&&e.message);}
+}catch(e){if(window.console)console.warn("Sigmael PWA layer unavailable",e&&e.message);}
 })();
 </script>`;
 export const PWA_SERVICE_WORKER = String.raw`"use strict";

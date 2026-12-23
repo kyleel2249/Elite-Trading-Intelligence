@@ -100,6 +100,10 @@ curl -X POST localhost:8000/api/trading/order \
   (see `docs/CLOUDFLARE.md`); it does not run the Python app or hold broker secrets.
 - **Live orders** are refused (HTTP 403) on any deployment without an `API_KEY`.
 
+## Sigmael Android app and Firebase
+
+An Android WebView client is provided under `android/` and uses the same Cloudflare Worker API as the PWA. Firebase Android configuration and Gradle SDK setup are in place for project `sigmael-auto-trade` and package `com.sigmael.bot`. See [Firebase and Android setup](docs/FIREBASE_ANDROID.md) for build instructions and the remaining Firebase Console security setup. The Android client currently initializes Firebase Analytics, Authentication and Firestore SDKs; it does not yet replace the existing Worker authentication or execution controls.
+
 ## Bybit integration
 
 ETI uses Bybit V5 for crypto spot, opt-in spot margin, linear perpetuals and inverse perpetuals. Configure testnet credentials server-side and keep live trading disabled until testnet verification and reconciliation checks pass. Setup, API scopes, account categories and limitations are documented in [docs/BYBIT.md](docs/BYBIT.md).
