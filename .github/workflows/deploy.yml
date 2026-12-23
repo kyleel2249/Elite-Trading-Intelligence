@@ -126,12 +126,15 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          response="$(curl --silent --show-error --fail -X DELETE \
-            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/sigmael-auto-trade/secrets/DATAX_INTEGRATION_SECRET")"
-          printf '%s' "$response" | node -e '
-            let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const x=JSON.parse(s);if(x.success!==true){console.error("Retired Worker secret removal failed",JSON.stringify(x.errors||[]));process.exit(1);}console.log("Retired DataX Worker secret removed.");});'
-
+          endpoint="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/sigmael-auto-trade/secrets"
+          bindings="$(curl --silent --show-error --fail -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$endpoint")"
+          exists="$(printf '%s' "$bindings" | node -e 'let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const x=JSON.parse(s);if(x.success!==true)process.exit(2);const rows=Array.isArray(x.result)?x.result:[];process.stdout.write(rows.some(v=>v.name==="DATAX_INTEGRATION_SECRET")?"yes":"no");});')"
+          if [ "$exists" = "yes" ]; then
+            response="$(curl --silent --show-error --fail -X DELETE -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$endpoint/DATAX_INTEGRATION_SECRET")"
+            printf '%s' "$response" | node -e 'let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const x=JSON.parse(s);if(x.success!==true){console.error("Retired Worker secret removal failed",JSON.stringify(x.errors||[]));process.exit(1);}console.log("Retired Worker secret removed.");});'
+          else
+            echo "Retired Worker secret is already absent."
+          fi
       - name: Verify deployed Cloudflare Cron Trigger registration
         shell: bash
         env:
