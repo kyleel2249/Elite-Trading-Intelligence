@@ -127,7 +127,7 @@ test("autopilot preflights Commander, confidence and Risk Manager before paper o
   assert.equal(calls[0].path, "/api/agents/analyze", "the full council must run before strategy gates");
   assert.equal(calls[1].path, "/api/analysis/liquidity-fvg", "fusion gate must be evaluated");
   assert.equal(calls.slice(2, 3).every(x => x.path === "/api/omnisignal"), true, "the active profile strategy must be consulted");
-  assert.equal(calls[0].body.provider, "bitget_mix");
+  assert.equal(calls[0].body.provider, "bybit");
   assert.equal(calls[0].body.market, "futures");
   assert.equal(calls[0].body.execution, undefined, "preflight must remain read-only");
   assert.equal(calls[0].body.record, true, "automatic council decisions must be durably recorded");
@@ -155,7 +155,7 @@ test("live autopilot opens guarded Bitget futures in either direction after acco
  }};
  const result=await runAgentAutopilotCycle(env,app,1_860_000,"scalping",{loadBitgetState:async()=>({positions:[],orders:[]})});
  assert.equal(result.mode,"bitget_live");assert.equal(result.liveOrdersAllowed,true);assert.equal(result.submitted,1);
- assert.equal(calls.length,4);assert.equal(calls[0].body.execution.broker,"bitget");assert.equal(calls[0].body.provider,"bitget_mix");
+ assert.equal(calls.length,4);assert.equal(calls[0].body.execution.broker,"bitget");assert.equal(calls[0].body.execution.marketDataProvider,"bybit");assert.equal(calls[0].body.provider,"bybit");
  assert.equal(calls[3].body.execution.broker,"bitget");assert.equal(calls[3].body.execution.bitgetMarket,"usdt-futures");
  assert.equal(calls[3].body.execution.tradeSide,"open");assert.equal(calls[3].body.execution.riskConfirmed,true);
  assert.equal(calls[3].body.execution.executionSource.actorType,"automation");
