@@ -17,16 +17,11 @@ The app does not embed the trading dashboard in a WebView. The native client cal
 - Firebase project: `sigmael-auto-trade`
 - Google Services Gradle plugin: 4.6.0.
 - Firebase BoM: 35.3.0.
-- Included SDKs: Analytics, Authentication and Firestore.
+- Included SDK: Firebase Analytics only. Authentication and Firestore SDKs are intentionally excluded because this application has no login or user-account feature.
 
-Firebase initialization is optional/failure-tolerant so a Firebase configuration issue does not prevent the native UI from starting. At present, Analytics records app-open events. Firebase Authentication and Firestore are included as dependencies but are not yet a trading authorization layer or a source of portfolio truth.
+Firebase initialization is optional/failure-tolerant so a Firebase configuration issue does not prevent the native UI from starting. Analytics records app-open events only. No Firebase Authentication, Firestore user profile, sign-in, sign-out, account recovery, or user-session flow is part of this app.
 
-Before enabling Firebase-backed user data:
-1. Configure and verify the intended Firebase Authentication providers.
-2. Apply restrictive Firestore security rules; deny-by-default is preferred.
-3. Implement backend token verification and authorization for every private resource.
-4. Add native sign-in, sign-out, token refresh and account-recovery flows.
-5. Test revoked, expired, cross-user and insufficient-scope sessions.
+The no-login product boundary is intentional. Do not add Firebase Authentication, Firestore user profiles, or sign-in flows as part of native parity work. Private account data and trading remain outside this public client.
 
 ## Worker API
 
@@ -46,7 +41,7 @@ The app refreshes these public snapshots while the activity is in the foreground
 
 - No Bitget/Bybit private API key, passphrase, master execution token or signing secret is packaged in the APK.
 - The Worker remains the authoritative trading and execution service.
-- The current Worker auth API issues HttpOnly same-origin cookies and is not yet a supported native-app authentication contract.
-- The live order route remains disabled in this deployment.
-- Do not enable private positions, balances, order history, P/L or order entry until a native-compatible authentication/session contract and backend authorization checks have been implemented and tested.
+- The current Worker auth API is not used by the native client.
+- The live order route remains disabled for the native client.
+- Do not add login/authentication to the native app. Keep private account data and order entry unavailable rather than weakening backend authorization or embedding shared credentials.
 - Never substitute locally generated or cached values for missing server account data.
