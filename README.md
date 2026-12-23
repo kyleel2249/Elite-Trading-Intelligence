@@ -315,18 +315,18 @@ and [Daily intelligence report](docs/DAILY_REPORT.md).
 
 ## Broker execution — guarded paper/testnet and Bitget live
 
-The Worker provides ETI Internal Paper, Alpaca Paper, Binance Spot Testnet and a server-side Bitget live adapter. Bitget live execution is **fail-closed by default**: it requires the master execution token, audit KV, `ETI_BITGET_LIVE_ENABLED=true`, and `ETI_BITGET_EGRESS_VERIFIED=true`. The last flag must remain unset until private Bitget API connectivity from the Cloudflare Worker has been independently verified. Public Bitget market data uses the browser-direct adapter because Bitget currently blocks ETI's Cloudflare Worker egress with HTTP 403; that public-feed workaround does not prove private order connectivity.
+The Worker provides ETI Internal Paper, Alpaca Paper, Binance Spot Testnet and a server-side Bitget live adapter. Bitget live execution is **fail-closed by default**: it accepts only the Worker's own agents, an administrator signed in with MFA, or the optional API token, and requires audit KV, `ETI_BITGET_LIVE_ENABLED=true`, and `ETI_BITGET_EGRESS_VERIFIED=true`. The last flag must remain unset until private Bitget API connectivity from the Cloudflare Worker has been independently verified. Public Bitget market data uses the browser-direct adapter because Bitget currently blocks ETI's Cloudflare Worker egress with HTTP 403; that public-feed workaround does not prove private order connectivity.
 
 Configure all exchange credentials as **Cloudflare Worker secrets**, never frontend variables or GitHub source files:
 
-- `ETI_EXECUTION_TOKEN` — long random bearer token used by the trusted ETI client.
+- `ETI_EXECUTION_TOKEN` — optional API token for external scripts. Agents and demo trading do not use it.
 - `BITGET_API_KEY`, `BITGET_API_SECRET`, `BITGET_API_PASSPHRASE` — Bitget key with only the permissions required for trading and account reads; disable withdrawals and transfers.
 - `ALPACA_API_KEY` and `ALPACA_SECRET_KEY` — Alpaca paper-account key pair.
 - `BINANCE_API_KEY` and `BINANCE_SECRET_KEY` — Binance Spot Testnet key pair.
 
 Optional Worker variables include `ETI_BITGET_LIVE_ENABLED`, `ETI_BITGET_EGRESS_VERIFIED`, `ETI_BITGET_MAX_LEVERAGE`, `ETI_BITGET_MAX_NOTIONAL_USDT`, `ETI_MAX_ORDER_QUANTITY`, `ETI_DUPLICATE_WINDOW_SECONDS` and `ETI_KILL_SWITCH`. Leave `ETI_BITGET_EGRESS_VERIFIED` unset while private API reachability is unconfirmed. The dashboard reports the gate through `GET /api/execution/status`; it refuses Bitget live orders before confirmation and the server independently rejects them with `423 bitget_worker_egress_unverified`. Do not copy API secrets into browser code to bypass this restriction.
 
-Paper/testnet requests use `POST /api/orders`. Bitget live requests use `POST /api/orders/live` and require the master token, explicit user confirmation, a unique `clientOrderId`, a complete `executionSource`, quantity/notional/leverage limits, duplicate protection, the audit log and an inactive kill switch. The Bitget adapter retries the official legacy host only after an explicit Cloudflare block; it never retries an ambiguous network outcome, which could duplicate an order. No withdrawal, transfer, funding or wallet-management endpoints are exposed.
+Paper/testnet requests use `POST /api/orders`. Bitget live requests use `POST /api/orders/live` and require an agent, an MFA administrator or the API token, explicit user confirmation, a unique `clientOrderId`, a complete `executionSource`, quantity/notional/leverage limits, duplicate protection, the audit log and an inactive kill switch. The Bitget adapter retries the official legacy host only after an explicit Cloudflare block; it never retries an ambiguous network outcome, which could duplicate an order. No withdrawal, transfer, funding or wallet-management endpoints are exposed.
 
 Check `GET /api/execution/status` for credential presence, safeguards, kill-switch state and `bitget_egress_verified`. Never paste secrets into chat, commit them, or place them in public dashboard JavaScript. The bearer token must remain in the trusted authenticated execution flow, not public page code.
 
@@ -351,12 +351,12 @@ Supported `actorType` values: `manual_user`, `strategy`, `system`, `automation`.
 
 ### Paper/testnet execution, guarded Bitget live path and in-process safeguards
 
-ETI paper/testnet execution uses ETI Internal Paper, Alpaca Paper (`paper-api.alpaca.markets`) and Binance Spot Testnet (`testnet.binance.vision`). A Bitget live route exists, but it refuses orders until `ETI_BITGET_LIVE_ENABLED=true` and `ETI_BITGET_EGRESS_VERIFIED=true` are both set alongside the required credentials, master token and audit binding. The egress flag is intentionally false by default because Bitget blocks the current Cloudflare Worker public REST path; browser-direct public market data does not establish that private order endpoints are reachable. `ETI_LIVE_TRADING_ENABLED=true` remains ignored (the status endpoint reports `live_flag_ignored`). No separately deployed risk service is required: `ETI_RISK_GATE_URL` and `ETI_RISK_GATE_TOKEN` are no longer read.
+ETI paper/testnet execution uses ETI Internal Paper, Alpaca Paper (`paper-api.alpaca.markets`) and Binance Spot Testnet (`testnet.binance.vision`). A Bitget live route exists, but it refuses orders until `ETI_BITGET_LIVE_ENABLED=true` and `ETI_BITGET_EGRESS_VERIFIED=true` are both set alongside the required credentials, an authorised caller and audit binding. The egress flag is intentionally false by default because Bitget blocks the current Cloudflare Worker public REST path; browser-direct public market data does not establish that private order endpoints are reachable. `ETI_LIVE_TRADING_ENABLED=true` remains ignored (the status endpoint reports `live_flag_ignored`). No separately deployed risk service is required: `ETI_RISK_GATE_URL` and `ETI_RISK_GATE_TOKEN` are no longer read.
 
 Every order is checked inside the Worker, in this order, before a broker is contacted. A refusal at any step never reaches the broker and is written to the audit log with the reason.
 
 1. **Kill switch** (`ETI_KILL_SWITCH=true`) refuses everything with `423`.
-2. **Bearer auth** (`ETI_EXECUTION_TOKEN`), and the D1-backed audit store (`ETI_PORTFOLIO_DB`) must be available so every outcome can be audited.
+2. **Caller** (in-process agent, paper/testnet session, MFA administrator or optional API token), and the D1-backed audit store (`ETI_PORTFOLIO_DB`) must be available so every outcome can be audited.
 3. **Valid order**: broker, symbol, buy/sell, market/limit, positive quantity, limit price rules, a unique `clientOrderId`, `riskConfirmed:true` and a complete `executionSource`.
 4. **Quantity cap**: `ETI_MAX_ORDER_QUANTITY` (default 100).
 5. **Broker configured**: paper/testnet credentials present.
@@ -436,3 +436,9 @@ Core routes:
 The main dashboard, Pro Trading Terminal, synchronized timeframe panes and 2D market chart use the same gateway and selected venue context. ETIAlgo signal, Omnisignal, SMC and V3 Alpha analysis receive the selected market's candles rather than silently analysing a different exchange. Provider failures remain visible; data from another venue is never substituted under the selected venue's name.
 
 Public endpoints require no exchange API keys. Private balances, authenticated account streams and order execution remain separate and require their existing operator credentials and safeguards. REST polling and stale-snapshot labels provide recovery when a WebSocket or exchange host is unavailable. Exchange-side outages, regional restrictions and network failures can still interrupt live updates; ETI reports those conditions rather than claiming uninterrupted exchange availability.
+
+## Agents trade without a token
+
+Scheduled and on-demand agents are trusted in-process (`worker/auth/internal.ts`); nothing sent over HTTP can claim that trust. Browser demo sessions can execute agent decisions on the demo ledger and run demo cycles. While the saved or default mode is live, only an administrator signed in with MFA (or the optional API token) can change the auto-trade switch. To stop all agents at once set `ETI_KILL_SWITCH=true`.
+
+`/agents` and `/terminal` show the agent floor (`worker/agents/floor.ts`): live agent stances, decision flow and order flashes, with a pause control and reduced-motion support.

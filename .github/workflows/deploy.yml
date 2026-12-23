@@ -76,13 +76,6 @@ jobs:
           test -n "$ETI_GAINZ_WEBHOOK_SECRET" || (echo "::error::Set ETI_GAINZ_WEBHOOK_SECRET in GitHub Actions secrets"; exit 1)
           test "${#ETI_GAINZ_WEBHOOK_SECRET}" -ge 32 || (echo "::error::ETI_GAINZ_WEBHOOK_SECRET must contain at least 32 characters"; exit 1)
 
-      - name: Validate ETI paper-autopilot execution token
-        env:
-          ETI_EXECUTION_TOKEN: ${{ secrets.ETI_EXECUTION_TOKEN }}
-        run: |
-          test -n "$ETI_EXECUTION_TOKEN" || (echo "::error::Set ETI_EXECUTION_TOKEN in GitHub Actions secrets; scheduled autopilot is fail-closed without it"; exit 1)
-          test "${#ETI_EXECUTION_TOKEN}" -ge 32 || (echo "::error::ETI_EXECUTION_TOKEN must contain at least 32 characters"; exit 1)
-
       - name: Check Bitget live autopilot credentials
         shell: bash
         env:
@@ -322,7 +315,7 @@ jobs:
           forecast="${forecast_response%__HTTP_CODE__*}"
           printf '%s' "$forecast" | HTTP_STATUS="$forecast_status" node -e 'let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{try{const x=JSON.parse(s),h=x.forecast?.high,l=x.forecast?.low,c=x.forecast?.confidence,validTime=v=>typeof v==="string"&&Number.isFinite(Date.parse(v));const ok=process.env.HTTP_STATUS==="200"&&x.status==="ready"&&Number(h?.price)>0&&Number(l?.price)>0&&validTime(h?.time?.expectedAt)&&validTime(l?.time?.expectedAt)&&Number(x.history?.timeSampleDays)>=5&&Number(x.history?.priceSampleDays)>=5&&Number(c?.score)>=0&&Number(c?.score)<=100;if(!ok){console.error("24-hour forecast readiness:",JSON.stringify({httpStatus:process.env.HTTP_STATUS,status:x.status,error:x.error,detail:x.detail,reason:x.reason,provider:x.provider,failover:x.failover,providerFailures:x.providerFailures,history:x.history}));process.exit(1);}console.log("24-hour high/low forecast verified.");}catch(e){console.error(e.message);process.exit(1);}});' || failed=1
           status="$(curl --silent --show-error --fail "$base/api/execution/status")" || { echo "::error::Could not read ETI execution safeguards"; failed=1; status='{}'; }
-          printf '%s' "$status" | node -e 'let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{try{const x=JSON.parse(s);if(x.master_execution_token_configured!==true||x.audit_log_configured!==true){console.error("ETI execution safeguards:",JSON.stringify({masterToken:x.master_execution_token_configured,auditLog:x.audit_log_configured}));process.exit(1);}console.log("ETI execution authentication and audit storage verified; no live order submitted.");}catch(e){console.error(e.message);process.exit(1);}});' || failed=1
+          printf '%s' "$status" | node -e 'let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{try{const x=JSON.parse(s);if(x.audit_log_configured!==true){console.error("ETI execution safeguards:",JSON.stringify({auditLog:x.audit_log_configured}));process.exit(1);}console.log("ETI audit storage verified; no live order submitted.");}catch(e){console.error(e.message);process.exit(1);}});' || failed=1
           exit "$failed"
       - name: Install Chromium for production chart verification
         run: |
@@ -379,8 +372,6 @@ jobs:
 
       - name: Verify scheduled scalping and intraday autopilot readiness
         shell: bash
-        env:
-          ETI_EXECUTION_TOKEN: ${{ secrets.ETI_EXECUTION_TOKEN }}
         run: |
           set -euo pipefail
           base="https://sigmael-auto-trade.cintexatechnologies.workers.dev"
@@ -389,26 +380,25 @@ jobs:
             response="$(curl --silent --show-error --fail --max-time 15 "$base/api/agents/autopilot")" || { sleep 5; continue; }
             if printf '%s' "$response" | node -e '
               let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const x=JSON.parse(s),scheduler=x.scheduler||{};
-                if(x.enabled===true&&x.ready===true&&x.executionTokenConfigured===true&&x.auditLogConfigured===true&&x.portfolioStorageConfigured===true&&x.durableAuditConfigured===true&&scheduler.cron==="*/15 * * * *"&&scheduler.scalpCron==="* * * * *"&&scheduler.dispatchRegistered===true&&x.mode==="bitget_live"&&typeof x.liveOrdersAllowed==="boolean")process.exit(0);
-                console.error("Autopilot readiness:",JSON.stringify({enabled:x.enabled,ready:x.ready,blockedReasons:x.blockedReasons,executionTokenConfigured:x.executionTokenConfigured,auditLogConfigured:x.auditLogConfigured,portfolioStorageConfigured:x.portfolioStorageConfigured,scheduler,mode:x.mode,liveOrdersAllowed:x.liveOrdersAllowed,liveBlockers:x.liveBlockers}));
+                if(x.enabled===true&&x.ready===true&&x.auditLogConfigured===true&&x.portfolioStorageConfigured===true&&x.durableAuditConfigured===true&&scheduler.cron==="*/15 * * * *"&&scheduler.scalpCron==="* * * * *"&&scheduler.dispatchRegistered===true&&x.mode==="bitget_live"&&typeof x.liveOrdersAllowed==="boolean")process.exit(0);
+                console.error("Autopilot readiness:",JSON.stringify({enabled:x.enabled,ready:x.ready,blockedReasons:x.blockedReasons,auditLogConfigured:x.auditLogConfigured,portfolioStorageConfigured:x.portfolioStorageConfigured,scheduler,mode:x.mode,liveOrdersAllowed:x.liveOrdersAllowed,liveBlockers:x.liveBlockers}));
                 process.exit(1);
               });
             '; then ready=1; break; fi
             sleep 5
           done
           test "$ready" -eq 1 || { echo "::error::Scheduled AI autopilot is not ready; inspect /api/agents/autopilot"; exit 1; }
-          echo "Autopilot readiness verified: enabled, token configured, audit and portfolio storage bound, one-minute scalping and fifteen-minute intraday schedules registered. Live order readiness is reported separately and remains fail-closed when broker gates are missing."
-          # Exercise the authenticated, read-only twelve-agent council against Bitget perpetual-futures market data.
+          echo "Autopilot readiness verified: enabled, audit and portfolio storage bound, one-minute scalping and fifteen-minute intraday schedules registered. Live order readiness is reported separately and remains fail-closed when broker gates are missing."
+          # Exercise the read-only twelve-agent council against Bitget perpetual-futures market data.
           # This diagnostic uses a synthetic account snapshot and sends no order.
-          test -n "$ETI_EXECUTION_TOKEN" || { echo "::error::ETI_EXECUTION_TOKEN unavailable to diagnostic step"; exit 1; }
-          analysis_response="$(curl --silent --show-error --max-time 45 -w '__HTTP_CODE__%{http_code}' -X POST "$base/api/agents/analyze" -H "Authorization: Bearer $ETI_EXECUTION_TOKEN" -H 'content-type: application/json' --data '{"symbol":"BTCUSDT","interval":"15m","provider":"bybit","market":"futures","account":{"equityUsd":10000,"availableUsd":10000,"positionQuantity":0,"dailyPnlPct":0,"drawdownPct":0,"openRiskPct":0}}')"
+          analysis_response="$(curl --silent --show-error --max-time 45 -w '__HTTP_CODE__%{http_code}' -X POST "$base/api/agents/analyze" -H 'content-type: application/json' --data '{"symbol":"BTCUSDT","interval":"15m","provider":"bybit","market":"futures","account":{"equityUsd":10000,"availableUsd":10000,"positionQuantity":0,"dailyPnlPct":0,"drawdownPct":0,"openRiskPct":0}}')"
           analysis_status="${analysis_response##*__HTTP_CODE__}"
           analysis_body="${analysis_response%__HTTP_CODE__*}"
           printf '%s' "$analysis_body" | HTTP_STATUS="$analysis_status" node -e '
             let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{let x={};try{x=JSON.parse(s)}catch{}
-              if(process.env.HTTP_STATUS!=="200"){console.error("Authenticated agent analysis preflight failed:",JSON.stringify({httpStatus:process.env.HTTP_STATUS,error:x.error||"unknown",detail:x.detail||x.message||null,decision:x.decision?.action||x.decision||null}));process.exit(1);}
-              if(!x.decision||!Array.isArray(x.reports)||x.reports.length!==12||Number(x.dataQuality?.candles)<100||!(Number(x.dataQuality?.atr14)>0)){console.error("Authenticated agent analysis response is incomplete or lacks usable ATR14/100-candle history:",JSON.stringify({hasDecision:!!x.decision,reportCount:x.reports?.length??0,candles:x.dataQuality?.candles??null,atr14:x.dataQuality?.atr14??null,dataQuality:x.dataQuality||null,decision:x.decision||null,deliberation:x.deliberation||null}));process.exit(1);}
-              console.log("Authenticated twelve-agent analysis preflight passed:",JSON.stringify({
+              if(process.env.HTTP_STATUS!=="200"){console.error("Agent analysis preflight failed:",JSON.stringify({httpStatus:process.env.HTTP_STATUS,error:x.error||"unknown",detail:x.detail||x.message||null,decision:x.decision?.action||x.decision||null}));process.exit(1);}
+              if(!x.decision||!Array.isArray(x.reports)||x.reports.length!==12||Number(x.dataQuality?.candles)<100||!(Number(x.dataQuality?.atr14)>0)){console.error("Agent analysis response is incomplete or lacks usable ATR14/100-candle history:",JSON.stringify({hasDecision:!!x.decision,reportCount:x.reports?.length??0,candles:x.dataQuality?.candles??null,atr14:x.dataQuality?.atr14??null,dataQuality:x.dataQuality||null,decision:x.decision||null,deliberation:x.deliberation||null}));process.exit(1);}
+              console.log("Twelve-agent analysis preflight passed:",JSON.stringify({
                 action:x.decision.action||"unknown",confidence:x.decision.confidence??null,agreement:x.decision.consensus?.agreement??null,
                 consensus:x.decision.consensus||null,rationale:x.decision.rationale||[],vetoedBy:x.decision.vetoedBy||null,
                 proposalAvailable:!!x.decision.proposal,risk:x.risk?{decision:x.risk.decision,approved:x.risk.approved,vetoes:x.risk.vetoes||[],failedChecks:(x.risk.checks||[]).filter(c=>!c.passed).map(c=>({id:c.id,detail:c.detail}))}:null,

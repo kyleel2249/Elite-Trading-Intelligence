@@ -15,7 +15,7 @@ All twelve agents are deterministic rule/statistics modules. No LLM, hosted mode
 - The Execution Specialist routes accepted entries to **ETI INTERNAL PAPER only**. The paper portfolio ledger performs its own cash, holdings, fill, fee and slippage accounting.
 - Stop-loss and three take-profit levels from the proposal are attached to the internal paper order. The existing portfolio cycle manages fills and protective exits.
 - A per-symbol, per-interval, five-minute KV claim prevents duplicate cron deliveries from submitting the same signal twice. Each cycle runs the council before strategy validation and records both actionable and abstaining decisions.
-- Existing kill switch, execution token, audit log, max quantity, portfolio position and cash safeguards remain active.
+- Existing kill switch, audit log, max quantity, portfolio position and cash safeguards remain active.
 
 ## Default deployment configuration
 
@@ -55,4 +55,4 @@ Changing the configured venue or setting a live flag cannot convert it into live
 trading; the controller hard-codes `eti_paper` and reports
 `liveOrdersAllowed: false`. Bitget live execution remains a separate capability and is not enabled through this controller. Do not set an automatic live flag as a shortcut. A separate live rollout needs independently verified private exchange egress, read-only account/permission validation, exchange-native order filters, position reconciliation, explicit live authorization, and a tested emergency stop.
 
-If the execution token or persistent audit/portfolio storage is unavailable, the cycle skips execution. Missing market, account, order-book, calendar or research inputs cause abstention or a Risk Manager veto; the agents do not fabricate missing data.
+No execution token is needed. If persistent audit/portfolio storage is unavailable, the cycle skips execution. Missing market, account, order-book, calendar or research inputs cause abstention or a Risk Manager veto; the agents do not fabricate missing data.

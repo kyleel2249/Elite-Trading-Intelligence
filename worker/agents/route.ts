@@ -7,6 +7,8 @@
  *   POST /api/agents/execute          bearer-authenticated; reaches /api/orders only if Commander AND Risk Manager approve and exchange filters pass
  *   GET  /api/agents/audit            bearer-authenticated; Performance Auditor over recorded decisions
  */
+import { internalRequest, isInternal } from "../auth/internal.ts";
+import { authenticate, isOperator, rateLimit } from "../auth/session.ts";
 import { AllProvidersFailed, INTERVALS, getMarketData, providerOrder } from "../market.ts";
 import { bitgetOnly } from "../trade-desk/instruments.ts";
 import { buildOrderFlow, normalizeDepth, normalizeTrades } from "../analysis/orderflow.ts";
@@ -84,7 +86,7 @@ export function normalizeBitgetAgentAccount(market: BitgetMarket, symbol: string
 export function integrityFromEnv(env: ExecutionEnv): Integrity {
   return {
     killSwitch: env.ETI_KILL_SWITCH === "true", liveFlagSet: env.ETI_BITGET_LIVE_ENABLED === "true",
-    executionTokenConfigured: !!env.ETI_EXECUTION_TOKEN, auditLogConfigured: !!env.ETI_EXECUTION_LOG,
+    auditLogConfigured: !!env.ETI_EXECUTION_LOG,
   };
 }
 
@@ -213,7 +215,6 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         const blockedReasons = [
           ...(!enabled ? ["autopilot_disabled"] : []),
           ...(integrity.killSwitch ? ["kill_switch_active"] : []),
-          ...(!integrity.executionTokenConfigured ? ["execution_token_missing"] : []),
           ...(!integrity.auditLogConfigured ? ["execution_audit_log_missing"] : []),
           ...(!portfolioStorageConfigured ? ["paper_portfolio_storage_missing"] : []),
           ...(!symbols.length ? ["no_valid_symbols"] : []),
@@ -233,7 +234,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
           lastDispatchAgeMs, lastDispatchFresh, lastDispatch,
           lastCycleStatus: latest && typeof latest === "object" ? ((latest as any).skipped || ((latest as any).submitted > 0 ? ((latest as any).mode === "bitget_live" ? "live_orders_submitted" : "paper_orders_submitted") : "completed_without_orders")) : "not_observed",
           lastCycleError: latest && typeof latest === "object" ? ((latest as any).error || null) : null,
-          executionTokenConfigured: integrity.executionTokenConfigured, auditLogConfigured: integrity.auditLogConfigured,
+          auditLogConfigured: integrity.auditLogConfigured,
           durableAuditConfigured: !!env.ETI_PORTFOLIO_DB, portfolioStorageConfigured,
           councilRunsBeforeStrategyGates: true, recordsNoTradeDecisions: true,
           symbols, interval: config.interval, maxPerCycle: config.maxPerCycle,
@@ -349,12 +350,25 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       if (!isExec && request.method !== "GET" && request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
 
       let body: Record<string, unknown> = {};
-      const authed = (isExec || request.method === "POST") ? await bearerOk(request, env) : false;
-      if (isExec && !authed) return reply({ error: "unauthorized" }, 401);
+      // Agents (in-process) and operators may use every venue; a paper/testnet session may use only its own simulated venue.
+      const auth = isExec || request.method === "POST" ? await authenticate(request, env, clock()) : null;
+      const privileged = !!auth && (auth.agent === true || isOperator(auth));
+      if (isExec && !privileged && !auth?.scopes.size) return reply({ error: "unauthorized" }, 401);
       if (isExec && integrity.killSwitch) return reply({ error: "execution_disabled", reason: "Emergency kill switch is active" }, 423);
       if (request.method === "POST") {
         try { const b = await readBody(request); if (!b) return reply({ error: "invalid_json" }, 400); body = b; }
         catch (e) { const big = e instanceof Error && e.message === "body_too_large"; return reply({ error: big ? "body_too_large" : "invalid_json" }, big ? 413 : 400); }
+      }
+      const exReq = (body.execution && typeof body.execution === "object" ? body.execution : {}) as ExecutionRequest;
+      const venueScope = !exReq.broker || exReq.broker === "eti_paper" ? "paper" : exReq.broker === "alpaca" || exReq.broker === "binance" ? "testnet" : null;
+      const sessionOk = !!venueScope && !!auth?.scopes.has(venueScope);
+      const authed = privileged || sessionOk;
+      if (isExec && !authed) return venueScope
+        ? reply({ error: "environment_scope_mismatch", required_session: venueScope }, 403)
+        : reply({ error: "live_requires_operator", message: "Live orders come from the Worker's agents, or from an administrator signed in with MFA (or a master API token)." }, 403);
+      if (!privileged && sessionOk && (isExec || body.record === true)) {
+        const rl = await rateLimit(env, "agents:" + (auth!.refs[venueScope!] || "anon"), 30, 600, clock());
+        if (!rl.ok) return reply({ error: "rate_limited" }, 429);
       }
       const symbol = symbolOf(request.method === "GET" ? url.searchParams.get("symbol") : body.symbol);
       const interval = intervalOf(request.method === "GET" ? url.searchParams.get("interval") : body.interval);
@@ -362,7 +376,6 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       const benchmark = typeof benchRaw === "string" && benchRaw ? benchRaw.toUpperCase() : null;
       if (!SYMBOL.test(symbol) || (benchmark && !SYMBOL.test(benchmark))) return reply({ error: "invalid_symbol" }, 400);
       if (!INTERVALS.includes(interval)) return reply({ error: "invalid_interval", intervals: INTERVALS }, 400);
-      const exReq = (body.execution && typeof body.execution === "object" ? body.execution : {}) as ExecutionRequest;
       const askedProvider = request.method === "GET" ? url.searchParams.get("provider") : typeof body.provider === "string" ? body.provider : null;
       const provider = authed && exReq.broker === "bitget" ? (exReq.marketDataProvider || askedProvider || ((exReq.bitgetMarket ?? "spot").endsWith("futures") ? "bitget_mix" : "bitget")) : authed && exReq.broker === "oanda" ? "oanda" : askedProvider;
       const marketKind = authed && exReq.broker === "bitget" && (exReq.bitgetMarket ?? "spot").endsWith("futures") ? "futures" : (body.market === "futures" ? "futures" : "spot");
@@ -442,7 +455,11 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       const liveOidDigest = liveBitget || liveOanda ? await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ticket.clientOrderId)) : null;
       const liveOid = liveOidDigest ? "eti" + Array.from(new Uint8Array(liveOidDigest).slice(0, 12)).map((v) => v.toString(16).padStart(2, "0")).join("") : null;
       const liveBody = liveBitget ? { ...ticket, clientOrderId: liveOid, bitgetMarket: ticket.bitgetMarket ?? "spot", leverage: ticket.leverage ?? 1, marginMode: ticket.marginMode ?? "isolated", tradeSide: ticket.tradeSide ?? "open", reduceOnly: ticket.reduceOnly === true, referencePrice: lastPrice, referencePriceTimestamp: market.fetchedAt } : liveOanda ? { ...ticket, clientOrderId: liveOid, tradeSide: ticket.tradeSide ?? "open", reduceOnly: ticket.reduceOnly === true, referencePrice: lastPrice, referencePriceTimestamp: market.fetchedAt } : ticket;
-      const order = new Request(new URL(liveBitget || liveOanda ? "/api/orders/live" : "/api/orders", request.url).toString(), { method: "POST", headers: { "content-type": "application/json", authorization: request.headers.get("authorization") ?? "" }, body: JSON.stringify(liveBody) });
+      const orderHeaders = new Headers({ "content-type": "application/json" });
+      for (const name of ["authorization", "cookie", "origin", "sec-fetch-site"]) { const value = request.headers.get(name); if (value) orderHeaders.set(name, value); }
+      const orderUrl = new URL(liveBitget || liveOanda ? "/api/orders/live" : "/api/orders", request.url).toString();
+      const orderInit = { method: "POST", headers: orderHeaders, body: JSON.stringify(liveBody) };
+      const order = isInternal(request) ? internalRequest(orderUrl, orderInit) : new Request(orderUrl, orderInit);
       const res = await handleExecution(order, env);
       const brokerBody = await res.json().catch(() => ({}));
       const auditPersistence = await record(env, result, res.status === 201).catch(() => "none" as const);

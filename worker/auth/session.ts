@@ -7,6 +7,7 @@
  *  - Sessions are scoped to ONE environment ("paper" = ETI internal paper, "testnet" = exchange testnet/broker paper).
  *    The scope is inside the signed payload and in a separate cookie and KV namespace per environment.
  *    There is no "live" scope: live trading is never reachable through a session.
+ *  - The Worker's own agents need no token or session: see ./internal.ts.
  *  - Signing keys come from the Cloudflare secret ETI_SESSION_SECRET (preferred; ETI_SESSION_SECRET_PREVIOUS keeps old
  *    sessions valid across a manual rotation) or, when no secret is set, from a random 256-bit key the Worker generates
  *    with crypto.getRandomValues and keeps in KV. KV keys rotate automatically; the old key stays valid for the
@@ -14,6 +15,7 @@
  *  - Revocation is immediate: every token is checked against its KV session record, and a per-environment epoch lets
  *    an operator revoke everything at once.
  */
+import { isInternal } from "./internal.ts";
 export type EnvScope = "paper" | "testnet";
 export const SCOPES: EnvScope[] = ["paper", "testnet"];
 export interface KV {
@@ -149,7 +151,7 @@ export async function revokeAll(env: AuthEnv, scope: EnvScope | "all"): Promise<
 
 // ---------- request authentication ----------
 export interface AuthUser { uid: string; email: string; role: string; mfa: boolean; limited: boolean }
-export interface Auth { master: boolean; scopes: Set<EnvScope>; refs: Partial<Record<EnvScope, string>>; viaCookie: boolean; rejected: string[]; user?: AuthUser }
+export interface Auth { agent?: boolean; master: boolean; scopes: Set<EnvScope>; refs: Partial<Record<EnvScope, string>>; viaCookie: boolean; rejected: string[]; user?: AuthUser }
 /** Break-glass master token, or a signed-in administrator who has completed MFA. Used for key rotation, migration, backup and user management. */
 export const isOperator = (a: Auth) => a.master || (a.user?.role === "admin" && a.user.mfa && !a.user.limited);
 export function readCookie(req: Request, name: string): string | null {
@@ -170,6 +172,7 @@ export function sameOrigin(req: Request): boolean {
 /** Who is calling? The master ETI_EXECUTION_TOKEN (programmatic clients) and/or per-environment sessions (browser cookie or eti1 bearer). */
 export async function authenticate(req: Request, env: AuthEnv & { ETI_EXECUTION_TOKEN?: string }, now = Date.now()): Promise<Auth> {
   const auth: Auth = { master: false, scopes: new Set(), refs: {}, viaCookie: false, rejected: [] };
+  if (isInternal(req)) { auth.agent = true; for (const scope of SCOPES) auth.scopes.add(scope); return auth; }
   const bearer = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
   if (bearer && !bearer.startsWith("eti1.")) { auth.master = await masterMatches(bearer, env.ETI_EXECUTION_TOKEN); return auth; }
   const mutating = !["GET", "HEAD", "OPTIONS"].includes(req.method);

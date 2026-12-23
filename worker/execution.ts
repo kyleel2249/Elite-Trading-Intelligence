@@ -15,7 +15,7 @@ import { placeBitgetLiveOrder } from "./bitget/trading.ts";
 import { placeOandaLiveOrder } from "./oanda.ts";
 import { journalExecution, journalRejection } from "./journal/hooks.ts";
 import { readinessForOrder } from "./readiness/api.ts";
-import { authenticate, can, rateLimit, type EnvScope } from "./auth/session.ts";
+import { authenticate, can, isOperator, rateLimit, type EnvScope } from "./auth/session.ts";
 import { credentialReport, markInvalid } from "./auth/credentials.ts";
 import { placeInternal, recordExchangeOrder, type EngineEnv } from "./portfolio/engine.ts";
 import {
@@ -113,7 +113,6 @@ export function executionStatus(env: ExecutionEnv) {
     live_trading_available: env.ETI_BITGET_LIVE_ENABLED === "true" && bitgetConfigured && env.ETI_BITGET_EGRESS_VERIFIED === "true",
     bitget_live_enabled: env.ETI_BITGET_LIVE_ENABLED === "true",
     bitget_egress_verified: env.ETI_BITGET_EGRESS_VERIFIED === "true",
-    master_execution_token_configured: !!env.ETI_EXECUTION_TOKEN,
     bitget_configured: bitgetConfigured,
     oanda_live_enabled: env.OANDA_LIVE_ENABLED === "true",
     oanda_egress_verified: env.OANDA_EGRESS_VERIFIED === "true",
@@ -226,7 +225,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
   if (env.ETI_KILL_SWITCH === "true") {
     // The refusal is still part of the permanent journal, but only for a caller that proved who they are (no unauthenticated writes).
     try {
-      const a = await authenticate(req.clone() as Request, env as any, now);
+      const a = await authenticate(req, env as any, now);
       if (a.master || a.scopes.size > 0) {
         const b: any = await req.clone().json().catch(() => ({})), at = new Date(now).toISOString();
         await journalRejection(env, "reject:" + at + ":killswitch", { outcome: "rejected", stage: "kill_switch", error: "execution_disabled", reasons: ["Emergency kill switch is active"], brokerContacted: false, at, request: summariseRequest(b), executionSource: summariseSource(b?.executionSource) });
@@ -237,7 +236,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
   const auth = await authenticate(req, env, now);
   if (!auth.master && auth.scopes.size === 0) return reply({ error: "unauthorized", message: "No valid ETI session or execution token. Open the dashboard to start an automatic session." }, 401);
   if (url.pathname === "/api/orders/live") {
-    if (!auth.master) return reply({ error: "live_requires_master_credentials", message: "Live Bitget orders require the master ETI execution token; short-lived paper/testnet sessions cannot authorise real-money orders." }, 403);
+    if (!auth.agent && !isOperator(auth)) return reply({ error: "live_requires_operator", message: "Live orders come from the Worker's agents, or from an administrator signed in with MFA (or a master API token). Paper and testnet sessions cannot place real-money orders." }, 403);
     let liveBody: any;
     try { liveBody = await req.json(); } catch { return reply({ error: "invalid_json" }, 400); }
     if (liveBody?.broker === "bitget") return placeBitgetLiveOrder(env as any, liveBody, deps);
@@ -282,7 +281,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
   const needScope: EnvScope = internal ? "paper" : "testnet";
   if (!can(auth, needScope))
     return refuse("scope", 403, "environment_scope_mismatch", [internal ? "Internal paper orders need an INTERNAL PAPER session." : "Exchange testnet orders need an EXCHANGE TESTNET session. Sessions are isolated per environment."], { required_session: needScope });
-  if (!auth.master) {
+  if (!auth.master && !auth.agent) {
     const rl = await rateLimit(env, "order:" + (auth.refs[needScope] || "anon"), 60, 600, now);
     if (!rl.ok) return reply({ error: "rate_limited", message: "Too many orders from this session; wait and retry." }, 429);
   }

@@ -162,7 +162,6 @@ export function prepareTicket(a: {
   if (typeof q.clientOrderId !== "string" || !/^[A-Za-z0-9_-]{8,36}$/.test(q.clientOrderId)) blockers.push("client_order_id_required");
   if (q.riskConfirmed !== true) blockers.push("risk_confirmation_required");
   if (a.integrity.killSwitch) blockers.push("kill_switch_active");
-  if (!a.integrity.executionTokenConfigured) blockers.push("execution_token_not_configured");
   if (!a.integrity.auditLogConfigured) blockers.push("audit_log_not_configured");
   let qty = a.risk?.sizing?.quantity ?? 0;
   if (q.broker === "bitget" && (q.bitgetMarket ?? "spot").endsWith("futures") && q.tradeSide !== "close" && Math.abs(a.account?.positionQuantity ?? 0) > 0) blockers.push("futures_position_already_open");

@@ -28,7 +28,7 @@ const depthAround = (p: number): Depth => ({
   asks: Array.from({ length: 30 }, (_, i) => [p * (1 + 0.0004 + i * 0.0004), 50] as [number, number]),
 });
 const market = (cs: Kline[]): MarketInput => ({ symbol: "BTCUSDT", interval: "1h", candles: cs, depth: depthAround(cs[cs.length - 1][4]), provider: "test", fetchedAt: NOW, crossCheck: null, benchmark: null, failures: {} });
-const integrity: Integrity = { killSwitch: false, liveFlagSet: false, executionTokenConfigured: true, auditLogConfigured: true };
+const integrity: Integrity = { killSwitch: false, liveFlagSet: false, auditLogConfigured: true };
 const account = { equityUsd: 100_000, dailyPnlPct: 0, drawdownPct: 1, openRiskPct: 0 };
 
 test("roster has the 12 specified agents in order", () => {

@@ -35,7 +35,7 @@ box.innerHTML='<h2>Order entry &amp; auto-trade</h2>'
 +'<div class="td-row"><input id="td-add" list="td-list" placeholder="Add pair: XRPUSDT, EUR/USD, XAUUSD, CL" aria-label="Add trading pair"><datalist id="td-list"></datalist><button id="td-add-btn">Add pair</button></div><p id="td-add-note" class="td-out" role="status"></p><div id="td-pairs" class="td-chips"></div><div id="td-catalog" class="td-group"></div>'
 +'<div class="td-row"><label>Order type<select id="td-type"><option value="market">Market</option><option value="limit">Limit</option></select></label></div>'
 +'<div class="td-row"><label>Quantity (base asset)<input id="td-qty" inputmode="decimal"></label><label>Limit price<input id="td-price" inputmode="decimal" disabled></label><label>Stop loss<input id="td-sl" inputmode="decimal"></label><label>Take profit<input id="td-tp" inputmode="decimal"></label></div>'
-+'<input id="td-token" type="password" autocomplete="off" placeholder="Execution token (needed for live and auto-trade; not saved)" aria-label="Execution token">'
++'<input id="td-token" type="password" autocomplete="off" placeholder="API token (optional; not needed for demo or for agents)" aria-label="Execution token">'
 +'<button id="td-arm" aria-pressed="false">Enable order entry</button>'
 +'<div class="td-row"><button id="td-buy" class="buy" disabled>Buy</button><button id="td-sell" class="sell" disabled>Sell</button></div>'
 +'<div class="td-group" role="group" aria-label="Trading style"><h3>Trading style (one or both)</h3><div class="td-row"><button id="td-style-scalping" aria-pressed="false">Scalping 1m</button><button id="td-style-day_trading" aria-pressed="true">Day trading 15m</button></div><p id="td-style-note" class="td-out" role="status"></p></div>'
@@ -53,7 +53,7 @@ function positive(n){var v=Number($(n).value);return v>0?v:null}
 async function order(side){
  if(busy||!armed)return;var qty=positive("td-qty"),type=$("td-type").value,price=positive("td-price"),sl=positive("td-sl"),tp=positive("td-tp"),sym=active,m=mode;
  if(!qty){out("Enter a quantity.");return}if(type==="limit"&&!price){out("Enter a limit price.");return}
- if(m==="live"&&(!sl||!tp||!$("td-token").value)){out("Live orders need the execution token, stop loss and take profit.");return}
+ if(m==="live"&&(!sl||!tp)){out("Live orders need a stop loss and take profit.");return}
  busy=true;
  try{
   var body={symbol:sym,side:side,type:type,quantity:qty,clientOrderId:id(),riskConfirmed:true,executionSource:{actorType:"manual_user",actorId:"trade-desk",sourceName:"Trade page"}};
@@ -75,12 +75,12 @@ async function order(side){
 function describe(r){return (r.tradingStyle||"cycle")+": "+(r.skipped||r.submitted+" order(s) from "+r.evaluated+" pair(s)")+(r.outcomes||[]).map(function(o){return "\\n  "+o.symbol+" "+o.status+(o.reason?" · "+o.reason:"")}).join("")}
 async function status(){try{var s=await call("/api/autotrade");$("td-status").textContent="Agents: "+(s.enabled?"ON":"OFF")+" · "+s.mode.toUpperCase()+(s.source==="worker_defaults"?" (Worker default, not yet set from this page)":"")+(s.control?"\\nPairs: "+s.control.symbols.join(", ")+" · "+s.control.styles.join(" + "):"")+(s.liveBlockers.length?"\\nLive blocked: "+s.liveBlockers.join(", "):"")+(s.last?"\\nLast "+describe(s.last):"")}catch(e){$("td-status").textContent="Status unavailable: "+e.message}}
 async function auto(action){
- if(busy)return;if(!$("td-token").value){out("Enter the execution token first.");return}
+ if(busy)return;
  if(action!=="stop"&&!styles.length){out("Choose scalping, day trading or both.");return}
  var body={action:action,mode:mode,symbols:pairs,styles:styles};
  if(action!=="stop"&&mode==="live"){body.confirm=window.prompt("Agents will trade REAL money on: "+pairs.join(", ")+". Styles: "+styles.join(" + ").split("_").join(" ")+". Type LIVE to confirm.");if(body.confirm!=="LIVE"){out("Cancelled.");return}}
  busy=true;out("Working…");
- try{var r=await call("/api/autotrade",body,true);out(action==="run"?r.results.map(describe).join("\\n"):action==="start"?"Auto-trade is ON. Agents run on schedule, even with this phone closed. They trade only when the council and risk checks approve.":"Auto-trade stopped. Open positions and resting orders are not closed.");await status()}
+ try{if(!$("td-token").value)await call("/api/auth/session",{environment:"paper"});var r=await call("/api/autotrade",body,!!$("td-token").value);out(action==="run"?r.results.map(describe).join("\\n"):action==="start"?"Auto-trade is ON. Agents run on schedule, even with this phone closed. They trade only when the council and risk checks approve.":"Auto-trade stopped. Open positions and resting orders are not closed.");await status()}
  catch(e){out(e.message)}finally{busy=false}
 }
 function mount(){

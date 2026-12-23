@@ -5,6 +5,7 @@
  * together with duplicate-order protection and the kill switch; no separately hosted risk service is involved.
  * Refused orders never reach the exchange and are audited under "reject:". No withdrawal, transfer or wallet endpoints are called.
  */
+import { authenticate, isOperator } from "./auth/session.ts";
 import type { ExecutionEnv } from "./execution.ts";
 import { journalExecution, journalRejection } from "./journal/hooks.ts";
 import { AUDIT_TTL_SECONDS, duplicateWindowSeconds, recordRejection, releaseReservation, reserveOrder, settleReservation, summariseRequest, summariseSource, type OrderFacts, type Reservation, type SafeKV } from "./safeguards.ts";
@@ -147,7 +148,8 @@ export async function handleFutures(req: Request, env: FuturesEnv): Promise<Resp
   if (path !== "/api/futures/orders") return reply({ error: "not_found" }, 404);
   if (req.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
   if (env.ETI_KILL_SWITCH === "true") return reply({ error: "execution_disabled", reason: "Emergency kill switch is active" }, 423);
-  if (!(await authorized(req, env))) return reply({ error: "unauthorized" }, 401);
+  const auth = await authenticate(req, env as any);
+  if (!auth.agent && !isOperator(auth) && !auth.scopes.has("testnet")) return reply({ error: "unauthorized" }, 401);
   if (env.ETI_FUTURES_ENABLED !== "true") return reply({ error: "futures_disabled", message: "Set ETI_FUTURES_ENABLED=true after testnet validation to enable futures orders." }, 423);
   if (!env.ETI_EXECUTION_LOG) return reply({ error: "audit_log_not_configured" }, 503);
   if (!ready) return reply({ error: "futures_credentials_not_configured" }, 503);

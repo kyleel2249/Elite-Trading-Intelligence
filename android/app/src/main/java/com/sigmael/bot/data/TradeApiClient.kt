@@ -238,7 +238,6 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
 
     /** [action] is start, stop or run. Live start/run must already be confirmed by the user typing LIVE. */
     suspend fun autoTrade(action: String, mode: DeskMode, symbols: List<String>, styles: Collection<DeskStyle>, token: String): String {
-        if (token.isBlank()) throw TradeException("Enter the execution token.")
         return io("No reply from the server. Refresh agent status before trying again.") {
             val body = JSONObject()
                 .put("action", action)
@@ -246,7 +245,8 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
                 .put("symbols", JSONArray(symbols))
                 .put("styles", JSONArray(styles.map { it.wire }))
             if (mode == DeskMode.LIVE && action != "stop") body.put("confirm", "LIVE")
-            val reply = request("/api/autotrade", body, token = token, readTimeoutMs = 90_000)
+            val reply = if (token.isBlank()) request("/api/autotrade", body, cookie = session(), readTimeoutMs = 90_000)
+                else request("/api/autotrade", body, token = token, readTimeoutMs = 90_000)
             if (!reply.ok) throw TradeException(reply.error())
             when (action) {
                 "start" -> "Auto-trade is ON. Agents run on the server's schedule, even with the app closed, and trade only when the council and risk checks approve."

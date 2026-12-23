@@ -93,7 +93,7 @@ Worker secrets (`BITGET_API_KEY`, `BITGET_API_SECRET`, `BITGET_API_PASSPHRASE`).
 
 Public market-data requests do not require authentication. The browser adapter receives no
 private key or passphrase. Bitget live orders require `ETI_BITGET_LIVE_ENABLED=true` and
-`ETI_BITGET_EGRESS_VERIFIED=true`, plus the master execution token, audit KV and all
+`ETI_BITGET_EGRESS_VERIFIED=true`, plus an authorised caller (agents need no token), audit KV and all
 server-side safeguards. Leave the egress flag unset until private Bitget API connectivity
 from the Worker is independently verified. No withdrawal, transfer or wallet-management
 permissions or endpoints are enabled.

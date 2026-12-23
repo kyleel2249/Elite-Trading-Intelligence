@@ -35,7 +35,7 @@ export const AGENT_GUIDE: Record<AgentId, AgentGuide> = {
     method: `${R.maxRiskPerTradePct}% equity risk per trade, ${R.maxPositionPctEquity}% maximum position, ${R.dailyLossLimitPct}% daily loss stop, ${R.maxDrawdownPct}% drawdown stop, ${R.maxOpenRiskPct}% open-risk budget, ${R.maxSpreadBps} bps maximum spread, reward to risk at least ${R.minRewardRisk}. Its rejection cannot be overridden.`,
     demo: "Binding veto. No approval means no demo order.", live: "Does NOT check manual Bitget live orders. Those use the gateway's own limits (kill switch, maximum quantity and notional, fresh data)." },
   execution: { role: "Control", duties: ["Build the limit-order ticket", "Refuse tickets that fail any safety gate"],
-    method: "Requires a broker, client order ID, risk confirmation, execution token, audit log and the kill switch off. Spot SELL needs an existing position.",
+    method: "Requires a broker, client order ID, risk confirmation, an agent or an authorised session, audit log and the kill switch off. Spot SELL needs an existing position.",
     demo: "Sends to ETI Internal Paper, Alpaca Paper or Binance Spot Testnet. Futures plans go to Binance Futures Testnet.", live: "Cannot build a live ticket. Live Bitget orders are placed by a person from the main dashboard." },
   auditor: { role: "Control", duties: ["Score recorded decisions against later prices", "Lower the weight of inaccurate agents"],
     method: "Replays candles with the stop assumed first. Needs 20 resolved trades per agent before weights change.",
@@ -73,7 +73,7 @@ export function workflowHtml(): string {
   const live = [
     "The agents run the same analysis, as advice only.",
     "No agent and no autopilot can place a real-money order.",
-    "A person places a Bitget live order from the main dashboard, using the master execution token.",
+    "A person places a Bitget live order from the main dashboard, signed in as an administrator with MFA.",
     "The live gateway requires live trading enabled, verified Worker egress, Bitget credentials, an audit log and the kill switch off.",
     "It enforces maximum quantity, maximum notional, fresh market data and unique order IDs. The agent Risk Manager is not part of that path.",
   ];

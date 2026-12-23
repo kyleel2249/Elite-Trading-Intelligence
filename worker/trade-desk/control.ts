@@ -36,7 +36,6 @@ export function liveBlockers(env: any): string[] {
     env.ETI_BITGET_LIVE_ENABLED !== "true" && "ETI_BITGET_LIVE_ENABLED is not true",
     env.ETI_BITGET_EGRESS_VERIFIED !== "true" && "ETI_BITGET_EGRESS_VERIFIED is not true",
     !bitgetCreds(env).complete && "Bitget API credentials missing",
-    !env.ETI_EXECUTION_TOKEN && "ETI_EXECUTION_TOKEN missing",
   ].filter(Boolean) as string[];
 }
 

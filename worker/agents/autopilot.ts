@@ -4,6 +4,7 @@
  * the fallback; Bitget USDT perpetual live mode is available only when all
  * Worker, account, exchange, audit and kill-switch gates are satisfied.
  */
+import { internalRequest } from "../auth/internal.ts";
 import { ensureInit } from "../portfolio/engine.ts";
 import { openStore } from "../portfolio/store.ts";
 import { bitgetCreds, getOpenOrders, getPositions } from "../bitget/api.ts";
@@ -42,7 +43,7 @@ function autopilotMode(env: AgentAutopilotEnv) {
   const requested = env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live";
   const creds = bitgetCreds(env as any);
   const ready = requested && env.ETI_BITGET_LIVE_ENABLED === "true" && env.ETI_BITGET_EGRESS_VERIFIED === "true"
-    && creds.complete && !!env.ETI_EXECUTION_TOKEN && !!env.ETI_EXECUTION_LOG && env.ETI_KILL_SWITCH !== "true";
+    && creds.complete && !!env.ETI_EXECUTION_LOG && env.ETI_KILL_SWITCH !== "true";
   return { mode: requested ? "bitget_live" : "internal_paper_only", liveOrdersAllowed: ready };
 }
 async function loadBitgetState(env: AgentAutopilotEnv, market: BitgetMarket): Promise<AutopilotLiveState> {
@@ -164,7 +165,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   if (!disabled.enabled) return skippedResult(env, disabled, "autopilot_disabled", now);
   if (env.ETI_KILL_SWITCH === "true") return skippedResult(env, disabled, "kill_switch_active", now);
   if (style === "scalping" && now % 900_000 < 60_000) return skippedResult(env, disabled, "intraday_cycle_reserved_slot", now);
-  if (!env.ETI_EXECUTION_TOKEN || !env.ETI_EXECUTION_LOG) return skippedResult(env, disabled, "execution_token_or_audit_log_missing", now);
+  if (!env.ETI_EXECUTION_LOG) return skippedResult(env, disabled, "audit_log_missing", now);
   if (liveMode && !mode.liveOrdersAllowed) return skippedResult(env, disabled, "bitget_live_gates_not_ready", now);
   if (!env.ETI_PORTFOLIO_DB && !env.ETI_EXECUTION_LOG) return skippedResult(env, disabled, "portfolio_storage_missing", now);
 
@@ -208,7 +209,8 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   const startIndex = (slot * maxPerCycle) % symbols.length;
   const scheduledSymbols = symbols.map((_, i) => symbols[(startIndex + i) % symbols.length]).slice(0, maxPerCycle);
   for (const symbol of scheduledSymbols) {
-    const claim = "agent-autopilot:slot:" + symbol + ":" + interval + ":" + slot;
+    // Paper runs claim separately, so an on-demand demo run can never take the live schedule's slot.
+    const claim = "agent-autopilot:slot:" + (liveMode ? "" : "paper:") + symbol + ":" + interval + ":" + slot;
     if (await env.ETI_EXECUTION_LOG.get(claim)) { outcomes.push({ symbol, status: "skipped", reason: "already_processed_this_slot" }); continue; }
     // Claim before analysis; a duplicate cron delivery must not submit a second order.
     await env.ETI_EXECUTION_LOG.put(claim, "running", { expirationTtl: 60 * 60 * 24 * 3 });
@@ -222,7 +224,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         positionQuantity: account.positionQuantity, dailyPnlPct: account.dailyPnlPct,
         drawdownPct: account.drawdownPct, openRiskPct: account.openRiskPct,
       };
-      const headers = { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN, "content-type": "application/json" };
+      const headers = { "content-type": "application/json" };
       const paperExpectedAction = account && account.positionQuantity > 0 ? "SELL" : "BUY";
       const accountPayload = body.account as Record<string, number> | undefined;
       if (accountPayload && paperExpectedAction === "SELL" && account) accountPayload.availableUsd = account.equityUsd;
@@ -230,7 +232,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       // Authenticated opt-in recording keeps every automatic decision (including NO_TRADE)
       // in the durable D1 archive before any strategy gate can short-circuit the cycle.
       const preflightBody = { ...body, record: true };
-      const preflight = await app.fetch(new Request("https://eti.internal/api/agents/analyze", { method: "POST", headers, body: json(preflightBody) }), env);
+      const preflight = await app.fetch(internalRequest("https://eti.internal/api/agents/analyze", { method: "POST", headers, body: json(preflightBody) }), env);
       const analysis: any = await preflight.json().catch(() => ({}));
       const decision = analysis.decision, confidence = Number(decision?.confidence || 0), agreement = Number(decision?.consensus?.agreement || 0);
       const tradeAction = liveMode ? decision?.action : paperExpectedAction;
@@ -337,7 +339,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         broker: "eti_paper", clientOrderId, riskConfirmed: true,
         executionSource: { actorType: "automation", actorId: "eti-multi-agent-autopilot", sourceName: "ETI Multi-Agent Autopilot", strategyId: style, signalId: clientOrderId, triggerReason: "Scheduled multi-agent consensus; internal paper only" },
       } };
-      const response = await app.fetch(new Request("https://eti.internal/api/agents/execute", { method: "POST", headers, body: json(executeBody) }), env);
+      const response = await app.fetch(internalRequest("https://eti.internal/api/agents/execute", { method: "POST", headers, body: json(executeBody) }), env);
       const result: any = await response.json().catch(() => ({}));
       if (response.status >= 200 && response.status < 300 && result.ok) {
         submitted++;

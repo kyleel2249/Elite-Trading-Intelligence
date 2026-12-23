@@ -1,7 +1,8 @@
 /** Worker entrypoint: wraps main.ts with the trade desk (order entry + auto-trade control) without changing existing layers. */
 import main from "./main.ts";
 import { runAgentAutopilotCycle } from "./agents/autopilot.ts";
-import { authorized } from "./execution.ts";
+import { authenticate, isOperator, rateLimit } from "./auth/session.ts";
+import { AGENT_FLOOR_CSS, AGENT_FLOOR_JS } from "./agents/floor.ts";
 import { withDefaultVars } from "./config/defaults.ts";
 import { withD1KvCompatibility } from "./storage/d1-kv.ts";
 import { CONTROL_KEY, liveBlockers, overrides, parseControl, readControl, styleForCron } from "./trade-desk/control.ts";
@@ -20,9 +21,18 @@ async function autotrade(request: Request, env: any): Promise<Response> {
     return reply({ control, source: control ? "trade_desk" : "worker_defaults", enabled: eff.ETI_AGENT_AUTOPILOT_ENABLED === "true", mode: eff.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live" ? "live" : "demo", liveBlockers: liveBlockers(e), last });
   }
   if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
-  if (!(await authorized(request, e))) return reply({ error: "unauthorized", message: "Enter the ETI execution token." }, 401);
+  const auth = await authenticate(request, e), operator = isOperator(auth);
+  if (!operator && !auth.scopes.has("paper")) return reply({ error: "unauthorized", message: "Open this page to start a demo session first." }, 401);
   if (!kv) return reply({ error: "storage_not_configured" }, 503);
   const body: any = await request.json().catch(() => null);
+  if (!operator) {
+    // The saved switch is shared by everyone, so a demo session may not start live trading or override live agents.
+    const current = await readControl(kv);
+    const liveNow = current ? current.enabled && current.mode === "live" : e.ETI_AGENT_AUTOPILOT_ENABLED === "true" && e.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live";
+    if (body?.mode === "live" || (body?.action !== "run" && liveNow)) return reply({ error: "live_requires_operator", message: liveNow ? "Agents are trading live. Changing that needs an administrator signed in with MFA. You can still run a demo cycle." : "Starting live agents needs an administrator signed in with MFA." }, 403);
+    const rl = await rateLimit(e, "autotrade:" + (auth.refs.paper || "anon"), 10, 600, Date.now());
+    if (!rl.ok) return reply({ error: "rate_limited", message: "Too many requests; wait a few minutes." }, 429);
+  }
   if (body?.action === "stop") {
     const previous = await readControl(kv);
     const control = { enabled: false, mode: previous?.mode ?? "demo", symbols: previous?.symbols ?? ["BTCUSDT"], styles: previous?.styles ?? ["day_trading"], updatedAt: new Date().toISOString() };
@@ -53,9 +63,14 @@ export default {
     if (path === "/api/autotrade") return autotrade(request, env);
     if (path === "/trade-desk.js") return asset(TRADE_DESK_JS, "application/javascript");
     if (path === "/trade-desk.css") return asset(TRADE_DESK_CSS, "text/css");
+    if (path === "/agent-floor.js") return asset(AGENT_FLOOR_JS, "application/javascript");
+    if (path === "/agent-floor.css") return asset(AGENT_FLOOR_CSS, "text/css");
     const response: Response = await main.fetch(request, env);
-    if (path !== "/terminal" || !/^text\/html/i.test(response.headers.get("content-type") || "")) return response;
-    const html = (await response.text()).replace("</head>", '<link rel="stylesheet" href="/trade-desk.css"></head>').replace("</body>", '<script src="/trade-desk.js"></script></body>');
+    const desk = path === "/terminal", floor = desk || path === "/agents" || path === "/agents/";
+    if (!floor || !/^text\/html/i.test(response.headers.get("content-type") || "")) return response;
+    const styles = '<link rel="stylesheet" href="/agent-floor.css">' + (desk ? '<link rel="stylesheet" href="/trade-desk.css">' : "");
+    const scripts = '<script src="/agent-floor.js" defer></script>' + (desk ? '<script src="/trade-desk.js"></script>' : "");
+    const html = (await response.text()).replace("</head>", styles + "</head>").replace("</body>", scripts + "</body>");
     const headers = new Headers(response.headers); headers.delete("content-length");
     return new Response(html, { status: response.status, headers });
   },

@@ -7,6 +7,8 @@
  *   POST /api/futures/monitor/run           run the monitor now
  *   /api/futures/*                          gateway (see worker/futures.ts)
  */
+import { internalRequest, isInternal } from "../auth/internal.ts";
+import { authenticate, isOperator } from "../auth/session.ts";
 import { AllProvidersFailed, INTERVALS, INTERVAL_SECONDS } from "../market.ts";
 import type { MarketInput, SuppliedData } from "./types.ts";
 import { analyze } from "./orchestrator.ts";
@@ -74,7 +76,8 @@ export function withFutures<E extends FuturesAgentsEnv>(base: App<E>, deps: Futu
       if (path !== "/api/agents/futures/analyze" && path !== "/api/agents/futures/execute") return base.fetch(request, env);
       const isExec = path.endsWith("/execute");
       if (isExec ? request.method !== "POST" : request.method !== "GET" && request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
-      if (!(await bearerOk(request, env))) return reply({ error: "unauthorized" }, 401);
+      const auth = await authenticate(request, env as any, clock());
+      if (!auth.agent && !isOperator(auth) && !auth.scopes.has("testnet")) return reply({ error: "unauthorized" }, 401);
       let body: Record<string, unknown> = {};
       if (request.method === "POST") { try { const t = await request.text(); if (t.length > 200_000) return reply({ error: "body_too_large" }, 413); body = t.trim() ? JSON.parse(t) : {}; } catch { return reply({ error: "invalid_json" }, 400); } }
       const get = (k: string) => (request.method === "GET" ? url.searchParams.get(k) : body[k]);
@@ -102,7 +105,10 @@ export function withFutures<E extends FuturesAgentsEnv>(base: App<E>, deps: Futu
       const a = applyFilters({ side: plan.ticket.side, quantity: plan.ticket.quantity, limitPrice: plan.ticket.limitPrice }, f);
       if (!a.ok) return reply({ error: "blocked_by_agents", reasons: [a.reason], futuresPlan: plan }, 409);
       const ticket = { ...plan.ticket, quantity: a.quantity, limitPrice: a.limitPrice };
-      const res = await handleFutures(new Request(new URL("/api/futures/orders", request.url).toString(), { method: "POST", headers: { "content-type": "application/json", authorization: request.headers.get("authorization") ?? "" }, body: JSON.stringify(ticket) }), env);
+      const orderHeaders = new Headers({ "content-type": "application/json" });
+      for (const name of ["authorization", "cookie", "origin", "sec-fetch-site"]) { const value = request.headers.get(name); if (value) orderHeaders.set(name, value); }
+      const orderUrl = new URL("/api/futures/orders", request.url).toString(), orderInit = { method: "POST", headers: orderHeaders, body: JSON.stringify(ticket) };
+      const res = await handleFutures(isInternal(request) ? internalRequest(orderUrl, orderInit) : new Request(orderUrl, orderInit), env);
       return reply({ ok: res.status === 201, status: res.status, gateway: await res.json().catch(() => ({})), action: plan.action, ticket, adjustments: a.adjustments, futuresPlan: plan, decision: analysis.decision }, res.status);
     },
   };

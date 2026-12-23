@@ -4,7 +4,7 @@ import { prepareTicket } from "./controls.ts";
 
 const proposal:any={symbol:"BTCUSDT",side:"buy",entry:100,stop:95,targets:[105,110,115]};
 const risk:any={approved:true,sizing:{quantity:0.1,notionalUsd:10,riskUsd:0.5,riskPctOfEquity:0.5}};
-const integrity:any={killSwitch:false,liveFlagSet:true,executionTokenConfigured:true,auditLogConfigured:true};
+const integrity:any={killSwitch:false,liveFlagSet:true,auditLogConfigured:true};
 
 test("Bitget is a first-class agent execution ticket and is explicitly labelled live",()=>{
  const r=prepareTicket({request:{broker:"bitget",clientOrderId:"agent-order-0001",riskConfirmed:true},action:"BUY",proposal,risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:0,dailyPnlPct:0,drawdownPct:0},integrity,maxOrderQuantity:1,decisionId:"decision-0001"});
@@ -16,10 +16,10 @@ test("Bitget is a first-class agent execution ticket and is explicitly labelled 
 });
 
 test("Bitget agent execution remains blocked without risk approval, account sizing or master prerequisites",()=>{
- const r=prepareTicket({request:{broker:"bitget",clientOrderId:"agent-order-0002",riskConfirmed:true},action:"BUY",proposal,risk:{...risk,approved:false},integrity:{...integrity,executionTokenConfigured:false},decisionId:"decision-0002"});
+ const r=prepareTicket({request:{broker:"bitget",clientOrderId:"agent-order-0002",riskConfirmed:true},action:"BUY",proposal,risk:{...risk,approved:false},integrity:{...integrity,auditLogConfigured:false},decisionId:"decision-0002"});
  assert.equal(r.eligible,false);
  assert.ok(r.blockers.includes("risk_not_approved"));
- assert.ok(r.blockers.includes("execution_token_not_configured"));
+ assert.ok(r.blockers.includes("audit_log_not_configured"));
 });
 
 test("Bitget ticket rejects unconfirmed and malformed client order identities",()=>{

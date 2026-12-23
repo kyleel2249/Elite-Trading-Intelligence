@@ -40,7 +40,7 @@ The scheduled portfolio monitor polls exchange activity approximately every five
 
 ## Order execution and safeguards
 
-Bitget live orders use `POST /api/orders/live` and require the master ETI execution token, `ETI_BITGET_LIVE_ENABLED=true`, `ETI_BITGET_EGRESS_VERIFIED=true`, an audit KV binding, explicit `riskConfirmed: true`, a unique ETI client order ID, valid execution source, quantity/notional caps and a disabled kill switch. Futures additionally require explicit leverage and margin mode. Acknowledgement means accepted, not necessarily filled.
+Bitget live orders use `POST /api/orders/live` and require an in-process agent, an MFA administrator or the API token, plus `ETI_BITGET_LIVE_ENABLED=true`, `ETI_BITGET_EGRESS_VERIFIED=true`, an audit KV binding, explicit `riskConfirmed: true`, a unique ETI client order ID, valid execution source, quantity/notional caps and a disabled kill switch. Futures additionally require explicit leverage and margin mode. Acknowledgement means accepted, not necessarily filled.
 
 Live execution stays disabled by default. Never set `ETI_BITGET_EGRESS_VERIFIED=true` until the deployed `/api/bitget/verify` route succeeds from the Cloudflare Worker and the API key's account mode and permissions have been confirmed. An ambiguous order response remains reserved; check Bitget order history before retrying. No withdrawal, transfer or funding route is exposed.
 

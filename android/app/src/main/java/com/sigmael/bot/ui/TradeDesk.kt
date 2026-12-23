@@ -230,14 +230,14 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
             active, mode, buy, limit, TradeRules.positive(quantity), TradeRules.positive(limitPrice),
             TradeRules.positive(stopLoss), TradeRules.positive(takeProfit)
         )
-        val problem = TradeRules.problem(ticket, price) ?: if (mode == DeskMode.LIVE && token.isBlank()) "Enter the execution token." else null
+        val problem = TradeRules.problem(ticket, price) ?: if (mode == DeskMode.LIVE && token.isBlank()) "Live needs an API token." else null
         if (problem != null) message = problem else pending = Pending.Order(ticket)
     }
 
     fun agentsAction(action: String) {
         if (busy) return
         when {
-            token.isBlank() -> message = "Enter the execution token."
+            mode == DeskMode.LIVE && token.isBlank() -> message = "Live needs an API token."
             action != "stop" && styles.isEmpty() -> message = "Choose scalping, day trading or both."
             action != "stop" && mode == DeskMode.LIVE -> pending = Pending.LiveAgents(action)
             else -> sendAgents(action, mode)
@@ -413,7 +413,7 @@ fun TradeDesk(state: TradeDeskState) {
 
         OutlinedTextField(
             value = state.token, onValueChange = { state.token = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            label = { Text("Execution token (live and auto-trade; not saved)") },
+            label = { Text("API token (live only; not saved)") },
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false)
         )

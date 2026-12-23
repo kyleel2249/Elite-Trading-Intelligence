@@ -104,7 +104,7 @@ export interface MarketInput {
 /** Caller-supplied research data. The agents never invent any of it; absent data yields insufficient_data. */
 export interface SuppliedData { fundamentals?: unknown; macro?: unknown; news?: unknown; onchain?: unknown; orderFlow?: unknown }
 export interface AccountState { equityUsd?: number; availableUsd?: number; positionQuantity?: number; dailyPnlPct?: number; drawdownPct?: number; openRiskPct?: number }
-export interface Integrity { killSwitch: boolean; liveFlagSet: boolean; executionTokenConfigured: boolean; auditLogConfigured: boolean }
+export interface Integrity { killSwitch: boolean; liveFlagSet: boolean; auditLogConfigured: boolean }
 export interface Ctx { market: MarketInput; supplied: SuppliedData; now: number; integrity: Integrity }
 
 export interface TradeProposal {
