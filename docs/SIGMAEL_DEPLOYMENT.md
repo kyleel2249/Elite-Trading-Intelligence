@@ -16,7 +16,7 @@ The existing deployment workflow also uses CLOUDFLARE_API_TOKEN and CLOUDFLARE_A
 
 ## Cloudflare bindings
 
-Preserve and configure the binding names already declared in wrangler.jsonc. Execution requires ETI_EXECUTION_LOG (KV) for audit and duplicate protection. Configure ETI_PORTFOLIO_DB (D1) if the portfolio routes in the deployed Worker use it. Do not replace an existing binding with a new namespace without migrating its data.
+The Worker uses ETI_PORTFOLIO_DB (D1) as its persistent store. The Cloudflare KV binding has been removed. Legacy KV-style consumers are routed through a D1-backed compatibility adapter (`eti_kv` table), so execution audit records, duplicate protection, scheduled-agent state, precision context and daily-report cache continue without a KV namespace. Ensure the existing D1 database is bound as ETI_PORTFOLIO_DB.
 
 ## Cloudflare non-secret variables
 
