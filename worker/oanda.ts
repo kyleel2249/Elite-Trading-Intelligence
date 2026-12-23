@@ -53,14 +53,19 @@ export async function loadOandaMarket(env:OandaEnv,symbol:string,interval:string
  const lastPrice=(bids[0][0]+asks[0][0])/2;
  return {symbol,interval,candles,depth,provider:"oanda",fetchedAt:quoteTime,lastPrice,crossCheck:null,benchmark:null,failures:{}};
 }
-export async function loadOandaAccount(env:OandaEnv,deps:OandaDeps={}){
+export async function loadOandaAccount(env:OandaEnv,symbol?:string,deps:OandaDeps={}){
  const id=encodeURIComponent(env.OANDA_ACCOUNT_ID??"");
- const body=await request(env,`/v3/accounts/${id}/summary`,{},deps);
+ const [body,positions]=await Promise.all([
+  request(env,`/v3/accounts/${id}/summary`,{},deps),
+  symbol ? request(env,`/v3/accounts/${id}/openPositions`,{},deps) : Promise.resolve({positions:[]}),
+ ]);
  const a=body.account??{},currency=String(a.currency??"").toUpperCase();
  if(currency!=="USD")throw new Error("oanda_usd_account_required_for_current_risk_conversion");
  const equity=num(a.NAV??a.balance),available=num(a.marginAvailable);
  if(!(equity>0&&available>=0))throw new Error("oanda_account_values_unavailable");
- return {equityUsd:equity,availableUsd:available};
+ const p=(positions.positions??[]).find((x:any)=>x.instrument===symbol);
+ const long=num(p?.long?.units??0),short=num(p?.short?.units??0);
+ return {equityUsd:equity,availableUsd:available,positionQuantity:long>0?long:short<0?short:0};
 }
 export async function placeOandaLiveOrder(env:OandaEnv,body:any,deps:OandaDeps={}):Promise<Response>{
  const now=(deps.now??Date.now)(),at=new Date(now).toISOString(),kv=env.ETI_EXECUTION_LOG;
