@@ -44,11 +44,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.FirebaseApp
 import com.google.firebase.analytics.FirebaseAnalytics
-import kotlinx.coroutines.Dispatchers
+import com.sigmael.bot.data.ApiConnectivity
+import com.sigmael.bot.data.WorkerApiClient
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.net.HttpURLConnection
-import java.net.URL
 
 private val Ink = Color(0xFF07111F)
 private val Panel = Color(0xFF101E30)
@@ -72,28 +70,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class ConnectionState(val connected: Boolean, val detail: String)
-
-private suspend fun checkWorker(): ConnectionState = withContext(Dispatchers.IO) {
-    val endpoint = BuildConfig.WEB_APP_URL.trimEnd('/') + "/api/agents/providers"
-    var connection: HttpURLConnection? = null
-    try {
-        connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 8_000
-            readTimeout = 8_000
-            setRequestProperty("Accept", "application/json")
-            instanceFollowRedirects = false
-        }
-        val status = connection.responseCode
-        if (status in 200..299) ConnectionState(true, "Worker API responding · HTTP $status")
-        else ConnectionState(false, "Worker API returned HTTP $status")
-    } catch (error: Exception) {
-        ConnectionState(false, error.message?.take(100) ?: "Connection unavailable")
-    } finally {
-        connection?.disconnect()
-    }
-}
+private val workerApi = WorkerApiClient()
 
 private enum class Destination(val label: String, val glyph: String) {
     HOME("Home", "⌂"), TRADE("Trade", "↗"), AGENTS("Agents", "◎"), REPORTS("Reports", "▤")
@@ -102,7 +79,7 @@ private enum class Destination(val label: String, val glyph: String) {
 @Composable
 private fun SigmaelApp() {
     var selected by remember { mutableStateOf(Destination.HOME) }
-    var connection by remember { mutableStateOf(ConnectionState(false, "Checking Worker API…")) }
+    var connection by remember { mutableStateOf(ApiConnectivity(false, "Checking Worker API…")) }
     var checking by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -110,7 +87,7 @@ private fun SigmaelApp() {
         if (checking) return
         checking = true
         scope.launch {
-            connection = checkWorker()
+            connection = workerApi.checkProviders()
             checking = false
         }
     }
@@ -154,7 +131,7 @@ private fun SigmaelApp() {
 }
 
 @Composable
-private fun NativeTopBar(connection: ConnectionState, onRefresh: () -> Unit) {
+private fun NativeTopBar(connection: ApiConnectivity, onRefresh: () -> Unit) {
     Surface(color = Ink, shadowElevation = 0.dp) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 15.dp),
