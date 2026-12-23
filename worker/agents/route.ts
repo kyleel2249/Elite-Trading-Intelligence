@@ -23,6 +23,8 @@ import { finite } from "./math.ts";
 import { fetchProviderData } from "./providers.ts";
 import type { ProviderEnv, ProviderStatus } from "./providers.ts";
 import { loadBinanceTestnetAccount } from "./account.ts";
+import { getAssets as getBitgetAssets, getPositions as getBitgetPositions } from "../bitget/api.ts";
+import type { BitgetMarket } from "../bitget/api.ts";
 import { applyFilters, loadBinanceFilters } from "./filters.ts";
 import type { SymbolFilters } from "./filters.ts";
 import { DASHBOARD_HTML } from "./dashboard.ts";
@@ -41,6 +43,33 @@ export interface AgentsDeps { loadMarket?: MarketLoader; loadProviders?: Provide
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "*" };
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: HEADERS });
 const SYMBOL = /^[A-Z0-9]{5,20}$/, MAX_BODY = 200_000, TTL = 60 * 60 * 24 * 90;
+
+/** Normalize only exchange-reported Bitget balances. Unknown schemas fail closed; no synthetic equity is created. */
+export function normalizeBitgetAgentAccount(market: BitgetMarket, symbol: string, assets: unknown, positions: unknown = []): AccountState | undefined {
+  const rows = Array.isArray(assets) ? assets : assets && typeof assets === "object" ? [assets] : [];
+  const stable = market === "usdc-futures" ? "USDC" : market === "coin-futures" ? symbol.replace(/USD$/, "") : "USDT";
+  const row = (rows as any[]).find((x: any) => String(x?.marginCoin ?? x?.coin ?? x?.asset ?? "").toUpperCase() === stable) ?? rows[0] as any;
+  if (!row || typeof row !== "object") return undefined;
+  const pick = (...keys: string[]) => { for (const key of keys) { const n = Number((row as any)[key]); if (Number.isFinite(n) && n >= 0) return n; } return undefined; };
+  let equity = pick("accountEquity", "equity", "totalEquity", "usdtEquity", "usdcEquity");
+  let available = pick("available", "availableBalance", "crossedMaxAvailable", "isolatedMaxAvailable", "availableEquity");
+  let positionQuantity = 0;
+  if (market === "spot" || market.startsWith("margin-")) {
+    if (equity === undefined && String((row as any).coin ?? (row as any).asset ?? "").toUpperCase() === stable) {
+      equity = (pick("available", "availableBalance", "availableAmount") ?? 0) + (pick("frozen", "locked", "lock", "frozenAmount") ?? 0);
+    }
+  } else {
+    for (const p of (Array.isArray(positions) ? positions : []) as any[]) {
+      if (String(p?.symbol ?? "").toUpperCase() !== symbol) continue;
+      const q = Number(p?.total ?? p?.available ?? p?.size ?? 0);
+      if (!Number.isFinite(q) || q <= 0) continue;
+      positionQuantity += String(p?.holdSide ?? p?.posSide ?? "").toLowerCase() === "short" ? -q : q;
+    }
+  }
+  if (!(equity !== undefined && equity > 0 && available !== undefined)) return undefined;
+  // PnL, drawdown and aggregate open risk are deliberately omitted until a complete account-history reconciliation exists.
+  return { equityUsd: equity, availableUsd: available, positionQuantity };
+}
 
 export function integrityFromEnv(env: ExecutionEnv): Integrity {
   return {
@@ -318,7 +347,9 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       const benchmark = typeof benchRaw === "string" && benchRaw ? benchRaw.toUpperCase() : null;
       if (!SYMBOL.test(symbol) || (benchmark && !SYMBOL.test(benchmark))) return reply({ error: "invalid_symbol" }, 400);
       if (!INTERVALS.includes(interval)) return reply({ error: "invalid_interval", intervals: INTERVALS }, 400);
-      const provider = request.method === "GET" ? url.searchParams.get("provider") : typeof body.provider === "string" ? body.provider : null;
+      const exReq = (body.execution && typeof body.execution === "object" ? body.execution : {}) as ExecutionRequest;
+      const askedProvider = request.method === "GET" ? url.searchParams.get("provider") : typeof body.provider === "string" ? body.provider : null;
+      const provider = isExec && exReq.broker === "bitget" ? ((exReq.bitgetMarket ?? "spot").endsWith("futures") ? "bitget_mix" : "bitget") : askedProvider;
 
       let market: MarketInput;
       try { market = await load(env, symbol, interval, { provider, benchmark }); }
@@ -332,8 +363,17 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         try { const p = await loadProv(env, symbol, clock()); pSup = p.supplied; pStatus = p.status; }
         catch { pStatus = [{ provider: "providers", ok: false, latencyMs: 0, fetchedAt: new Date(clock()).toISOString(), detail: "loader_error" }]; }
       }
-      const exReq = (body.execution && typeof body.execution === "object" ? body.execution : {}) as ExecutionRequest;
       let account = parseAccount(body.account), accountNote: string | undefined;
+      if (isExec && exReq.broker === "bitget") {
+        const selectedMarket = (exReq.bitgetMarket ?? "spot") as BitgetMarket;
+        try {
+          const assets = await getBitgetAssets(env as any, selectedMarket);
+          const positions = selectedMarket.endsWith("futures") ? await getBitgetPositions(env as any, selectedMarket) : [];
+          const exchangeAccount = normalizeBitgetAgentAccount(selectedMarket, symbol, assets, positions);
+          if (!exchangeAccount) throw new Error("bitget_account_schema_unrecognized");
+          account = exchangeAccount; // Live risk always uses server-read balances, never client-entered equity.
+        } catch (e) { account = undefined; accountNote = e instanceof Error ? e.message : "bitget_account_unavailable"; }
+      }
       if (isExec && exReq.broker === "binance" && env.BINANCE_API_KEY && env.BINANCE_SECRET_KEY && symbol.endsWith("USDT")) {
         const f = await loadAcct(env, symbol, lastPrice);
         account = { ...(f.account ?? {}), ...(account ?? {}) }; accountNote = f.error;

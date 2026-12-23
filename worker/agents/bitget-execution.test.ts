@@ -44,3 +44,10 @@ test("Bitget spot sells still require existing inventory; futures sells can open
  const futures=prepareTicket({request:{broker:"bitget",bitgetMarket:"coin-futures",clientOrderId:"agent-order-0007",riskConfirmed:true},action:"SELL",proposal:{...proposal,side:"sell"},risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:0},integrity,decisionId:"decision-0007"});
  assert.equal(futures.eligible,true);
 });
+
+import { normalizeBitgetAgentAccount } from "./route.ts";
+test("Bitget live account normalizer requires exchange equity and uses futures positions for direction",()=>{
+ const account=normalizeBitgetAgentAccount("usdt-futures","BTCUSDT",[{marginCoin:"USDT",accountEquity:"1250",available:"900"}],[{symbol:"BTCUSDT",holdSide:"short",total:"0.02"}]);
+ assert.deepEqual(account,{equityUsd:1250,availableUsd:900,positionQuantity:-0.02});
+ assert.equal(normalizeBitgetAgentAccount("usdt-futures","BTCUSDT",[{marginCoin:"USDT",available:"900"}],[]),undefined);
+});

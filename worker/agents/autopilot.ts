@@ -28,10 +28,14 @@ export interface AgentAutopilotEnv extends ExecutionEnv {
   ETI_AGENT_AUTOPILOT_MIN_STRATEGY_AGREEMENT?: string;
   ETI_AGENT_AUTOPILOT_MIN_OMNI_CONFIDENCE?: string;
   ETI_AGENT_AUTOPILOT_CONFIG?: string;
+  ETI_AGENT_AUTOPILOT_SCALP_INTERVAL?: string;
+  ETI_AGENT_AUTOPILOT_DAY_INTERVAL?: string;
 }
 type App = { fetch(request: Request, env: any): Promise<Response> | Response };
 export const AGENT_AUTOPILOT_CRON = "*/5 * * * *";
-const ALLOWED_INTERVALS = new Set(["5m", "15m", "30m", "1h", "4h", "1d"]);
+export const AGENT_AUTOPILOT_SCALP_CRON = "* * * * *";
+export const AGENT_AUTOPILOT_DAY_CRON = "*/5 * * * *";
+const ALLOWED_INTERVALS = new Set(["1m", "3m", "5m", "15m", "30m", "1h", "4h", "1d"]);
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 const num = (v: unknown, fallback = 0) => Number.isFinite(Number(v)) ? Number(v) : fallback;
 const json = (x: unknown) => JSON.stringify(x);
@@ -94,7 +98,8 @@ async function skippedResult(env: AgentAutopilotEnv, disabled: { enabled: boolea
 
 /** Schedule the paper-only agent cycle independently of other handlers sharing the same cron expression. */
 export function scheduleAgentAutopilot(cron: string | undefined, env: AgentAutopilotEnv, app: App, ctx: { waitUntil(promise: Promise<unknown>): void }): boolean {
-  if (cron !== AGENT_AUTOPILOT_CRON) return false;
+  if (cron !== AGENT_AUTOPILOT_SCALP_CRON && cron !== AGENT_AUTOPILOT_DAY_CRON) return false;
+  const style = cron === AGENT_AUTOPILOT_SCALP_CRON ? "scalping" : "day_trading";
   ctx.waitUntil((async () => {
     const startedAt = new Date().toISOString();
     const writeHeartbeat = async (value: Record<string, unknown>) => {
@@ -104,7 +109,7 @@ export function scheduleAgentAutopilot(cron: string | undefined, env: AgentAutop
     // from a slow or failed cycle, even when the final summary has not yet been written.
     await writeHeartbeat({ status: "started", cron, at: startedAt, enabled: env.ETI_AGENT_AUTOPILOT_ENABLED === "true", mode: "internal_paper_only", liveOrdersAllowed: false });
     try {
-      const result = await runAgentAutopilotCycle(env, app);
+      const result = await runAgentAutopilotCycle(env, app, Date.now(), style);
       const completedAt = new Date().toISOString();
       await writeHeartbeat({
         status: "completed", cron, at: startedAt, completedAt,
@@ -127,8 +132,8 @@ export function scheduleAgentAutopilot(cron: string | undefined, env: AgentAutop
 }
 
 /** Runs one bounded batch. A run is a no-op unless explicitly enabled in Worker configuration. */
-export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, now = Date.now()) {
-  const disabled = { enabled: env.ETI_AGENT_AUTOPILOT_ENABLED === "true", mode: "internal_paper_only", liveOrdersAllowed: false };
+export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, now = Date.now(), style: "scalping" | "day_trading" = "day_trading") {
+  const disabled = { enabled: env.ETI_AGENT_AUTOPILOT_ENABLED === "true", mode: "internal_paper_only", liveOrdersAllowed: false, tradingStyle: style };
   if (!disabled.enabled) return skippedResult(env, disabled, "autopilot_disabled", now);
   if (env.ETI_KILL_SWITCH === "true") return skippedResult(env, disabled, "kill_switch_active", now);
   if (!env.ETI_EXECUTION_TOKEN || !env.ETI_EXECUTION_LOG) return skippedResult(env, disabled, "execution_token_or_audit_log_missing", now);
@@ -136,13 +141,13 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
 
   const config = readAutopilotConfig(env);
   const symbols = [...new Set(config.symbols.split(",").map(s => s.trim().toUpperCase()).filter(s => /^[A-Z0-9]{5,20}$/.test(s)))].slice(0, 30);
-  const interval = config.interval;
+  const interval = style === "scalping" ? (env.ETI_AGENT_AUTOPILOT_SCALP_INTERVAL || "1m") : (env.ETI_AGENT_AUTOPILOT_DAY_INTERVAL || config.interval || "15m");
   if (!ALLOWED_INTERVALS.has(interval)) return skippedResult(env, disabled, "invalid_interval", now);
   const maxPerCycle = Math.floor(config.maxPerCycle);
   const minConfidence = config.minConfidence, minAgreement = config.minAgreement;
   const maxPositions = Math.floor(config.maxPositions);
-  const strategies = [...new Set(config.strategies.split(",").map(s => s.trim().toLowerCase()).filter(s => ["scalp", "intraday", "swing", "position"].includes(s)))];
-  const minStrategyAgreement = Math.floor(config.minStrategyAgreement);
+  const strategies = style === "scalping" ? ["scalp"] : ["intraday"];
+  const minStrategyAgreement = 1;
   const minOmniConfidence = config.minOmniConfidence;
   if (!symbols.length) return skippedResult(env, disabled, "no_valid_symbols", now);
   if (!strategies.length || minStrategyAgreement > strategies.length) return skippedResult(env, disabled, "invalid_strategy_configuration", now);
