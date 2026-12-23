@@ -24,6 +24,7 @@ import { fetchProviderData } from "./providers.ts";
 import type { ProviderEnv, ProviderStatus } from "./providers.ts";
 import { loadBinanceTestnetAccount } from "./account.ts";
 import { getAssets as getBitgetAssets, getPositions as getBitgetPositions } from "../bitget/api.ts";
+import { loadOandaAccount, loadOandaMarket } from "../oanda.ts";
 import type { BitgetMarket } from "../bitget/api.ts";
 import { applyFilters, loadBinanceFilters } from "./filters.ts";
 import type { SymbolFilters } from "./filters.ts";
@@ -42,7 +43,7 @@ export interface AgentsDeps { loadMarket?: MarketLoader; loadProviders?: Provide
 
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "*" };
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: HEADERS });
-const SYMBOL = /^[A-Z0-9]{5,20}$/, MAX_BODY = 200_000, TTL = 60 * 60 * 24 * 90;
+const SYMBOL = /^[A-Z0-9_]{5,24}$/, MAX_BODY = 200_000, TTL = 60 * 60 * 24 * 90;
 
 /** Normalize only exchange-reported Bitget balances. Unknown schemas fail closed; no synthetic equity is created. */
 export function normalizeBitgetAgentAccount(market: BitgetMarket, symbol: string, assets: unknown, positions: unknown = []): AccountState | undefined {
@@ -89,6 +90,7 @@ async function bearerOk(req: Request, env: ExecutionEnv): Promise<boolean> {
 
 /** Live read-only market snapshot. Throws AllProvidersFailed if candles cannot be obtained; never substitutes data. */
 export const loadMarket: MarketLoader = async (env, symbol, interval, opts) => {
+  if (opts.provider === "oanda") return loadOandaMarket(env as any, symbol, interval);
   const order = providerOrder(env, opts.provider ?? null), failures: Record<string, string> = {};
   const name = (e: unknown) => (e instanceof AllProvidersFailed ? "all_providers_failed" : e instanceof Error ? e.message : "unknown");
   const kP = getMarketData("klines", { symbol, interval, limit: 300 }, order);
@@ -349,7 +351,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       if (!INTERVALS.includes(interval)) return reply({ error: "invalid_interval", intervals: INTERVALS }, 400);
       const exReq = (body.execution && typeof body.execution === "object" ? body.execution : {}) as ExecutionRequest;
       const askedProvider = request.method === "GET" ? url.searchParams.get("provider") : typeof body.provider === "string" ? body.provider : null;
-      const provider = isExec && exReq.broker === "bitget" ? ((exReq.bitgetMarket ?? "spot").endsWith("futures") ? "bitget_mix" : "bitget") : askedProvider;
+      const provider = isExec && exReq.broker === "bitget" ? ((exReq.bitgetMarket ?? "spot").endsWith("futures") ? "bitget_mix" : "bitget") : isExec && exReq.broker === "oanda" ? "oanda" : askedProvider;
 
       let market: MarketInput;
       try { market = await load(env, symbol, interval, { provider, benchmark }); }
@@ -364,6 +366,10 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         catch { pStatus = [{ provider: "providers", ok: false, latencyMs: 0, fetchedAt: new Date(clock()).toISOString(), detail: "loader_error" }]; }
       }
       let account = parseAccount(body.account), accountNote: string | undefined;
+      if (isExec && exReq.broker === "oanda") {
+        try { account = await loadOandaAccount(env as any); }
+        catch (e) { account = undefined; accountNote = e instanceof Error ? e.message : "oanda_account_unavailable"; }
+      }
       if (isExec && exReq.broker === "bitget") {
         const selectedMarket = (exReq.bitgetMarket ?? "spot") as BitgetMarket;
         try {
@@ -379,7 +385,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         account = { ...(f.account ?? {}), ...(account ?? {}) }; accountNote = f.error;
       }
       const audit = await stored(), maxQty = Number(env.ETI_MAX_ORDER_QUANTITY ?? "100");
-      const result = analyze({ market, supplied: mergeSupplied(pSup, supplied(body)), account, integrity, audit, execution: isExec ? exReq : undefined, maxOrderQuantity: Number.isFinite(maxQty) && maxQty > 0 ? maxQty : undefined, now: clock() });
+      const result = analyze({ market, supplied: mergeSupplied(pSup, supplied(body)), account, integrity, audit, execution: isExec ? exReq : undefined, maxOrderQuantity: exReq.broker === "oanda" ? undefined : Number.isFinite(maxQty) && maxQty > 0 ? maxQty : undefined, now: clock() });
 
       if (!isExec) {
         // D1 writes are opt-in and bearer-authenticated to prevent public analysis requests from exhausting storage.
@@ -407,10 +413,11 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       else if (ticket.broker === "bitget") adjustments.push("Bitget exchange-side symbol precision, minimum size and account constraints are enforced by the Bitget live adapter; unsupported or rejected orders fail closed.");
       else adjustments.push("ETI internal paper uses the portfolio ledger and its own cash/position checks; no exchange is contacted.");
       const liveBitget = ticket.broker === "bitget";
+      const liveOanda = ticket.broker === "oanda";
       const liveOidDigest = liveBitget ? await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ticket.clientOrderId)) : null;
       const liveOid = liveOidDigest ? "eti" + Array.from(new Uint8Array(liveOidDigest).slice(0, 12)).map((v) => v.toString(16).padStart(2, "0")).join("") : null;
-      const liveBody = liveBitget ? { ...ticket, clientOrderId: liveOid, bitgetMarket: ticket.bitgetMarket ?? "spot", leverage: ticket.leverage ?? 1, marginMode: ticket.marginMode ?? "isolated", tradeSide: ticket.tradeSide ?? "open", reduceOnly: ticket.reduceOnly === true, referencePrice: lastPrice, referencePriceTimestamp: market.fetchedAt } : ticket;
-      const order = new Request(new URL(liveBitget ? "/api/orders/live" : "/api/orders", request.url).toString(), { method: "POST", headers: { "content-type": "application/json", authorization: request.headers.get("authorization") ?? "" }, body: JSON.stringify(liveBody) });
+      const liveBody = liveBitget ? { ...ticket, clientOrderId: liveOid, bitgetMarket: ticket.bitgetMarket ?? "spot", leverage: ticket.leverage ?? 1, marginMode: ticket.marginMode ?? "isolated", tradeSide: ticket.tradeSide ?? "open", reduceOnly: ticket.reduceOnly === true, referencePrice: lastPrice, referencePriceTimestamp: market.fetchedAt } : liveOanda ? { ...ticket, clientOrderId: liveOid, referencePrice: lastPrice, referencePriceTimestamp: market.fetchedAt } : ticket;
+      const order = new Request(new URL(liveBitget || liveOanda ? "/api/orders/live" : "/api/orders", request.url).toString(), { method: "POST", headers: { "content-type": "application/json", authorization: request.headers.get("authorization") ?? "" }, body: JSON.stringify(liveBody) });
       const res = await handleExecution(order, env);
       const brokerBody = await res.json().catch(() => ({}));
       const auditPersistence = await record(env, result, res.status === 201).catch(() => "none" as const);

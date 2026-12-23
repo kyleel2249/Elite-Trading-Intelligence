@@ -12,6 +12,7 @@
  */
 import { marketRiskReview } from "./markets.ts";
 import { placeBitgetLiveOrder } from "./bitget/trading.ts";
+import { placeOandaLiveOrder } from "./oanda.ts";
 import { journalExecution, journalRejection } from "./journal/hooks.ts";
 import { readinessForOrder } from "./readiness/api.ts";
 import { authenticate, can, rateLimit, type EnvScope } from "./auth/session.ts";
@@ -45,6 +46,12 @@ export interface ExecutionEnv {
   ETI_BITGET_EGRESS_VERIFIED?: string;
   ETI_BITGET_MAX_LEVERAGE?: string;
   ETI_BITGET_MAX_NOTIONAL_USDT?: string;
+  OANDA_API_TOKEN?: string;
+  OANDA_ACCOUNT_ID?: string;
+  OANDA_ENVIRONMENT?: "live" | "practice";
+  OANDA_LIVE_ENABLED?: string;
+  OANDA_EGRESS_VERIFIED?: string;
+  ETI_OANDA_MAX_UNITS?: string;
   ETI_MAX_ORDER_QUANTITY?: string;
   ETI_KILL_SWITCH?: string;
   /** Seconds in which an identical order from the same actor is refused as an accidental duplicate (default 60, 0 disables). */
@@ -98,6 +105,7 @@ export function executionStatus(env: ExecutionEnv) {
   const bitgetSecret = env.BITGET_API_SECRET || env.BITGET_SECRET_KEY || env.BITGET_SECRET;
   const bitgetPassphrase = env.BITGET_API_PASSPHRASE || env.BITGET_PASSPHRASE;
   const bitgetMissingCredentials = [!bitgetKey ? "API key" : null, !bitgetSecret ? "API secret" : null, !bitgetPassphrase ? "API passphrase" : null].filter(Boolean);
+  const oandaConfigured = !!(env.OANDA_API_TOKEN && env.OANDA_ACCOUNT_ID);
   const bitgetConfigured = bitgetMissingCredentials.length === 0;
   return {
     mode: env.ETI_BITGET_LIVE_ENABLED === "true" && env.ETI_BITGET_EGRESS_VERIFIED === "true" ? "bitget_live_plus_paper_testnet" : "paper_testnet_only",
@@ -107,6 +115,10 @@ export function executionStatus(env: ExecutionEnv) {
     bitget_egress_verified: env.ETI_BITGET_EGRESS_VERIFIED === "true",
     master_execution_token_configured: !!env.ETI_EXECUTION_TOKEN,
     bitget_configured: bitgetConfigured,
+    oanda_live_enabled: env.OANDA_LIVE_ENABLED === "true",
+    oanda_egress_verified: env.OANDA_EGRESS_VERIFIED === "true",
+    oanda_configured: oandaConfigured,
+    oanda_live_available: env.OANDA_LIVE_ENABLED === "true" && env.OANDA_EGRESS_VERIFIED === "true" && oandaConfigured,
     bitget_missing_credentials: bitgetMissingCredentials,
     bitget_max_leverage: Math.min(150, Math.max(1, Number(env.ETI_BITGET_MAX_LEVERAGE || 150))),
     live_flag_ignored: env.ETI_LIVE_TRADING_ENABLED === "true",
@@ -228,8 +240,9 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     if (!auth.master) return reply({ error: "live_requires_master_credentials", message: "Live Bitget orders require the master ETI execution token; short-lived paper/testnet sessions cannot authorise real-money orders." }, 403);
     let liveBody: any;
     try { liveBody = await req.json(); } catch { return reply({ error: "invalid_json" }, 400); }
-    if (liveBody?.broker !== "bitget") return reply({ error: "live_broker_not_supported", message: "Bitget is the only live exchange adapter enabled here. Alpaca Paper, Binance Spot Testnet and ETI Internal Paper remain separate environments." }, 423);
-    return placeBitgetLiveOrder(env as any, liveBody, deps);
+    if (liveBody?.broker === "bitget") return placeBitgetLiveOrder(env as any, liveBody, deps);
+    if (liveBody?.broker === "oanda") return placeOandaLiveOrder(env as any, liveBody, deps);
+    return reply({ error: "live_broker_not_supported", message: "Select a configured live venue adapter. Bitget supports spot/margin/perpetual futures; OANDA supports only instruments listed and tradeable on the connected account." }, 423);
   }
   if (!env.ETI_EXECUTION_LOG) return reply({ error: "audit_log_not_configured", message: "Configure the ETI_EXECUTION_LOG KV binding before submitting orders." }, 503);
   const kv = env.ETI_EXECUTION_LOG as unknown as KVList;
