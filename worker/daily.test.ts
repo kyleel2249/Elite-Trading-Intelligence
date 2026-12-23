@@ -175,6 +175,8 @@ test("API returns the report, caches it, rate-limits refresh and validates input
   t += 30_000; const r3 = await handleDailyReport(req("/api/daily-report?refresh=1"), env, deps), b3: any = await r3.json();
   assert.equal(b3.cache.hit, true); assert.equal(b3.cache.refreshLimited, true); assert.equal(calls, 1);
   t += 61_000; const r4 = await handleDailyReport(req("/api/daily-report?refresh=1"), env, deps); assert.equal((await r4.json() as any).cache.hit, false); assert.equal(calls, 2);
+  const pdf = await handleDailyReport(req("/api/daily-report?format=pdf"), env, deps);
+  assert.equal(pdf.status, 200); assert.match(pdf.headers.get("content-type")!, /application\\/pdf/); assert.match(pdf.headers.get("content-disposition")!, /attachment; filename=.*\\.pdf/); assert.equal((await pdf.arrayBuffer()).byteLength > 100, true);
   const md = await handleDailyReport(req("/api/daily-report?format=markdown"), env, deps);
   assert.equal(md.status, 200); assert.match(md.headers.get("content-type")!, /text\/plain/); assert.match(await md.text(), /^# ETI GLOBAL MARKET INTELLIGENCE/);
   assert.equal((await handleDailyReport(req("/api/daily-report?format=xml"), env, deps)).status, 400);
@@ -195,7 +197,7 @@ test("generation failures are reported, never papered over", async () => {
 test("reports are stored in KV, served by date, and the scheduler generates once per weekday", async () => {
   resetDailyMemo(); const kv = fakeKv(), env: any = { ETI_EXECUTION_LOG: kv }; let calls = 0;
   const deps = (now: number) => ({ collect: async () => { calls++; return data({ now }); }, now: () => now });
-  assert.equal(await runDailyReportCycle({} as any, NOW, deps(NOW)), "no_kv");
+  assert.equal(await runDailyReportCycle({} as any, NOW, deps(NOW)), "no_storage");
   assert.equal(await runDailyReportCycle({ ...env, ETI_DAILY_ENABLED: "false" }, NOW, deps(NOW)), "disabled");
   assert.equal(await runDailyReportCycle(env, Date.parse("2026-11-14T09:00:00Z"), deps(NOW)), "weekend");
   assert.equal(await runDailyReportCycle(env, Date.parse("2026-11-11T03:00:00Z"), deps(NOW)), "too_early");
@@ -212,15 +214,15 @@ test("reports are stored in KV, served by date, and the scheduler generates once
 test("status endpoint reports which inputs are connected without needing live data", async () => {
   const res = await handleDailyReport(req("/api/daily-report/status"), {} as any, { now: () => NOW }), b: any = await res.json();
   assert.equal(res.status, 200); assert.equal(b.submitsOrders, false);
-  assert.match(b.inputs.forex_and_gold, /not connected/); assert.match(b.inputs.equities, /not connected/); assert.match(b.inputs.storage, /no KV/);
+  assert.match(b.inputs.forex_and_gold, /not connected/); assert.match(b.inputs.equities, /not connected/); assert.match(b.inputs.storage, /D1 portfolio database unavailable/);
   assert.equal(b.limits.subrequestBudget, 44); assert.deepEqual(b.limits.watchlist, ["AAPL", "MSFT", "NVDA"]);
 });
 
 test("route wrapper serves /daily and the API and delegates everything else untouched", async () => {
   const app = withDailyReport({ fetch: async (r: Request) => new Response(`base:${new URL(r.url).pathname}`) } as any);
   const page = await app.fetch(req("/daily"), {} as any); assert.equal(page.status, 200); assert.match(page.headers.get("content-type")!, /text\/html/);
-  const html = await page.text(); assert.match(html, /ETI GLOBAL MARKET INTELLIGENCE/); assert.match(html, /\/api\/daily-report/);
-  const script = html.slice(html.indexOf("<script>") + 8, html.indexOf("</script>")); assert.doesNotThrow(() => new Function(script));
+  const html = await page.text(); assert.match(html, /Download latest daily report/); assert.match(html, /\/api\/daily-report\?format=pdf/); assert.match(html, /Download execution log/);
+  assert.doesNotMatch(html, /<script>|Opportunity table|Final market-readiness verdict/);
   assert.equal(await (await app.fetch(req("/api/signals"), {} as any)).text(), "base:/api/signals");
   assert.equal((await app.fetch(req("/api/daily-report/status"), {} as any)).status, 200);
 });
