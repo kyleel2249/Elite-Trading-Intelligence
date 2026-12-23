@@ -1,7 +1,5 @@
 import { handleJournal } from "./api.ts";
 import { journalPage } from "./page.ts";
-import { journalProfilePage } from "./profile.ts";
-import { journalReconcilePage } from "./reconcile-page.ts";
 interface App<E> { fetch(request: Request, env: E): Promise<Response> }
 export function withJournal<E extends Record<string, any>>(base: App<E>): App<E> {
   return { async fetch(request, env) {
