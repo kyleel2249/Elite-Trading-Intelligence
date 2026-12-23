@@ -12,8 +12,12 @@ export const BINDING = "ETI_PORTFOLIO_DB";
 export function patchWrangler(text, name, id) {
   if (text.includes('"' + BINDING + '"')) return text;
   const block = '"d1_databases": [\n    { "binding": "' + BINDING + '", "database_name": "' + name + '", "database_id": "' + id + '", "migrations_dir": "migrations" }\n  ],\n  ';
-  if (!text.includes('"kv_namespaces"')) throw new Error("wrangler.jsonc has no kv_namespaces anchor to insert before");
-  return text.replace('"kv_namespaces"', block + '"kv_namespaces"');
+  const vars = text.indexOf('"vars"');
+  if (vars >= 0) return text.slice(0, vars) + block + text.slice(vars);
+  const end = text.lastIndexOf("}");
+  if (end < 0) throw new Error("wrangler.jsonc root object is not closed");
+  const before = text.slice(0, end).trimEnd().replace(/,$/, "");
+  return before + ",\n  " + block.trimEnd().replace(/,$/, "") + "\n" + text.slice(end);
 }
 /** Pure: pull the database id out of `wrangler d1 create` output (JSON snippet or toml-style line). */
 export function parseDatabaseId(out) {
