@@ -67,3 +67,4 @@ class ResearchEnginesTest {
         BacktestConfig(spreadBpsPerSide = Double.NaN)
     }
 }
+}
