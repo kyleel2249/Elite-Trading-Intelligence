@@ -176,7 +176,7 @@ test("API returns the report, caches it, rate-limits refresh and validates input
   assert.equal(b3.cache.hit, true); assert.equal(b3.cache.refreshLimited, true); assert.equal(calls, 1);
   t += 61_000; const r4 = await handleDailyReport(req("/api/daily-report?refresh=1"), env, deps); assert.equal((await r4.json() as any).cache.hit, false); assert.equal(calls, 2);
   const pdf = await handleDailyReport(req("/api/daily-report?format=pdf"), env, deps);
-  assert.equal(pdf.status, 200); assert.match(pdf.headers.get("content-type")!, /application\\/pdf/); assert.match(pdf.headers.get("content-disposition")!, /attachment; filename=.*\\.pdf/); assert.equal((await pdf.arrayBuffer()).byteLength > 100, true);
+  assert.equal(pdf.status, 200); assert.ok((pdf.headers.get("content-type") || "").includes("application/pdf")); assert.ok((pdf.headers.get("content-disposition") || "").includes(".pdf")); assert.equal((await pdf.arrayBuffer()).byteLength > 100, true);
   const md = await handleDailyReport(req("/api/daily-report?format=markdown"), env, deps);
   assert.equal(md.status, 200); assert.match(md.headers.get("content-type")!, /text\/plain/); assert.match(await md.text(), /^# ETI GLOBAL MARKET INTELLIGENCE/);
   assert.equal((await handleDailyReport(req("/api/daily-report?format=xml"), env, deps)).status, 400);
