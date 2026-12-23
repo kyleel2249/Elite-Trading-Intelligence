@@ -41,10 +41,8 @@ class ResearchEnginesTest {
         assertEquals(50.0, result.winRatePct, 0.001)
         assertEquals(0.0, result.expectancyPct, 0.001)
     }
-}
 
-
-@Test fun backtestCostModelAppliesSpreadFundingAndPartialFillExposure() {
+    @Test fun backtestCostModelAppliesSpreadFundingAndPartialFillExposure() {
     val bars = (0..80).map { i ->
         val close = 100.0 + i * 0.35
         MarketBar(i * 900_000L, close - 0.1, close + 0.5, close - 0.5, close, 100.0)
@@ -60,7 +58,8 @@ class ResearchEnginesTest {
     assertTrue(conservative.endingEquity < baseline.endingEquity)
 }
 
-@Test fun backtestRejectsInvalidFillAndCostAssumptions() {
+
+    @Test fun backtestRejectsInvalidFillAndCostAssumptions() {
     assertThrows(IllegalArgumentException::class.java) {
         BacktestConfig(assumedFillFraction = 0.0)
     }
