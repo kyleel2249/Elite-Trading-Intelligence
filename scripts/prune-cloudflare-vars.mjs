@@ -36,7 +36,7 @@ const config = JSON.parse(configText.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(
 for (const name of Object.keys(config.vars ?? {})) used.add(name);
 const removed = bindings.filter(b => ["plain_text", "json"].includes(b.type) && !used.has(b.name));
 const kept = bindings.filter(b => !removed.includes(b));
-const total = kept.length;
+const total = kept.filter(b => ["plain_text", "json", "secret_text"].includes(b.type)).length;
 console.log(JSON.stringify({ worker: scriptName, before: bindings.length, after: total, removedUnusedPlaintextBindings: removed.map(b => b.name), preservedSecrets: kept.filter(b => b.type === "secret_text").length }));
 if (total > 64) throw new Error(`Cloudflare Workers Free binding limit still exceeded after safe pruning: ${total}/64. No used binding or secret was removed.`);
 if (!removed.length) {

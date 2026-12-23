@@ -8,6 +8,7 @@ on:
       - "worker/**"
       - "app/**"
       - "wrangler.jsonc"
+      - "scripts/prune-cloudflare-vars.mjs"
       - "migrations/**"
       - "package.json"
       - "package-lock.json"
