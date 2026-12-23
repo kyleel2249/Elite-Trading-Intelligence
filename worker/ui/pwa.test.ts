@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { PWA_ICON, PWA_JS, PWA_MANIFEST, PWA_SERVICE_WORKER, withPwa } from "./pwa.ts";
 
-test("PWA manifest is installable and defines the ETI standalone app", () => {
+test("PWA manifest is installable and defines the Sigmael standalone app", () => {
   const manifest = JSON.parse(PWA_MANIFEST);
-  assert.equal(manifest.name, "ETI — Elite Trading Intelligence");
-  assert.equal(manifest.short_name, "ETI");
+  assert.equal(manifest.name, "Sigmael Auto Trade");
+  assert.equal(manifest.short_name, "Sigmael");
   assert.equal(manifest.display, "standalone");
   assert.equal(manifest.scope, "/");
   assert.equal(manifest.theme_color, "#080d16");
