@@ -57,6 +57,18 @@ data class NativeCouncilSummary(
     val generatedAt: String?
 )
 
+data class NativeAgentMemory(
+    val durable: Boolean,
+    val total: Int,
+    val buy: Int,
+    val sell: Int,
+    val noTrade: Int,
+    val executedPaper: Int,
+    val averageConfidence: Double,
+    val latestAtMillis: Long?,
+    val symbol: String?
+)
+
 data class NativeDashboard(
     val ticker: NativeMarketTicker?,
     val candles: List<NativeCandle>,
@@ -65,7 +77,8 @@ data class NativeDashboard(
     val warnings: List<String>,
     val timeframeCandles: Map<String, List<NativeCandle>> = emptyMap(),
     val receivedAtMillis: Long = System.currentTimeMillis(),
-    val council: NativeCouncilSummary? = null
+    val council: NativeCouncilSummary? = null,
+    val agentMemory: NativeAgentMemory? = null
 )
 
 /**
@@ -193,6 +206,28 @@ class WorkerApiClient(
             null
         }
 
+        val memoryResponse = request("/api/agents/insights?symbol=" + enc(symbol))
+        val agentMemory = if (memoryResponse.code in 200..299) {
+            runCatching {
+                val root = JSONObject(memoryResponse.body)
+                val summary = root.optJSONObject("summary") ?: JSONObject()
+                NativeAgentMemory(
+                    durable = root.optBoolean("durable", false),
+                    total = summary.optInt("total", 0).coerceAtLeast(0),
+                    buy = summary.optInt("buy", 0).coerceAtLeast(0),
+                    sell = summary.optInt("sell", 0).coerceAtLeast(0),
+                    noTrade = summary.optInt("noTrade", 0).coerceAtLeast(0),
+                    executedPaper = summary.optInt("executedPaper", 0).coerceAtLeast(0),
+                    averageConfidence = summary.optDouble("averageConfidence", 0.0).coerceIn(0.0, 1.0),
+                    latestAtMillis = if (summary.isNull("latestAt")) null else summary.optLong("latestAt"),
+                    symbol = summary.optString("symbol").takeIf { it.isNotBlank() && it != "null" }
+                )
+            }.getOrElse { warnings += "Agent memory summary could not be parsed."; null }
+        } else {
+            warnings += "Agent memory summary unavailable (HTTP ${memoryResponse.code})."
+            null
+        }
+
         val providerResponse = request("/api/market/providers")
         val providers = if (providerResponse.code in 200..299) {
             runCatching {
@@ -214,7 +249,7 @@ class WorkerApiClient(
             emptyList()
         }
 
-        NativeDashboard(ticker, candles, agents, providers, warnings, timeframeCandles, council = council)
+        NativeDashboard(ticker, candles, agents, providers, warnings, timeframeCandles, council = council, agentMemory = agentMemory)
     }
 
     private data class HttpResult(val code: Int, val body: String, val provider: String?)
