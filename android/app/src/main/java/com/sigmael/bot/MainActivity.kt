@@ -157,7 +157,7 @@ private fun NativeTopBar(connection: ApiConnectivity, onRefresh: () -> Unit) {
 }
 
 @Composable
-private fun HomeScreen(connection: ConnectionState, checking: Boolean, onRefresh: () -> Unit) {
+private fun HomeScreen(connection: ApiConnectivity, checking: Boolean, onRefresh: () -> Unit) {
     Eyebrow("OVERVIEW")
     Text("Your trading command centre", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Color.White)
     Spacer(Modifier.height(6.dp))
@@ -202,7 +202,7 @@ private fun TradeScreen() {
 }
 
 @Composable
-private fun AgentsScreen(connection: ConnectionState) {
+private fun AgentsScreen(connection: ApiConnectivity) {
     Eyebrow("INTELLIGENCE")
     Text("Agent council", fontSize = 25.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(8.dp))
