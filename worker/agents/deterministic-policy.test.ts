@@ -1,0 +1,46 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+
+test("runtime remains LLM-free: no hosted model SDKs or inference endpoints", () => {
+  const packageJson = JSON.parse(read("../../package.json"));
+  const requirements = read("../../requirements.txt").toLowerCase();
+  const dependencies = Object.keys({
+    ...(packageJson.dependencies ?? {}),
+    ...(packageJson.devDependencies ?? {}),
+  }).map((name) => name.toLowerCase());
+  const forbiddenPackages = /^(openai|@anthropic-ai\/sdk|anthropic|@google\/generative-ai|google-generativeai|litellm|langchain|langchain-openai)$/;
+  assert.deepEqual(dependencies.filter((name) => forbiddenPackages.test(name)), []);
+  for (const line of requirements.split(/\r?\n/)) {
+    const name = line.trim().split(/[<=>~![]/)[0];
+    assert.equal(forbiddenPackages.test(name), false, "Python requirements must not add an LLM client");
+  }
+
+  const runtimeFiles = [
+    "../../worker/agents",
+    "../../worker/analysis",
+  ];
+  const sources = runtimeFiles.map((path) => {
+    const { readdirSync, statSync } = require("node:fs");
+    const visit = (dir: string): string[] => readdirSync(new URL(dir, import.meta.url), { withFileTypes: true })
+      .flatMap((entry: any) => entry.isDirectory()
+        ? visit(dir + "/" + entry.name)
+        : /\.(ts|tsx)$/.test(entry.name) ? [readFileSync(new URL(dir + "/" + entry.name, import.meta.url), "utf8")] : []);
+    return visit(path).join("\n");
+  }).join("\n");
+  assert.doesNotMatch(sources, /https?:\/\/(api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com)\b/i);
+  assert.doesNotMatch(sources, /from\s+["'](?:openai|@anthropic-ai\/sdk|@google\/generative-ai)["']/i);
+});
+
+test("agent automation is structurally paper-only until a separately tested live controller exists", () => {
+  const autopilot = read("./autopilot.ts");
+  const runtime = read("./health.ts");
+  assert.match(autopilot, /mode:\s*"internal_paper_only"/);
+  assert.match(autopilot, /broker:\s*"eti_paper"/);
+  assert.match(autopilot, /liveOrdersAllowed:\s*false/);
+  assert.doesNotMatch(autopilot, /\/api\/orders\/live/);
+  assert.match(runtime, /mode:\s*"internal_paper_only"/);
+  assert.match(runtime, /liveOrdersAllowed:\s*false/);
+});
