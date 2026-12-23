@@ -6,6 +6,8 @@ import { AGENT_FLOOR_CSS, AGENT_FLOOR_JS } from "./agents/floor.ts";
 import { bitgetLimits } from "./bitget/limits.ts";
 import { withDefaultVars } from "./config/defaults.ts";
 import { withD1KvCompatibility } from "./storage/d1-kv.ts";
+import { commandCentre } from "./trade-desk/command.ts";
+import { COMMAND_CSS, COMMAND_JS } from "./trade-desk/command-ui.ts";
 import { CONTROL_KEY, liveBlockers, overrides, parseControl, readControl, styleForCron } from "./trade-desk/control.ts";
 import { TRADE_DESK_CSS, TRADE_DESK_JS } from "./trade-desk/ui.ts";
 
@@ -76,6 +78,7 @@ export default {
   async fetch(request: Request, env: any): Promise<Response> {
     const url = new URL(request.url), path = url.pathname;
     if (path === "/api/autotrade") return autotrade(request, env);
+    if (path === "/api/command") return commandCentre(request, full(env));
     if (path === "/api/trade-desk/limits") {
       const symbol = String(url.searchParams.get("symbol") ?? "").toUpperCase();
       if (!/^[A-Z0-9]{5,20}$/.test(symbol)) return reply({ error: "invalid_symbol" }, 400);
@@ -84,13 +87,15 @@ export default {
     }
     if (path === "/trade-desk.js") return asset(TRADE_DESK_JS, "application/javascript");
     if (path === "/trade-desk.css") return asset(TRADE_DESK_CSS, "text/css");
+    if (path === "/command.js") return asset(COMMAND_JS, "application/javascript");
+    if (path === "/command.css") return asset(COMMAND_CSS, "text/css");
     if (path === "/agent-floor.js") return asset(AGENT_FLOOR_JS, "application/javascript");
     if (path === "/agent-floor.css") return asset(AGENT_FLOOR_CSS, "text/css");
     const response: Response = await main.fetch(request, env);
     const desk = path === "/terminal", floor = desk || ["/", "/pro", "/agents", "/agents/"].includes(path);
     if (!floor || !/^text\/html/i.test(response.headers.get("content-type") || "")) return response;
-    const styles = '<link rel="stylesheet" href="/agent-floor.css">' + (desk ? '<link rel="stylesheet" href="/trade-desk.css">' : "");
-    const scripts = '<script src="/agent-floor.js" defer></script>' + (desk ? '<script src="/trade-desk.js"></script>' : "");
+    const styles = '<link rel="stylesheet" href="/agent-floor.css">' + (desk ? '<link rel="stylesheet" href="/trade-desk.css"><link rel="stylesheet" href="/command.css">' : "");
+    const scripts = '<script src="/agent-floor.js" defer></script>' + (desk ? '<script src="/trade-desk.js"></script><script src="/command.js"></script>' : "");
     // The last </body> is the page's own: inline scripts may contain the same text earlier.
     let html = (await response.text()).replace("</head>", styles + "</head>");
     const end = html.lastIndexOf("</body>");

@@ -1,0 +1,21 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import entry from "./entry.ts";
+import { COMMAND_JS } from "./trade-desk/command-ui.ts";
+import { MemoryKV } from "./algo/kv.ts";
+
+const env = () => ({ ETI_EXECUTION_LOG: new MemoryKV(), ETI_OPEN_TRADING: "true" }) as any;
+
+test("terminal loads the command centre and its script parses", async () => {
+  assert.doesNotThrow(() => new Function(COMMAND_JS));
+  const page = await entry.fetch(new Request("https://x.test/terminal"), env());
+  assert.match(await page.text(), /\/command\.js/);
+});
+
+test("anonymous callers cannot read or change the live account", async () => {
+  const state: any = await (await entry.fetch(new Request("https://x.test/api/command?mode=live"), env())).json();
+  assert.equal(state.book.locked, true);
+  assert.equal(state.book.positions, undefined);
+  const close = await entry.fetch(new Request("https://x.test/api/command", { method: "POST", body: JSON.stringify({ action: "close", symbol: "BTCUSDT" }) }), env());
+  assert.equal(close.status, 401);
+});
