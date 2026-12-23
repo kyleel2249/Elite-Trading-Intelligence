@@ -88,6 +88,19 @@ export async function placeOandaLiveOrder(env:OandaEnv,body:any,deps:OandaDeps={
  const units=Math.floor(qty*Math.pow(10,precision))/Math.pow(10,precision);
  if(!(units>=num(spec.minimumTradeSize??0))||units<=0)return respond({ok:false,error:"below_instrument_minimum",minimum:num(spec.minimumTradeSize??0)},422);
  if(Number.isFinite(num(spec.maximumOrderUnits))&&units>num(spec.maximumOrderUnits))return respond({ok:false,error:"instrument_maximum_units_exceeded",maximum:num(spec.maximumOrderUnits)},422);
+ // Never add a second same-instrument exposure or duplicate pending order from a repeated dashboard submission.
+ try{
+  const [positionState,orderState]=await Promise.all([
+   request(env,`/v3/accounts/${account}/openPositions`,{},deps),
+   request(env,`/v3/accounts/${account}/openOrders`,{},deps),
+  ]);
+  const openPosition=(positionState.positions??[]).some((p:any)=>p.instrument===instrument&&(Number(p.long?.units??0)!==0||Number(p.short?.units??0)!==0));
+  const pendingOrder=(orderState.orders??[]).some((o:any)=>o.instrument===instrument);
+  if(openPosition||pendingOrder){
+   await kv.put("exec:live:blocked:"+at+":"+oid,json({outcome:"blocked",broker:"oanda",symbol:instrument,reason:openPosition?"oanda_position_already_open":"oanda_order_already_open",at,executionSource:source}),{expirationTtl:90*86400});
+   return respond({ok:false,error:openPosition?"oanda_position_already_open":"oanda_order_already_open",broker_contacted:false},409);
+  }
+ }catch(e){return respond({ok:false,error:"oanda_open_exposure_check_failed",message:e instanceof Error?e.message:"open exposure check failed",broker_contacted:false},503);}
  const stop=num(body?.plan?.stop),target=num(body?.plan?.tp1);
  if(!(stop>0&&target>0))return respond({ok:false,error:"protective_levels_required",broker_contacted:false},400);
  if(side==="buy"?(stop>=reference||target<=reference):(stop<=reference||target>=reference))return respond({ok:false,error:"invalid_protective_level_direction",broker_contacted:false},400);
