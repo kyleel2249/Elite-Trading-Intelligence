@@ -201,6 +201,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   const livePositionSymbols = new Set(livePositions.map((p: any) => String(p.symbol ?? "").toUpperCase()));
   const liveUnknownOpenRisk = livePositions.some((p: any) => !(Number(p.stopLossPrice ?? p.stopLoss ?? p.presetStopLossPrice ?? p.stopLossPx ?? 0) > 0));
   const liveOrderSymbols = new Set(liveState.orders.filter((o: any) => Number(o.leavesQty ?? o.qty ?? 0) > 0).map((o: any) => String(o.symbol ?? "").toUpperCase()));
+  const liveActiveSymbols = new Set([...livePositionSymbols, ...liveOrderSymbols]);
   const slot = autopilotSlot(style, now);
   const outcomes: any[] = [];
   let submitted = 0;
@@ -320,7 +321,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         await env.ETI_EXECUTION_LOG.put(liveLock, clientOrderId, { expirationTtl: 55 });
         if (livePositionSymbols.has(symbol)) { outcomes.push({ symbol, status: "skipped", reason: "live_position_already_open", council: councilSummary, strategies: strategyResults }); continue; }
         if (liveOrderSymbols.has(symbol)) { outcomes.push({ symbol, status: "skipped", reason: "live_order_already_open", council: councilSummary, strategies: strategyResults }); continue; }
-        if (livePositionSymbols.size + submitted >= maxPositions) { outcomes.push({ symbol, status: "skipped", reason: "max_live_positions", council: councilSummary, strategies: strategyResults }); continue; }
+        if (liveActiveSymbols.size + submitted >= maxPositions) { outcomes.push({ symbol, status: "skipped", reason: "max_live_positions", council: councilSummary, strategies: strategyResults }); continue; }
       } else {
         if (!account) { outcomes.push({ symbol, status: "blocked", reason: "paper_account_unavailable", council: councilSummary, strategies: strategyResults }); continue; }
         if (activeOrders.some((o: any) => o.symbol === symbol)) { outcomes.push({ symbol, status: "skipped", reason: "active_order_already_exists", council: councilSummary, strategies: strategyResults }); continue; }
