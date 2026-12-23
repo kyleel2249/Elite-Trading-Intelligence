@@ -231,7 +231,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
           summary: { total: 0, buy: 0, sell: 0, noTrade: 0, executedPaper: 0, averageConfidence: 0, latestAt: null, symbol: symbol ?? null },
         }, 200);
         try {
-          const summary = await summarizeAgentMemory(env.ETI_PORTFOLIO_DB, { symbol });
+          const summary = await summarizeAgentMemory(env.ETI_PORTFOLIO_DB, { symbol, since: clock() - 30 * 24 * 60 * 60 * 1000 });
           return reply({ schema: "eti.agent.memory.summary/1", durable: true, windowDays: 30, summary });
         } catch {
           return reply({ error: "agent_memory_unavailable", durable: false }, 503);
