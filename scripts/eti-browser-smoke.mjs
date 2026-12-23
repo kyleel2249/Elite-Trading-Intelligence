@@ -11,6 +11,8 @@ try {
   ]) {
     const context = await browser.newContext({ viewport: profile.viewport, isMobile: !!profile.isMobile, hasTouch: !!profile.hasTouch, deviceScaleFactor: profile.isMobile ? 2 : 1 });
     const page = await context.newPage();
+    // Some Linux browsers report a POSIX tag that Intl rejects; the charts must still render.
+    if (profile.isMobile) await page.addInitScript(() => Object.defineProperty(navigator, "language", { get: () => "en-US@posix" }));
     const pageErrors = [];
     page.on("pageerror", error => pageErrors.push(error.message));
     const response = await page.goto(base + "/terminal", { waitUntil: "domcontentloaded", timeout: 60000 });
