@@ -17,7 +17,7 @@ ETI's optional LLM integration is an **advisory evidence-review layer** over the
 
    Set `ETI_LLM_MODEL` as a non-secret Worker variable in `wrangler.jsonc` or the Cloudflare dashboard Variables and Secrets UI. The default model is `claude-sonnet-5-5`; use a model ID enabled for the Anthropic API account.
 
-4. Ensure the existing `ETI_EXECUTION_LOG` KV binding and `ETI_EXECUTION_TOKEN` secret are configured. KV is required for response caching, usage accounting and the hourly spend cap.
+4. Ensure `ETI_PORTFOLIO_DB` (D1) and the `ETI_EXECUTION_TOKEN` secret are configured. Response caching, usage accounting and the hourly spend cap use the D1-backed compatibility store; no KV binding is required.
 5. Deploy the Worker, open **AI Agents** at `/agents`, enter the execution/audit bearer token, then choose **Run LLM evidence review**. The **LLM usage** control reports the last seven days.
 
 For local development, copy `.dev.vars.example` to `.dev.vars` and set the Anthropic key locally. Never commit `.dev.vars`.
@@ -27,7 +27,7 @@ For local development, copy `.dev.vars.example` to `.dev.vars` and set the Anthr
 - `POST /api/agents/brief` — authenticated, metered fresh market analysis plus advisory LLM review. JSON body accepts `symbol`, `interval`, and optional `providers: false`.
 - `GET /api/llm/usage` — authenticated seven-day usage and cache statistics.
 
-Both endpoints require `Authorization: Bearer <ETI_EXECUTION_TOKEN>`. The review route also requires `ANTHROPIC_API_KEY`, the KV binding, and remaining hourly quota. The default hourly cap is 20; override with `ETI_LLM_MAX_PER_HOUR`. Input budget and cache TTL are controlled by `ETI_LLM_MAX_INPUT_TOKENS` and `ETI_LLM_CACHE_TTL`.
+Both endpoints require `Authorization: Bearer <ETI_EXECUTION_TOKEN>`. The review route also requires `ANTHROPIC_API_KEY`, the D1-backed compatibility store, and remaining hourly quota. The default hourly cap is 20; override with `ETI_LLM_MAX_PER_HOUR`. Input budget and cache TTL are controlled by `ETI_LLM_MAX_INPUT_TOKENS` and `ETI_LLM_CACHE_TTL`.
 
 ## Safety and operational behaviour
 
@@ -35,7 +35,7 @@ Both endpoints require `Authorization: Bearer <ETI_EXECUTION_TOKEN>`. The review
 - Its output is parsed against a strict schema; unknown agent IDs and unknown keys are discarded. Invalid output, provider errors and timeouts fail closed as an unavailable review.
 - The LLM result is not merged into the Commander decision, Risk Manager, sizing, autopilot or execution ticket. It cannot create, modify or submit orders.
 - Deterministic analysis remains available when the Anthropic key is absent or the provider is unavailable.
-- Usage records and response cache are best-effort KV records; the hourly cap is the request-spend guard. KV does not provide atomic increments, so simultaneous requests can race. Use provider-side billing limits/alerts as an additional cost control.
+- Usage records and response cache are best-effort D1 records; the hourly cap is the request-spend guard. The current usage counter is best-effort and simultaneous requests may race; retain provider-side billing limits and alerts as an additional cost control. Use provider-side billing limits/alerts as an additional cost control.
 - A configured API key alone does not prove the model is enabled, funded or reachable. Validate by running a live review and checking its response and usage record.
 
 The LLM is not a source of guaranteed profitable trades. Evaluate any strategy using out-of-sample backtests and paper trading with realistic fees, slippage and funding before considering execution changes.
