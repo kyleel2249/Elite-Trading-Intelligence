@@ -48,6 +48,15 @@ data class NativeProvider(
     val lastSuccessAt: String?
 )
 
+data class NativeCouncilSummary(
+    val action: String,
+    val confidence: Double,
+    val rationale: List<String>,
+    val vetoedBy: String?,
+    val reports: List<String>,
+    val generatedAt: String?
+)
+
 data class NativeDashboard(
     val ticker: NativeMarketTicker?,
     val candles: List<NativeCandle>,
@@ -55,7 +64,8 @@ data class NativeDashboard(
     val providers: List<NativeProvider>,
     val warnings: List<String>,
     val timeframeCandles: Map<String, List<NativeCandle>> = emptyMap(),
-    val receivedAtMillis: Long = System.currentTimeMillis()
+    val receivedAtMillis: Long = System.currentTimeMillis(),
+    val council: NativeCouncilSummary? = null
 )
 
 /**
@@ -145,6 +155,44 @@ class WorkerApiClient(
             emptyList()
         }
 
+        val councilResponse = request("/api/agents/analyze?symbol=" + enc(symbol) + "&interval=15m")
+        val council = if (councilResponse.code in 200..299) {
+            runCatching {
+                val root = JSONObject(councilResponse.body)
+                val decision = root.optJSONObject("decision") ?: JSONObject()
+                val rationaleJson = decision.optJSONArray("rationale") ?: JSONArray()
+                val rationale = buildList {
+                    for (i in 0 until rationaleJson.length()) {
+                        val item = rationaleJson.opt(i)
+                        if (item is String && item.isNotBlank()) add(item.take(240))
+                        else if (item is JSONObject) add(item.optString("reason", item.optString("detail")).take(240))
+                    }
+                }.take(8)
+                val reportsJson = root.optJSONArray("reports") ?: JSONArray()
+                val reports = buildList {
+                    for (i in 0 until reportsJson.length()) {
+                        val item = reportsJson.optJSONObject(i) ?: continue
+                        val name = item.optString("agent")
+                        val status = item.optString("status")
+                        val stance = item.optString("stance")
+                        val summary = item.optString("summary")
+                        if (name.isNotBlank()) add("$name · $status · $stance" + if (summary.isNotBlank()) " — ${summary.take(180)}" else "")
+                    }
+                }.take(12)
+                NativeCouncilSummary(
+                    action = decision.optString("action", "NO_TRADE").take(24),
+                    confidence = decision.optDouble("confidence", 0.0).coerceIn(0.0, 1.0),
+                    rationale = rationale,
+                    vetoedBy = decision.optString("vetoedBy").takeIf { it.isNotBlank() && it != "null" },
+                    reports = reports,
+                    generatedAt = root.optString("generatedAt").takeIf { it.isNotBlank() && it != "null" }
+                )
+            }.getOrElse { warnings += "Agent council response could not be parsed."; null }
+        } else {
+            warnings += "Agent council analysis unavailable (HTTP ${councilResponse.code})."
+            null
+        }
+
         val providerResponse = request("/api/market/providers")
         val providers = if (providerResponse.code in 200..299) {
             runCatching {
@@ -166,7 +214,7 @@ class WorkerApiClient(
             emptyList()
         }
 
-        NativeDashboard(ticker, candles, agents, providers, warnings, timeframeCandles)
+        NativeDashboard(ticker, candles, agents, providers, warnings, timeframeCandles, council = council)
     }
 
     private data class HttpResult(val code: Int, val body: String, val provider: String?)
