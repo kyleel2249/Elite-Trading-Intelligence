@@ -156,6 +156,8 @@ jobs:
             });'
 
       - name: Sync DataX Pages integration secret and redeploy production
+        id: sync_datax_pages
+        continue-on-error: true
         shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -210,7 +212,12 @@ jobs:
           test "$ready" -eq 1 || { echo "::error::Timed out waiting for the DataX Pages production deployment to finish."; exit 1; }
           echo "DataX Pages production deployment completed after synchronizing the shared integration secret."
 
+      - name: Report optional DataX Pages deployment failure
+        if: steps.sync_datax_pages.outcome == 'failure'
+        run: echo '::warning::DataX Pages deployment did not complete. The ETI Worker remains independently deployed; DataX integration verification is skipped and the integration remains unavailable until the external Pages deployment is repaired.'
+
       - name: Verify signed DataX production integration
+        if: steps.sync_datax_pages.outcome == 'success'
         shell: bash
         env:
           DATAX_API_URL: ${{ vars.DATAX_API_URL }}
