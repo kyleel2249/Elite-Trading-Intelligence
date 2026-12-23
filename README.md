@@ -106,7 +106,9 @@ curl -X POST localhost:8000/api/trading/order \
 
 ## Sigmael Android app
 
-An Android WebView client is provided under `android/` and uses the same Cloudflare Worker API as the PWA. The Android client uses public/read-only Worker APIs and does not require user login. Broker credentials and execution authority remain server-side; do not embed them in the APK.
+The native Android client under `android/` uses the same Cloudflare Worker API as the PWA and needs no user login. Its **Trade** tab places demo or live orders from the phone, manages trading pairs, and starts or stops agent auto-trade (scalping 1m, day trading 15m). Live orders and agent control require the ETI execution token, which is typed in and never stored. Broker credentials stay server-side; do not embed them in the APK. The **Update** button downloads and installs the newest signed release inside the app.
+
+The same controls are on the web terminal at `/terminal`.
 
 ## Bybit integration
 

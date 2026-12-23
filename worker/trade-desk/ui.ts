@@ -1,6 +1,7 @@
 export const TRADE_DESK_CSS = `
 .td{margin:8px 0;padding:12px;background:#161a1e;border:1px solid #2b3139;border-radius:6px;display:grid;gap:10px}
 .td h2{font-size:14px;margin:0}.td-row{display:flex;gap:6px;flex-wrap:wrap;align-items:end}.td-row>*{flex:1 1 130px}
+.td button:disabled{opacity:.4}
 .td button,.td input,.td select{min-height:44px;font-size:16px!important}
 .td .on{background:#f0b90b!important;color:#111!important}.td .live.on{background:#f6465d!important;color:#fff!important}
 .td .buy{background:#0ecb81!important;color:#07130e!important;font-weight:700}.td .sell{background:#f6465d!important;color:#fff!important;font-weight:700}
@@ -12,7 +13,7 @@ export const TRADE_DESK_CSS = `
 `;
 export const TRADE_DESK_JS = `(function(){
 "use strict";
-var $=function(id){return document.getElementById(id)},mode="demo",pairs=["BTCUSDT","ETHUSDT","SOLUSDT"],active="BTCUSDT",busy=false;
+var $=function(id){return document.getElementById(id)},mode="demo",pairs=["BTCUSDT","ETHUSDT","SOLUSDT"],active="BTCUSDT",busy=false,armed=false;
 var box=document.createElement("section");box.className="td";box.id="trade-desk";
 box.innerHTML='<h2>Order entry &amp; auto-trade</h2>'
 +'<div class="td-row"><button id="td-demo" class="on">DEMO</button><button id="td-live" class="live">LIVE</button></div>'
@@ -20,7 +21,8 @@ box.innerHTML='<h2>Order entry &amp; auto-trade</h2>'
 +'<div class="td-row"><label>Style<select id="td-style"><option value="day_trading">Day trading (15m)</option><option value="scalping">Scalping (1m)</option></select></label><label>Order type<select id="td-type"><option value="market">Market</option><option value="limit">Limit</option></select></label></div>'
 +'<div class="td-row"><label>Quantity (base asset)<input id="td-qty" inputmode="decimal"></label><label>Limit price<input id="td-price" inputmode="decimal" disabled></label><label>Stop loss<input id="td-sl" inputmode="decimal"></label><label>Take profit<input id="td-tp" inputmode="decimal"></label></div>'
 +'<input id="td-token" type="password" autocomplete="off" placeholder="Execution token (needed for live and auto-trade; not saved)" aria-label="Execution token">'
-+'<div class="td-row"><button id="td-buy" class="buy">Buy</button><button id="td-sell" class="sell">Sell</button></div>'
++'<button id="td-arm" aria-pressed="false">Enable order entry</button>'
++'<div class="td-row"><button id="td-buy" class="buy" disabled>Buy</button><button id="td-sell" class="sell" disabled>Sell</button></div>'
 +'<div class="td-row"><label class="td-check"><input type="checkbox" id="td-scalp">Auto scalping</label><label class="td-check"><input type="checkbox" id="td-day" checked>Auto day trading</label></div>'
 +'<div class="td-row"><button id="td-start" class="buy">Start auto-trade</button><button id="td-run">Run agents now</button><button id="td-stop" class="sell">Stop</button></div>'
 +'<p id="td-status" class="td-out">Loading agent status…</p><p id="td-out" class="td-out" role="status" aria-live="polite"></p>';
@@ -28,12 +30,13 @@ function out(t){$("td-out").textContent=t}
 function chips(){$("td-pairs").replaceChildren.apply($("td-pairs"),pairs.map(function(p){var w=document.createElement("span"),b=document.createElement("button"),x=document.createElement("button");b.textContent=p;b.className=p===active?"on":"";b.onclick=function(){select(p)};x.textContent="×";x.setAttribute("aria-label","Remove "+p);x.onclick=function(){if(pairs.length<2)return;pairs=pairs.filter(function(q){return q!==p});if(active===p)select(pairs[0]);else chips()};w.append(b,x);return w}))}
 function chart(){var s=$("tt-symbol"),i=$("tt-interval"),l=$("tt-load");if(!s||!i||!l)return;s.value=active;i.value=$("td-style").value==="scalping"?"1m":"15m";i.dispatchEvent(new Event("change"))}
 function select(p){active=p;chips();chart()}
-function setMode(m){mode=m;$("td-demo").classList.toggle("on",m==="demo");$("td-live").classList.toggle("on",m==="live");out(m==="live"?"LIVE: real money on Bitget USDT futures. Stop loss and take profit are required.":"DEMO: simulated fills only; no exchange is contacted.")}
+function arm(on){armed=on;var b=$("td-arm");b.classList.toggle("on",on);b.setAttribute("aria-pressed",String(on));b.textContent=on?"Order entry ENABLED · tap to lock":"Enable order entry";$("td-buy").disabled=$("td-sell").disabled=!on}
+function setMode(m){if(m!==mode)arm(false);mode=m;$("td-demo").classList.toggle("on",m==="demo");$("td-live").classList.toggle("on",m==="live");out(m==="live"?"LIVE: real money on Bitget USDT futures. Stop loss and take profit are required.":"DEMO: simulated fills only; no exchange is contacted.")}
 async function call(url,body,token){var h={"content-type":"application/json"};if(token)h.authorization="Bearer "+$("td-token").value.trim();var r=await fetch(url,{method:body?"POST":"GET",headers:h,credentials:"same-origin",cache:"no-store",body:body?JSON.stringify(body):undefined});var j=await r.json().catch(function(){return{}});if(!r.ok&&r.status!==202)throw new Error(j.message||j.error||"HTTP "+r.status);return j}
 function id(){var a=crypto.getRandomValues(new Uint8Array(12));return "eti"+Array.from(a,function(v){return v.toString(16).padStart(2,"0")}).join("")}
 function positive(n){var v=Number($(n).value);return v>0?v:null}
 async function order(side){
- if(busy)return;var qty=positive("td-qty"),type=$("td-type").value,price=positive("td-price"),sl=positive("td-sl"),tp=positive("td-tp"),sym=active,m=mode;
+ if(busy||!armed)return;var qty=positive("td-qty"),type=$("td-type").value,price=positive("td-price"),sl=positive("td-sl"),tp=positive("td-tp"),sym=active,m=mode;
  if(!qty){out("Enter a quantity.");return}if(type==="limit"&&!price){out("Enter a limit price.");return}
  if(m==="live"&&(!sl||!tp||!$("td-token").value)){out("Live orders need the execution token, stop loss and take profit.");return}
  busy=true;
@@ -69,6 +72,7 @@ function mount(){
  var after=document.querySelector(".tt-ticker");if(!after)return;after.after(box);chips();
  var jump=document.createElement("button");jump.className="td-jump td-jump-btn tt-btn";jump.textContent="Trade / Auto-trade";jump.onclick=function(){box.scrollIntoView({behavior:"smooth"})};document.body.append(jump);
  $("td-demo").onclick=function(){setMode("demo")};$("td-live").onclick=function(){setMode("live")};
+ $("td-arm").onclick=function(){arm(!armed)};
  $("td-buy").onclick=function(){order("buy")};$("td-sell").onclick=function(){order("sell")};
  $("td-type").onchange=function(){$("td-price").disabled=this.value!=="limit"};$("td-style").onchange=chart;
  $("td-add-btn").onclick=function(){var p=$("td-add").value.trim().toUpperCase();if(!/^[A-Z0-9]{5,20}$/.test(p)){out("Enter a valid pair.");return}if(pairs.indexOf(p)<0){if(pairs.length>=30)return;pairs.push(p)}$("td-add").value="";select(p)};

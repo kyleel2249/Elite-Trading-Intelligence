@@ -13,6 +13,8 @@ test("terminal gets the trade desk and its script is valid", async () => {
   const page = await entry.fetch(new Request("https://x.test/terminal"), {});
   assert.match(await page.text(), /\/trade-desk\.js/);
   assert.doesNotThrow(() => new Function(TRADE_DESK_JS));
+  assert.match(TRADE_DESK_JS, /id="td-buy" class="buy" disabled/);
+  assert.match(TRADE_DESK_JS, /if\(busy\|\|!armed\)return/);
 });
 test("auto-trade needs the token; demo can never resolve to live", async () => {
   const store = kv(), env = { ETI_EXECUTION_TOKEN: token, ETI_EXECUTION_LOG: store };

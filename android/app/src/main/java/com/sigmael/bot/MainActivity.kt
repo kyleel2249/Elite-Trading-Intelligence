@@ -61,6 +61,8 @@ import com.sigmael.bot.domain.WalkForwardEngine
 import com.sigmael.bot.domain.ResearchRiskAnalytics
 import com.sigmael.bot.domain.TechnicalSignalEngine
 import com.sigmael.bot.ui.MarketSparkline
+import com.sigmael.bot.ui.TradeDesk
+import com.sigmael.bot.ui.TradeDeskState
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -101,6 +103,8 @@ private fun SigmaelApp() {
     var checking by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+
+    val tradeDesk = remember { TradeDeskState(context, scope) }
 
     var updateLabel by remember { mutableStateOf("Update") }
     fun startUpdate() {
@@ -161,7 +165,7 @@ private fun SigmaelApp() {
             Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp)) {
                 when (selected) {
                     Destination.HOME -> HomeScreen(connection, checking, dashboard) { refresh() }
-                    Destination.TRADE -> TradeScreen(dashboard)
+                    Destination.TRADE -> TradeScreen(tradeDesk)
                     Destination.AGENTS -> AgentsScreen(connection, dashboard)
                     Destination.REPORTS -> ReportsScreen(dashboard)
                 }
@@ -216,20 +220,16 @@ private fun HomeScreen(connection: ApiConnectivity, checking: Boolean, dashboard
     Spacer(Modifier.height(12.dp))
     InfoCard("SYSTEM CONNECTION", connection.detail + if (checking) " · refreshing" else "")
     Spacer(Modifier.height(12.dp))
-    InfoCard("Execution authority", "Agent recommendations and Kotlin analysis are informational. The Worker remains the sole execution authority. This no-login app is read-only and cannot submit or authorize orders.")
+    InfoCard("Execution authority", "Trade from the Trade tab. Every order and agent run goes through the Worker's risk gates; exchange keys never leave the server. Kotlin analysis is informational.")
     dashboard?.warnings?.takeIf { it.isNotEmpty() }?.let { InfoCard("Data quality notices", it.joinToString("\n")) }
 }
 
 @Composable
-private fun TradeScreen(dashboard: NativeDashboard?) {
+private fun TradeScreen(tradeDesk: TradeDeskState) {
     Eyebrow("MARKETS")
-    Text("Market workspace", fontSize = 25.sp, fontWeight = FontWeight.Bold)
-    Spacer(Modifier.height(8.dp))
-    Text("BTCUSDT perpetual · 15-minute candles · public market feed", color = Muted, fontSize = 13.sp)
-    Spacer(Modifier.height(16.dp))
-    MarketPanel(dashboard)
+    Text("Trade desk", fontSize = 25.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(12.dp))
-    InfoCard("Order execution", "Order entry is disabled in this no-login application. Public market analysis does not provide account access or permission to trade.")
+    TradeDesk(tradeDesk)
 }
 
 @Composable
@@ -237,7 +237,7 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
     Eyebrow("INTELLIGENCE")
     Text("Agent council", fontSize = 25.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(8.dp))
-    Text("Live server roster · recommendations do not execute trades", color = Muted, fontSize = 13.sp)
+    Text("Live server roster · start or stop auto-trade from the Trade tab", color = Muted, fontSize = 13.sp)
     Spacer(Modifier.height(16.dp))
     val council = dashboard?.council
     if (council == null) {
@@ -270,7 +270,7 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
         InfoCard(agent.name.ifBlank { agent.id }, agent.mandate.ifBlank { "No mandate description provided." })
         Spacer(Modifier.height(9.dp))
     }
-    InfoCard("Decision governance", "The Cloudflare Worker runs the twelve-agent deterministic council. This native client consumes its public read-only analysis; it has no login, private account access, or order-submission capability.")
+    InfoCard("Decision governance", "The Cloudflare Worker runs the twelve-agent deterministic council. This screen shows its public analysis. Auto-trade is controlled from the Trade tab with the execution token.")
 }
 
 @Composable
@@ -363,7 +363,7 @@ private fun ReportsScreen(dashboard: NativeDashboard?) {
         } ?: "At least 240 valid 15-minute candles are required for the first evaluation fold."
     )
     Spacer(Modifier.height(10.dp))
-    InfoCard("Account data and execution", "This app intentionally has no login. Private balances, positions, personal order history and P/L are not exposed. Live order placement, amendment and cancellation remain disabled.")
+    InfoCard("Account data and execution", "This app has no login. Balances, positions, order history and P/L are not shown here. Live orders can be placed from the Trade tab with the execution token; amend, cancel and close them in Bitget.")
 }
 
 @Composable

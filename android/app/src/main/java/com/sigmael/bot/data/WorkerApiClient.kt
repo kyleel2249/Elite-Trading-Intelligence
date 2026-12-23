@@ -85,8 +85,7 @@ data class NativeDashboard(
  * Typed native client for public/read-only Worker endpoints.
  *
  * No execution token, broker key, order submission, or credential persistence
- * is implemented here. This no-login client intentionally has no private
- * portfolio routes and must never expose account data or order operations.
+ * is implemented here. Order entry and agent control live in [TradeApiClient].
  */
 class WorkerApiClient(
     private val baseUrl: String = BuildConfig.WEB_APP_URL
