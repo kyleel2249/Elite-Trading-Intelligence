@@ -69,6 +69,18 @@ test("Bitget coin-margined futures balances are converted to USD before risk siz
  assert.deepEqual(account,{equityUsd:1000,availableUsd:750,positionQuantity:0});
 });
 
+test("OANDA closes only the matching live long or short position with reduce-only intent",()=>{
+ const long=prepareTicket({request:{broker:"oanda",tradeSide:"close",reduceOnly:true,clientOrderId:"agent-oanda-close1",riskConfirmed:true},action:"SELL",proposal:{...proposal,symbol:"EUR_USD",side:"sell"},risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:0.05},integrity,decisionId:"decision-oanda-close1"});
+ assert.equal(long.eligible,true);assert.equal(long.ticket?.quantity,0.05);assert.equal(long.ticket?.tradeSide,"close");assert.equal(long.ticket?.plan,undefined);
+ const short=prepareTicket({request:{broker:"oanda",tradeSide:"close",reduceOnly:true,clientOrderId:"agent-oanda-close2",riskConfirmed:true},action:"BUY",proposal:{...proposal,symbol:"EUR_USD",side:"buy"},risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:-0.08},integrity,decisionId:"decision-oanda-close2"});
+ assert.equal(short.eligible,true);assert.equal(short.ticket?.quantity,0.08);
+});
+test("OANDA close rejects missing opposite position and non-reduce-only requests",()=>{
+ const noPosition=prepareTicket({request:{broker:"oanda",tradeSide:"close",reduceOnly:true,clientOrderId:"agent-oanda-close3",riskConfirmed:true},action:"SELL",proposal:{...proposal,side:"sell"},risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:0},integrity,decisionId:"decision-oanda-close3"});
+ assert.ok(noPosition.blockers.includes("no_matching_oanda_position_to_close"));
+ const unsafe=prepareTicket({request:{broker:"oanda",tradeSide:"close",reduceOnly:false,clientOrderId:"agent-oanda-close4",riskConfirmed:true},action:"SELL",proposal:{...proposal,side:"sell"},risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:0.1},integrity,decisionId:"decision-oanda-close4"});
+ assert.ok(unsafe.blockers.includes("oanda_close_requires_reduce_only"));
+});
 test("OANDA execution reviews are classified as live and carry protective levels",()=>{
  const r=prepareTicket({request:{broker:"oanda",clientOrderId:"agent-oanda-001",riskConfirmed:true},action:"BUY",proposal,risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:0},integrity,decisionId:"decision-oanda-001"});
  assert.equal(r.eligible,true);assert.equal(r.mode,"oanda_live");assert.equal(r.ticket?.plan?.stop,95);assert.equal(r.ticket?.plan?.tp1,105);
