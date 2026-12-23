@@ -117,15 +117,17 @@ test("autopilot preflights Commander, confidence and Risk Manager before paper o
   } };
   const result = await runAgentAutopilotCycle(env, app, 1_800_000);
   assert.equal(result.submitted, 1);
-  assert.equal(calls.length, 7);
+  assert.equal(calls.length, 4);
   assert.equal(calls[0].path, "/api/agents/analyze", "the full council must run before strategy gates");
   assert.equal(calls[1].path, "/api/analysis/liquidity-fvg", "fusion gate must be evaluated");
-  assert.equal(calls.slice(2, 6).every(x => x.path === "/api/omnisignal"), true, "all four strategy engines must be consulted");
+  assert.equal(calls.slice(2, 3).every(x => x.path === "/api/omnisignal"), true, "the active profile strategy must be consulted");
+  assert.equal(calls[0].body.provider, "bitget_mix");
+  assert.equal(calls[0].body.market, "futures");
   assert.equal(calls[0].body.execution, undefined, "preflight must remain read-only");
   assert.equal(calls[0].body.record, true, "automatic council decisions must be durably recorded");
-  assert.equal(calls[6].path, "/api/agents/execute");
-  assert.equal(calls[6].body.execution.broker, "eti_paper");
-  assert.equal(calls[6].body.execution.executionSource.actorType, "automation");
+  assert.equal(calls[3].path, "/api/agents/execute");
+  assert.equal(calls[3].body.execution.broker, "eti_paper");
+  assert.equal(calls[3].body.execution.executionSource.actorType, "automation");
   assert.equal(result.liveOrdersAllowed, false);
 });
 
@@ -177,11 +179,11 @@ test("autopilot runs and records the full council before abstaining on strategy 
     if (path === "/api/analysis/liquidity-fvg") return Response.json({ autopilotEligible: true, direction: "BUY", score: 91, manipulation: { level: "moderate" }, safety: { submitsOrder: false, bypassesRiskManager: false }, blocks: [] });
     if (path.endsWith("/analyze")) return Response.json({ decision: { action: "BUY", confidence: 0.82, consensus: { agreement: 0.78 } }, risk: { approved: true }, security: { severity: "none" }, auditPersistence: "d1" });
     const strategy = new URL(req.url).searchParams.get("strategy");
-    return Response.json({ decision: strategy === "scalp" || strategy === "intraday" ? "BUY" : "HOLD", tradeable: true, confidence: 80, validation: { hardFailures: [] } });
+    return Response.json({ decision: "HOLD", tradeable: true, confidence: 80, validation: { hardFailures: [] } });
   } };
   const result = await runAgentAutopilotCycle(env, app, 1_950_000);
   assert.equal(result.submitted, 0);
-  assert.equal(calls.length, 6);
+  assert.equal(calls.length, 3);
   assert.equal(calls[0], "/api/agents/analyze");
   assert.equal(calls[1], "/api/analysis/liquidity-fvg");
   assert.equal(calls.slice(2).every(x => x === "/api/omnisignal"), true);
