@@ -378,7 +378,7 @@ jobs:
           # Exercise the authenticated, read-only twelve-agent council against Bitget perpetual-futures market data.
           # This diagnostic uses a synthetic account snapshot and sends no order.
           test -n "$ETI_EXECUTION_TOKEN" || { echo "::error::ETI_EXECUTION_TOKEN unavailable to diagnostic step"; exit 1; }
-          analysis_response="$(curl --silent --show-error --max-time 45 -w '__HTTP_CODE__%{http_code}' -X POST "$base/api/agents/analyze" -H "Authorization: Bearer $ETI_EXECUTION_TOKEN" -H 'content-type: application/json' --data '{"symbol":"BTCUSDT","interval":"15m","provider":"bitget_mix","market":"futures","account":{"equityUsd":10000,"availableUsd":10000,"positionQuantity":0,"dailyPnlPct":0,"drawdownPct":0,"openRiskPct":0}}')"
+          analysis_response="$(curl --silent --show-error --max-time 45 -w '__HTTP_CODE__%{http_code}' -X POST "$base/api/agents/analyze" -H "Authorization: Bearer $ETI_EXECUTION_TOKEN" -H 'content-type: application/json' --data '{"symbol":"BTCUSDT","interval":"15m","provider":"bybit","market":"futures","account":{"equityUsd":10000,"availableUsd":10000,"positionQuantity":0,"dailyPnlPct":0,"drawdownPct":0,"openRiskPct":0}}')"
           analysis_status="${analysis_response##*__HTTP_CODE__}"
           analysis_body="${analysis_response%__HTTP_CODE__*}"
           printf '%s' "$analysis_body" | HTTP_STATUS="$analysis_status" node -e '
