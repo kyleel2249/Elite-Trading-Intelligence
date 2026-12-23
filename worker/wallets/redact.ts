@@ -15,6 +15,8 @@ export function looksLikeMnemonic(s: string): boolean {
 export type SecretKind = "mnemonic" | "hex_private_key" | "wif" | "xprv" | "pem_private_key" | "labelled_secret" | "share";
 export function detectSecret(s: string, opts: { allowHex64?: boolean } = {}): SecretKind | null {
   if (typeof s !== "string" || s.length < 12) return null;
+  // A whole 64-hex digest (MAC, hash, transaction id) is not a 51-52 character WIF key, even though a run inside it can look like one.
+  if (opts.allowHex64 && /^(0x)?[0-9a-fA-F]{64}$/.test(s)) return null;
   if (PEM.test(s)) return "pem_private_key";
   if (/eti-shr1:[0-9a-f]{8}:/.test(s)) return "share";
   if (XPRV.test(s)) return "xprv";
