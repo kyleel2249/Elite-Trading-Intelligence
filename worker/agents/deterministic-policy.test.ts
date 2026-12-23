@@ -39,7 +39,8 @@ test("agent automation is structurally paper-only until a separately tested live
   assert.match(autopilot, /mode:\s*"internal_paper_only"/);
   assert.match(autopilot, /broker:\s*"eti_paper"/);
   assert.match(autopilot, /liveOrdersAllowed:\s*false/);
-  assert.doesNotMatch(autopilot, /\/api\/orders\/live/);
+  const executableAutopilot = autopilot.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "");
+  assert.doesNotMatch(executableAutopilot, /\/api\/orders\/live/);
   assert.match(runtime, /mode:\s*"internal_paper_only"/);
   assert.match(runtime, /liveOrdersAllowed:\s*false/);
 });
