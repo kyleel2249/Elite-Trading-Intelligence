@@ -42,6 +42,19 @@ test("OANDA refuses a second live order when the account already has the instrum
  const res=await placeOandaLiveOrder({OANDA_API_TOKEN:"token",OANDA_ACCOUNT_ID:"account",OANDA_ENVIRONMENT:"live",OANDA_LIVE_ENABLED:"true",OANDA_EGRESS_VERIFIED:"true",ETI_EXECUTION_LOG:store},{symbol:"EUR_USD",side:"buy",type:"limit",quantity:1000,limitPrice:1.11,referencePrice:1.11,referencePriceTimestamp:now,clientOrderId:"etiabcdef12345679",riskConfirmed:true,executionSource:{actorType:"manual_user",actorId:"operator",sourceName:"Agent dashboard"},plan:{stop:1.10,tp1:1.13,tp2:1.14,tp3:1.15}},{fetchImpl,now:()=>now});
  assert.equal(res.status,409);assert.equal((await res.json() as any).error,"oanda_position_already_open");assert.equal(orderPosts,0);
 });
+test("OANDA closes an existing long position through the reduce-only position-close endpoint",async()=>{
+ const now=1_700_000_000_000,store=kv();let closeRequest:any=null;
+ const fetchImpl=(async(url:string,init:any={})=>{
+  if(url.includes("/instruments")&&!url.includes("/candles"))return Response.json({instruments:[{name:"EUR_USD",tradeUnitsPrecision:0,minimumTradeSize:"1",maximumOrderUnits:"100000"}]});
+  if(url.endsWith("/openPositions"))return Response.json({positions:[{instrument:"EUR_USD",long:{units:"1000"},short:{units:"0"}}]});
+  if(url.endsWith("/openOrders"))return Response.json({orders:[]});
+  if(url.endsWith("/positions/EUR_USD/close")){closeRequest={method:init.method,body:JSON.parse(init.body)};return Response.json({longOrderFillTransaction:{id:"close-fill-1"}});}
+  throw new Error("unexpected OANDA endpoint "+url);
+ }) as any;
+ const res=await placeOandaLiveOrder({OANDA_API_TOKEN:"token",OANDA_ACCOUNT_ID:"account",OANDA_ENVIRONMENT:"live",OANDA_LIVE_ENABLED:"true",OANDA_EGRESS_VERIFIED:"true",ETI_EXECUTION_LOG:store},{symbol:"EUR_USD",side:"sell",type:"market",quantity:500,referencePrice:1.11,referencePriceTimestamp:now,clientOrderId:"etiabcdef12345670",riskConfirmed:true,tradeSide:"close",reduceOnly:true,executionSource:{actorType:"manual_user",actorId:"operator",sourceName:"Agent dashboard"}},{fetchImpl,now:()=>now});
+ assert.equal(res.status,201);assert.equal(closeRequest.method,"PUT");assert.equal(closeRequest.body.longUnits,"500");assert.equal(closeRequest.body.longClientExtensions.id,"etiabcdef12345670");
+ const body:any=await res.json();assert.equal(body.tradeSide,"close");assert.equal(body.outcome,"filled");
+});
 test("OANDA accepted limit orders carry attached stop-loss and take-profit",async()=>{
  const now=1_700_000_000_000,store=kv();let order:any;
  const fetchImpl=(async(url:string,init:any)=>{
