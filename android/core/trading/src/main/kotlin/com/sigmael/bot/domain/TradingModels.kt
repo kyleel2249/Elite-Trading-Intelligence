@@ -42,7 +42,8 @@ data class AgentVote(
     val direction: TradeDirection,
     val confidence: Double,
     val rationale: String,
-    val createdAtMillis: Long
+    val createdAtMillis: Long,
+    val veto: Boolean = false
 ) {
     fun hasValidConfidence(): Boolean = confidence.isFinite() && confidence in 0.0..1.0
 }
