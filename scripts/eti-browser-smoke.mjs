@@ -94,5 +94,7 @@ try {
 }
 if (failures.length) {
   console.error(failures.join("\n"));
+  // Also raise an annotation so the reason is visible on the run page and through the API, not only in the raw log.
+  console.log("::error title=Live chart check::" + failures.join("\n").slice(0, 3000).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A"));
   process.exit(1);
 }
