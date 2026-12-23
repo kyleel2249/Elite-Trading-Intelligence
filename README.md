@@ -235,8 +235,7 @@ developments, upcoming announcements, forex, gold and commodities, crypto, stock
 liquidity, session recommendations, high-risk periods, validated strategy candidates, portfolio risk, final readiness verdict) and an
 opportunity table for EUR/USD, XAU/USD, BTC/USD and one selected stock. It is built only from ETI's own engines and live data: BUY or SELL appears
 only for a validated setup, and anything that could not be measured (for example a forex or equities feed that is not connected, or a
-missing economic calendar) is shown as unavailable and lowers the verdict. One report per UTC weekday is stored by the cron job when the
-`ETI_EXECUTION_LOG` KV binding exists. Read-only; it cannot place orders. See [docs/DAILY_REPORT.md](docs/DAILY_REPORT.md).
+missing economic calendar) is shown as unavailable and lowers the verdict. One report per UTC weekday is stored in the ETI_PORTFOLIO_DB D1 database. In the app, report contents are available only through a downloadable PDF. Read-only; it cannot place orders. See [docs/DAILY_REPORT.md](docs/DAILY_REPORT.md).
 
 ## ETI Pro dashboard
 
