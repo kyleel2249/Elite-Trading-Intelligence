@@ -99,28 +99,48 @@ export async function placeOandaLiveOrder(env:OandaEnv,body:any,deps:OandaDeps={
    request(env,`/v3/accounts/${account}/openPositions`,{},deps),
    request(env,`/v3/accounts/${account}/openOrders`,{},deps),
   ]);
-  const openPosition=(positionState.positions??[]).some((p:any)=>p.instrument===instrument&&(Number(p.long?.units??0)!==0||Number(p.short?.units??0)!==0));
+  const current=(positionState.positions??[]).find((p:any)=>p.instrument===instrument);
+  const longUnits=num(current?.long?.units??0),shortUnits=num(current?.short?.units??0);
+  const openPosition=longUnits!==0||shortUnits!==0;
   const pendingOrder=(orderState.orders??[]).some((o:any)=>o.instrument===instrument);
-  if(openPosition||pendingOrder){
-   await kv.put("exec:live:blocked:"+at+":"+oid,json({outcome:"blocked",broker:"oanda",symbol:instrument,reason:openPosition?"oanda_position_already_open":"oanda_order_already_open",at,executionSource:source}),{expirationTtl:90*86400});
-   return respond({ok:false,error:openPosition?"oanda_position_already_open":"oanda_order_already_open",broker_contacted:false},409);
+  if(pendingOrder || (openPosition && body?.tradeSide!=="close") || (!openPosition && body?.tradeSide==="close")){
+   const reason=pendingOrder?"oanda_order_already_open":openPosition?"oanda_position_already_open":"no_matching_oanda_position_to_close";
+   await kv.put("exec:live:blocked:"+at+":"+oid,json({outcome:"blocked",broker:"oanda",symbol:instrument,reason,at,executionSource:source}),{expirationTtl:90*86400});
+   return respond({ok:false,error:reason,broker_contacted:false},409);
+  }
+  if(body?.tradeSide==="close"){
+   if(body?.reduceOnly!==true)return respond({ok:false,error:"oanda_close_requires_reduce_only",broker_contacted:false},400);
+   const closingLong=side==="sell",held=closingLong?longUnits:Math.abs(shortUnits);
+   if(!(held>0))return respond({ok:false,error:"no_matching_oanda_position_to_close",broker_contacted:false},409);
+   if(units>held)return respond({ok:false,error:"oanda_close_quantity_exceeds_position",heldUnits:held,broker_contacted:false},400);
   }
  }catch(e){return respond({ok:false,error:"oanda_open_exposure_check_failed",message:e instanceof Error?e.message:"open exposure check failed",broker_contacted:false},503);}
+ const closing=body?.tradeSide==="close";
  const stop=num(body?.plan?.stop),target=num(body?.plan?.tp1);
- if(!(stop>0&&target>0))return respond({ok:false,error:"protective_levels_required",broker_contacted:false},400);
- if(side==="buy"?(stop>=reference||target<=reference):(stop<=reference||target>=reference))return respond({ok:false,error:"invalid_protective_level_direction",broker_contacted:false},400);
+ if(!closing){
+  if(!(stop>0&&target>0))return respond({ok:false,error:"protective_levels_required",broker_contacted:false},400);
+  if(side==="buy"?(stop>=reference||target<=reference):(stop<=reference||target>=reference))return respond({ok:false,error:"invalid_protective_level_direction",broker_contacted:false},400);
+ }
  if(await kv.get("exec:live:id:"+oid))return respond({ok:false,error:"duplicate_client_order_id"},409);
  await kv.put("exec:live:id:"+oid,"pending",{expirationTtl:90*86400});
  const recKey="exec:live:rec:"+at+":"+oid;
  const record=async(outcome:string,extra:Record<string,unknown>)=>{const row={outcome,broker:"oanda",environment:"live",mode:"live",symbol:instrument,side,quantity:units,clientOrderId:oid,at,executionSource:source,...extra};await kv.put(recKey,json(row),{expirationTtl:90*86400});await kv.put("exec:live:id:"+oid,outcome,{expirationTtl:90*86400});return row;};
  const signedUnits=(side==="buy"?units:-units).toFixed(precision);
- const order:any={type:type==="market"?"MARKET":"LIMIT",instrument,units:signedUnits,timeInForce:type==="market"?"FOK":"GTC",positionFill:"DEFAULT",clientExtensions:{id:oid},stopLossOnFill:{price:String(stop),timeInForce:"GTC"},takeProfitOnFill:{price:String(target),timeInForce:"GTC"}};
- if(type==="limit")order.price=String(price);
  try{
-  const sent=await request(env,`/v3/accounts/${account}/orders`,{method:"POST",body:json({order})},deps);
-  const fill=sent.orderFillTransaction??null,created=sent.orderCreateTransaction??null;
-  const result=await record(fill?"filled":"accepted",{brokerOrderId:created?.id??fill?.id??null,brokerStatus:fill?"FILLED":"ACCEPTED",brokerResponse:sent});
-  return respond({ok:true,outcome:fill?"filled":"accepted",broker:"oanda",mode:"live",environment:"live",simulated:false,exchangeOrderPlaced:true,brokerOrderId:result.brokerOrderId,order:sent,symbol:instrument,side,quantity:units,executedAt:at,audit_recorded:true,notice:fill?"OANDA reported a fill.":"OANDA accepted the order; confirm final fill status in account transactions."},201);
+  let sent:any,fill:any=null,created:any=null;
+  if(closing){
+   const closeBody:any=side==="sell"?{longUnits:signedUnits,longClientExtensions:{id:oid}}:{shortUnits:signedUnits,shortClientExtensions:{id:oid}};
+   sent=await request(env,`/v3/accounts/${account}/positions/${encodeURIComponent(instrument)}/close`,{method:"PUT",body:json(closeBody)},deps);
+   fill=sent.longOrderFillTransaction??sent.shortOrderFillTransaction??null;
+   created=sent.longOrderCreateTransaction??sent.shortOrderCreateTransaction??null;
+  }else{
+   const order:any={type:type==="market"?"MARKET":"LIMIT",instrument,units:signedUnits,timeInForce:type==="market"?"FOK":"GTC",positionFill:"DEFAULT",clientExtensions:{id:oid},stopLossOnFill:{price:String(stop),timeInForce:"GTC"},takeProfitOnFill:{price:String(target),timeInForce:"GTC"}};
+   if(type==="limit")order.price=String(price);
+   sent=await request(env,`/v3/accounts/${account}/orders`,{method:"POST",body:json({order})},deps);
+   fill=sent.orderFillTransaction??null;created=sent.orderCreateTransaction??null;
+  }
+  const result=await record(fill?"filled":"accepted",{tradeSide:closing?"close":"open",brokerOrderId:created?.id??fill?.id??null,brokerStatus:fill?"FILLED":"ACCEPTED",brokerResponse:sent});
+  return respond({ok:true,outcome:fill?"filled":"accepted",broker:"oanda",mode:"live",environment:"live",simulated:false,exchangeOrderPlaced:true,tradeSide:closing?"close":"open",brokerOrderId:result.brokerOrderId,order:sent,symbol:instrument,side,quantity:units,executedAt:at,audit_recorded:true,notice:fill?(closing?"OANDA reported the position close fill.":"OANDA reported a fill."):"OANDA accepted the request; confirm final transaction status in account history."},201);
  }catch(e){
   const message=e instanceof Error?e.message:"oanda_request_failed";
   const definite=/oanda_http_4\d\d/.test(message);
