@@ -44,12 +44,13 @@ export async function loadOandaMarket(env:OandaEnv,symbol:string,interval:string
  if(candles.length<60)throw new Error("oanda_insufficient_candles");
  const p=(priceBody.prices??[]).find((x:any)=>x.instrument===symbol);
  if(!p||p.status!=="tradeable"||p.tradeable===false)throw new Error("oanda_instrument_not_tradeable");
+ const quoteTime=Date.parse(String(p.time??""));const now=(deps.now??Date.now)();if(!Number.isFinite(quoteTime)||quoteTime>now+1000||now-quoteTime>30000)throw new Error("oanda_quote_stale");
  const levels=(items:any[])=>Array.isArray(items)?items.map(x=>[num(x.price),num(x.liquidity)] as [number,number]).filter(x=>x[0]>0&&x[1]>0):[];
  const bids=levels(p.bids),asks=levels(p.asks);
  let depth:Depth|null=null;
  if(bids.length&&asks.length){bids.sort((a,b)=>b[0]-a[0]);asks.sort((a,b)=>a[0]-b[0]);if(bids[0][0]<asks[0][0])depth={bids,asks};}
  if(!depth)throw new Error("oanda_executable_quote_unavailable");
- return {symbol,interval,candles,depth,provider:"oanda",fetchedAt:(deps.now??Date.now)(),crossCheck:null,benchmark:null,failures:{}};
+ return {symbol,interval,candles,depth,provider:"oanda",fetchedAt:quoteTime,crossCheck:null,benchmark:null,failures:{}};
 }
 export async function loadOandaAccount(env:OandaEnv,deps:OandaDeps={}){
  const id=encodeURIComponent(env.OANDA_ACCOUNT_ID??"");
@@ -66,7 +67,7 @@ export async function placeOandaLiveOrder(env:OandaEnv,body:any,deps:OandaDeps={
  const instrument=String(body?.symbol??"").toUpperCase(),side=String(body?.side??"").toLowerCase(),type=String(body?.type??"limit").toLowerCase();
  const qty=num(body?.quantity),price=num(body?.limitPrice),reference=num(body?.referencePrice),oid=String(body?.clientOrderId??"");
  if(env.ETI_KILL_SWITCH==="true")return respond({ok:false,error:"execution_disabled",broker_contacted:false},423);
- if(env.OANDA_LIVE_ENABLED!=="true"||env.OANDA_EGRESS_VERIFIED!=="true")return respond({ok:false,error:"oanda_live_not_ready",broker_contacted:false},423);
+ if(env.OANDA_LIVE_ENABLED!=="true"||env.OANDA_EGRESS_VERIFIED!=="true"||env.OANDA_ENVIRONMENT==="practice")return respond({ok:false,error:env.OANDA_ENVIRONMENT==="practice"?"oanda_practice_account_not_live":"oanda_live_not_ready",broker_contacted:false},423);
  if(!env.OANDA_API_TOKEN||!env.OANDA_ACCOUNT_ID||!kv)return respond({ok:false,error:"oanda_credentials_or_audit_missing",broker_contacted:false},503);
  if(!instrumentOk(instrument)||!["buy","sell"].includes(side)||!["limit","market"].includes(type)||!(qty>0)||!/^eti[a-f0-9]{8,32}$/i.test(oid)||body?.riskConfirmed!==true||!(reference>0))return respond({ok:false,error:"invalid_oanda_order"},400);
  if(type==="limit"&&!(price>0))return respond({ok:false,error:"invalid_limit_price"},400);
@@ -86,16 +87,16 @@ export async function placeOandaLiveOrder(env:OandaEnv,body:any,deps:OandaDeps={
  const units=Math.floor(qty*Math.pow(10,precision))/Math.pow(10,precision);
  if(!(units>=num(spec.minimumTradeSize??0))||units<=0)return respond({ok:false,error:"below_instrument_minimum",minimum:num(spec.minimumTradeSize??0)},422);
  if(Number.isFinite(num(spec.maximumOrderUnits))&&units>num(spec.maximumOrderUnits))return respond({ok:false,error:"instrument_maximum_units_exceeded",maximum:num(spec.maximumOrderUnits)},422);
+ const stop=num(body?.plan?.stop),target=num(body?.plan?.tp1);
+ if(!(stop>0&&target>0))return respond({ok:false,error:"protective_levels_required",broker_contacted:false},400);
+ if(side==="buy"?(stop>=reference||target<=reference):(stop<=reference||target>=reference))return respond({ok:false,error:"invalid_protective_level_direction",broker_contacted:false},400);
  if(await kv.get("exec:live:id:"+oid))return respond({ok:false,error:"duplicate_client_order_id"},409);
  await kv.put("exec:live:id:"+oid,"pending",{expirationTtl:90*86400});
  const recKey="exec:live:rec:"+at+":"+oid;
  const record=async(outcome:string,extra:Record<string,unknown>)=>{const row={outcome,broker:"oanda",environment:"live",mode:"live",symbol:instrument,side,quantity:units,clientOrderId:oid,at,executionSource:source,...extra};await kv.put(recKey,json(row),{expirationTtl:90*86400});await kv.put("exec:live:id:"+oid,outcome,{expirationTtl:90*86400});return row;};
  const signedUnits=(side==="buy"?units:-units).toFixed(precision);
- const order:any={type:type==="market"?"MARKET":"LIMIT",instrument,units:signedUnits,timeInForce:type==="market"?"FOK":"GTC",positionFill:"DEFAULT",clientExtensions:{id:oid}};
+ const order:any={type:type==="market"?"MARKET":"LIMIT",instrument,units:signedUnits,timeInForce:type==="market"?"FOK":"GTC",positionFill:"DEFAULT",clientExtensions:{id:oid},stopLossOnFill:{price:String(stop),timeInForce:"GTC"},takeProfitOnFill:{price:String(target),timeInForce:"GTC"}};
  if(type==="limit")order.price=String(price);
- const stop=num(body?.plan?.stop),target=num(body?.plan?.tp1);
- if(Number.isFinite(stop)&&stop>0){if(side==="buy"?stop>=reference:stop<=reference){await record("broker_rejected",{stage:"validation",error:"invalid_stop_loss_direction"});return respond({ok:false,error:"invalid_stop_loss_direction",broker_contacted:false},400);}order.stopLossOnFill={price:String(stop),timeInForce:"GTC"};}
- if(Number.isFinite(target)&&target>0){if(side==="buy"?target<=reference:target>=reference){await record("broker_rejected",{stage:"validation",error:"invalid_take_profit_direction"});return respond({ok:false,error:"invalid_take_profit_direction",broker_contacted:false},400);}order.takeProfitOnFill={price:String(target),timeInForce:"GTC"};}
  try{
   const sent=await request(env,`/v3/accounts/${account}/orders`,{method:"POST",body:json({order})},deps);
   const fill=sent.orderFillTransaction??null,created=sent.orderCreateTransaction??null;

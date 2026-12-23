@@ -118,7 +118,7 @@ export function executionStatus(env: ExecutionEnv) {
     oanda_live_enabled: env.OANDA_LIVE_ENABLED === "true",
     oanda_egress_verified: env.OANDA_EGRESS_VERIFIED === "true",
     oanda_configured: oandaConfigured,
-    oanda_live_available: env.OANDA_LIVE_ENABLED === "true" && env.OANDA_EGRESS_VERIFIED === "true" && oandaConfigured,
+    oanda_live_available: env.OANDA_LIVE_ENABLED === "true" && env.OANDA_EGRESS_VERIFIED === "true" && env.OANDA_ENVIRONMENT !== "practice" && oandaConfigured,
     bitget_missing_credentials: bitgetMissingCredentials,
     bitget_max_leverage: Math.min(150, Math.max(1, Number(env.ETI_BITGET_MAX_LEVERAGE || 150))),
     live_flag_ignored: env.ETI_LIVE_TRADING_ENABLED === "true",
