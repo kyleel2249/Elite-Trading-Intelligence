@@ -50,11 +50,6 @@ export function autopilotTradingProfile(style: "scalping" | "day_trading", env: 
   return { style, interval, strategies: style === "scalping" ? ["scalp"] : ["intraday"], minStrategyAgreement: 1 } as const;
 }
 
-export function autopilotTradingProfile(style: "scalping" | "day_trading", env: AgentAutopilotEnv) {
-  const interval = style === "scalping" ? (env.ETI_AGENT_AUTOPILOT_SCALP_INTERVAL || "1m") : (env.ETI_AGENT_AUTOPILOT_DAY_INTERVAL || "15m");
-  return { style, interval, strategies: style === "scalping" ? ["scalp"] : ["intraday"], minStrategyAgreement: 1 } as const;
-}
-
 export function readAutopilotConfig(env: AgentAutopilotEnv): AutopilotConfig {
   let raw: any = {};
   try { raw = JSON.parse(env.ETI_AGENT_AUTOPILOT_CONFIG || "{}"); } catch { raw = {}; }
