@@ -37,7 +37,9 @@ export function agentRuntimeStatus(env: RuntimeEnv) {
       status: "available",
       agentCount: AGENT_ROSTER.length,
       decisionModel: "deterministic_specialist_modules",
-      note: "The specialist council is deterministic rules and statistics.",
+      llmEnabled: false,
+      externalModelCalls: false,
+      note: "The specialist council is deterministic rules and statistics; no LLM provider, SDK, prompt runtime or external model inference is used.",
     },
     agents: AGENT_ROSTER.map((agent) => ({
       id: agent.id,
