@@ -43,7 +43,7 @@ export async function loadOandaMarket(env:OandaEnv,symbol:string,interval:string
  ]).filter((x:number[])=>x.every(Number.isFinite)&&x[0]>0&&x.slice(1,5).every(v=>v>0)&&x[5]>=0).sort((a:Kline,b:Kline)=>a[0]-b[0]).slice(-300);
  if(candles.length<60)throw new Error("oanda_insufficient_candles");
  const p=(priceBody.prices??[]).find((x:any)=>x.instrument===symbol);
- if(!p||p.status!==" tradeable"&&p.tradeable===false)throw new Error("oanda_instrument_not_tradeable");
+ if(!p||p.status!=="tradeable"||p.tradeable===false)throw new Error("oanda_instrument_not_tradeable");
  const levels=(items:any[])=>Array.isArray(items)?items.map(x=>[num(x.price),num(x.liquidity)] as [number,number]).filter(x=>x[0]>0&&x[1]>0):[];
  const bids=levels(p.bids),asks=levels(p.asks);
  let depth:Depth|null=null;
@@ -74,28 +74,37 @@ export async function placeOandaLiveOrder(env:OandaEnv,body:any,deps:OandaDeps={
  const stamp=num(body?.referencePriceTimestamp),stampMs=stamp<1e12?stamp*1000:stamp;
  if(!(stampMs>0&&stampMs<=now&&now-stampMs<=30000))return respond({ok:false,error:"market_data_stale",broker_contacted:false},409);
  const max=num(env.ETI_OANDA_MAX_UNITS??"100000");if(!(max>0)||qty>max)return respond({ok:false,error:"oanda_units_limit",maxUnits:max},400);
+ const account=encodeURIComponent(env.OANDA_ACCOUNT_ID);
+ // Confirm the account actually lists this instrument before reserving an order identity.
+ let spec:any;
+ try{
+  const catalogue=await request(env,`/v3/accounts/${account}/instruments`,{},deps);
+  spec=(catalogue.instruments??[]).find((x:any)=>x.name===instrument);
+ }catch(e){return respond({ok:false,error:"oanda_instrument_catalogue_unavailable",message:e instanceof Error?e.message:"catalogue unavailable",broker_contacted:false},503);}
+ if(!spec)return respond({ok:false,error:"instrument_not_available_on_account",broker_contacted:false},422);
+ const precision=Math.max(0,Math.min(8,Number(spec.tradeUnitsPrecision??0)));
+ const units=Math.floor(qty*Math.pow(10,precision))/Math.pow(10,precision);
+ if(!(units>=num(spec.minimumTradeSize??0))||units<=0)return respond({ok:false,error:"below_instrument_minimum",minimum:num(spec.minimumTradeSize??0)},422);
+ if(Number.isFinite(num(spec.maximumOrderUnits))&&units>num(spec.maximumOrderUnits))return respond({ok:false,error:"instrument_maximum_units_exceeded",maximum:num(spec.maximumOrderUnits)},422);
  if(await kv.get("exec:live:id:"+oid))return respond({ok:false,error:"duplicate_client_order_id"},409);
  await kv.put("exec:live:id:"+oid,"pending",{expirationTtl:90*86400});
  const recKey="exec:live:rec:"+at+":"+oid;
- const record=async(outcome:string,extra:Record<string,unknown>)=>{const row={outcome,broker:"oanda",environment:"live",mode:"live",symbol:instrument,side,quantity:qty,clientOrderId:oid,at,executionSource:source,...extra};await kv.put(recKey,json(row),{expirationTtl:90*86400});await kv.put("exec:live:id:"+oid,outcome,{expirationTtl:90*86400});return row;};
+ const record=async(outcome:string,extra:Record<string,unknown>)=>{const row={outcome,broker:"oanda",environment:"live",mode:"live",symbol:instrument,side,quantity:units,clientOrderId:oid,at,executionSource:source,...extra};await kv.put(recKey,json(row),{expirationTtl:90*86400});await kv.put("exec:live:id:"+oid,outcome,{expirationTtl:90*86400});return row;};
+ const signedUnits=(side==="buy"?units:-units).toFixed(precision);
+ const order:any={type:type==="market"?"MARKET":"LIMIT",instrument,units:signedUnits,timeInForce:type==="market"?"FOK":"GTC",positionFill:"DEFAULT",clientExtensions:{id:oid}};
+ if(type==="limit")order.price=String(price);
+ const stop=num(body?.plan?.stop),target=num(body?.plan?.tp1);
+ if(Number.isFinite(stop)&&stop>0){if(side==="buy"?stop>=reference:stop<=reference){await record("broker_rejected",{stage:"validation",error:"invalid_stop_loss_direction"});return respond({ok:false,error:"invalid_stop_loss_direction",broker_contacted:false},400);}order.stopLossOnFill={price:String(stop),timeInForce:"GTC"};}
+ if(Number.isFinite(target)&&target>0){if(side==="buy"?target<=reference:target>=reference){await record("broker_rejected",{stage:"validation",error:"invalid_take_profit_direction"});return respond({ok:false,error:"invalid_take_profit_direction",broker_contacted:false},400);}order.takeProfitOnFill={price:String(target),timeInForce:"GTC"};}
  try{
-  const account=encodeURIComponent(env.OANDA_ACCOUNT_ID);
-  const catalogue=await request(env,`/v3/accounts/${account}/instruments`,{},deps);
-  const spec=(catalogue.instruments??[]).find((x:any)=>x.name===instrument);
-  if(!spec)return respond({ok:false,error:"instrument_not_available_on_account",broker_contacted:false},422);
-  const precision=Math.max(0,Math.min(8,Number(spec.tradeUnitsPrecision??0)));
-  const units=Math.floor(qty*Math.pow(10,precision))/Math.pow(10,precision);
-  if(!(units>=num(spec.minimumTradeSize??0))||units<=0)return respond({ok:false,error:"below_instrument_minimum",minimum:num(spec.minimumTradeSize??0)},422);
-  if(Number.isFinite(num(spec.maximumOrderUnits))&&units>num(spec.maximumOrderUnits))return respond({ok:false,error:"instrument_maximum_units_exceeded",maximum:num(spec.maximumOrderUnits)},422);
-  const signedUnits=(side==="buy"?units:-units).toFixed(precision);
-  const order:any={type:type==="market"?"MARKET":"LIMIT",instrument,units:signedUnits,timeInForce:type==="market"?"FOK":"GTC",positionFill:"DEFAULT",clientExtensions:{id:oid}};
-  if(type==="limit")order.price=String(price);
-  const stop=num(body?.plan?.stop),target=num(body?.plan?.tp1);
-  if(Number.isFinite(stop)&&stop>0){if(side==="buy"?stop>=reference:stop<=reference)return respond({ok:false,error:"invalid_stop_loss_direction"},400);order.stopLossOnFill={price:String(stop),timeInForce:"GTC"};}
-  if(Number.isFinite(target)&&target>0){if(side==="buy"?target<=reference:target>=reference)return respond({ok:false,error:"invalid_take_profit_direction"},400);order.takeProfitOnFill={price:String(target),timeInForce:"GTC"};}
   const sent=await request(env,`/v3/accounts/${account}/orders`,{method:"POST",body:json({order})},deps);
   const fill=sent.orderFillTransaction??null,created=sent.orderCreateTransaction??null;
   const result=await record(fill?"filled":"accepted",{brokerOrderId:created?.id??fill?.id??null,brokerStatus:fill?"FILLED":"ACCEPTED",brokerResponse:sent});
   return respond({ok:true,outcome:fill?"filled":"accepted",broker:"oanda",mode:"live",environment:"live",simulated:false,exchangeOrderPlaced:true,brokerOrderId:result.brokerOrderId,order:sent,symbol:instrument,side,quantity:units,executedAt:at,audit_recorded:true,notice:fill?"OANDA reported a fill.":"OANDA accepted the order; confirm final fill status in account transactions."},201);
- }catch(e){const message=e instanceof Error?e.message:"oanda_request_failed";await record("unknown",{stage:"order",error:message});return respond({ok:false,outcome:"unknown",error:"oanda_order_outcome_unknown",message:"Check OANDA order/transaction history before retrying; the client order ID remains reserved."},502);}
+ }catch(e){
+  const message=e instanceof Error?e.message:"oanda_request_failed";
+  const definite=/oanda_http_4\d\d/.test(message);
+  const result=await record(definite?"broker_rejected":"unknown",{stage:"order",error:message});
+  return respond({ok:false,outcome:result.outcome,error:definite?"oanda_order_rejected":"oanda_order_outcome_unknown",message:definite?"OANDA rejected the order.":"Check OANDA order/transaction history before retrying; the client order ID remains reserved.",audit_recorded:true},502);
+ }
 }

@@ -411,10 +411,11 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         adjustments.push(...a.adjustments);
       } else if (ticket.broker === "alpaca") adjustments.push("Alpaca order filters are not checked by the agent system.");
       else if (ticket.broker === "bitget") adjustments.push("Bitget exchange-side symbol precision, minimum size and account constraints are enforced by the Bitget live adapter; unsupported or rejected orders fail closed.");
+      else if (ticket.broker === "oanda") adjustments.push("OANDA account instrument catalogue, unit precision, minimum/maximum size, USD account denomination, quote freshness and attached protective levels are validated server-side.");
       else adjustments.push("ETI internal paper uses the portfolio ledger and its own cash/position checks; no exchange is contacted.");
       const liveBitget = ticket.broker === "bitget";
       const liveOanda = ticket.broker === "oanda";
-      const liveOidDigest = liveBitget ? await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ticket.clientOrderId)) : null;
+      const liveOidDigest = liveBitget || liveOanda ? await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ticket.clientOrderId)) : null;
       const liveOid = liveOidDigest ? "eti" + Array.from(new Uint8Array(liveOidDigest).slice(0, 12)).map((v) => v.toString(16).padStart(2, "0")).join("") : null;
       const liveBody = liveBitget ? { ...ticket, clientOrderId: liveOid, bitgetMarket: ticket.bitgetMarket ?? "spot", leverage: ticket.leverage ?? 1, marginMode: ticket.marginMode ?? "isolated", tradeSide: ticket.tradeSide ?? "open", reduceOnly: ticket.reduceOnly === true, referencePrice: lastPrice, referencePriceTimestamp: market.fetchedAt } : liveOanda ? { ...ticket, clientOrderId: liveOid, referencePrice: lastPrice, referencePriceTimestamp: market.fetchedAt } : ticket;
       const order = new Request(new URL(liveBitget || liveOanda ? "/api/orders/live" : "/api/orders", request.url).toString(), { method: "POST", headers: { "content-type": "application/json", authorization: request.headers.get("authorization") ?? "" }, body: JSON.stringify(liveBody) });
