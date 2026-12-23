@@ -31,19 +31,33 @@ jobs:
       - name: Build and test Android app
         working-directory: android
         run: gradle --no-daemon clean testDebugUnitTest assembleDebug
-      - name: Build signed production APK
-        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_KEYSTORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != '' }}
-        working-directory: android
+      - name: Validate Android signing secrets
+        shell: bash
         run: |
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/release-key.jks
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::GitHub Actions secret $name was not injected. Check the exact repository secret name and any Environment protection."
+              exit 1
+            fi
+            echo "$name: available"
+          done
+          echo "ANDROID_KEYSTORE_PASSWORD length: ${#ANDROID_KEYSTORE_PASSWORD} characters (value hidden)"
+      - name: Build signed production APK
+        working-directory: android
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/release-key.jks
+          test -s app/release-key.jks
+          keytool -list -keystore app/release-key.jks -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
           gradle --no-daemon assembleRelease
+          test -s app/build/outputs/apk/release/app-release.apk
       - name: Prepare APK artifacts
         run: |
+          set -euo pipefail
           mkdir -p release-apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk release-apk/Sigmael-Auto-Trade-debug.apk
-          if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
-            cp android/app/build/outputs/apk/release/app-release.apk release-apk/Sigmael-Auto-Trade.apk
-          fi
+          cp android/app/build/outputs/apk/release/app-release.apk release-apk/Sigmael-Auto-Trade.apk
       - uses: actions/upload-artifact@v4
         with:
           name: sigmael-android-apks
