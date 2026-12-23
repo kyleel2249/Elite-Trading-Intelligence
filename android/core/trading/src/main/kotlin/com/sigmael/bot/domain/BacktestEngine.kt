@@ -73,7 +73,7 @@ object BacktestEngine {
                 }
                 position = desired
                 if (position != StrategySignal.FLAT) {
-                    entryPrice = nextBar.open * (1.0 + if (position == StrategySignal.LONG) cost else -cost)
+                    entryPrice = nextBar.open
                     entryTime = nextBar.openedAtMillis
                 }
             }
@@ -81,7 +81,7 @@ object BacktestEngine {
         if (position != StrategySignal.FLAT) {
             val last = valid.last()
             val gross = if (position == StrategySignal.LONG) last.close / entryPrice - 1.0 else entryPrice / last.close - 1.0
-            val net = gross - cost
+            val net = gross - roundTripCost
             equity *= (1.0 + net).coerceAtLeast(0.0)
             trades += BacktestTrade(position, entryTime, last.openedAtMillis, entryPrice, last.close, net * 100.0)
             peak = maxOf(peak, equity)
