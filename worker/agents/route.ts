@@ -23,7 +23,7 @@ import { finite } from "./math.ts";
 import { fetchProviderData } from "./providers.ts";
 import type { ProviderEnv, ProviderStatus } from "./providers.ts";
 import { loadBinanceTestnetAccount } from "./account.ts";
-import { getAssets as getBitgetAssets, getPositions as getBitgetPositions } from "../bitget/api.ts";
+import { getAssets as getBitgetAssets, getOpenOrders as getBitgetOpenOrders, getPositions as getBitgetPositions } from "../bitget/api.ts";
 import { loadOandaAccount, loadOandaMarket } from "../oanda.ts";
 import type { BitgetMarket } from "../bitget/api.ts";
 import { applyFilters, loadBinanceFilters } from "./filters.ts";
@@ -377,6 +377,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         catch { pStatus = [{ provider: "providers", ok: false, latencyMs: 0, fetchedAt: new Date(clock()).toISOString(), detail: "loader_error" }]; }
       }
       let account = parseAccount(body.account), accountNote: string | undefined;
+      let exchangePositions: any[] = [];
       if (authed && exReq.broker === "oanda") {
         try { account = await loadOandaAccount(env as any); }
         catch (e) { account = undefined; accountNote = e instanceof Error ? e.message : "oanda_account_unavailable"; }
@@ -385,8 +386,8 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         const selectedMarket = (exReq.bitgetMarket ?? "spot") as BitgetMarket;
         try {
           const assets = await getBitgetAssets(env as any, selectedMarket);
-          const positions = selectedMarket.endsWith("futures") ? await getBitgetPositions(env as any, selectedMarket) : [];
-          const exchangeAccount = normalizeBitgetAgentAccount(selectedMarket, symbol, assets, positions, lastPrice);
+          exchangePositions = selectedMarket.endsWith("futures") ? await getBitgetPositions(env as any, selectedMarket) : [];
+          const exchangeAccount = normalizeBitgetAgentAccount(selectedMarket, symbol, assets, exchangePositions, lastPrice);
           if (!exchangeAccount) throw new Error("bitget_account_schema_unrecognized");
           account = exchangeAccount; // Live risk always uses server-read balances, never client-entered equity.
         } catch (e) { account = undefined; accountNote = e instanceof Error ? e.message : "bitget_account_unavailable"; }
@@ -413,6 +414,14 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       if (!result.decision.executionEligible || !result.execution.eligible || !result.execution.ticket)
         return block(result.decision.vetoedBy ? result.risk?.vetoes ?? [] : result.execution.blockers.length ? result.execution.blockers : result.decision.rationale);
       let ticket = result.execution.ticket; const adjustments: string[] = [];
+      if (ticket.broker === "bitget" && (ticket.bitgetMarket ?? "spot").endsWith("futures") && (ticket.tradeSide ?? "open") !== "close") {
+        const existingPosition = exchangePositions.some((p: any) => String(p.symbol ?? "").toUpperCase() === symbol && Number(p.total ?? p.size ?? 0) > 0);
+        if (existingPosition || Math.abs(account?.positionQuantity ?? 0) > 0) return block(["futures_position_already_open"]);
+        let openOrders: any[];
+        try { openOrders = await getBitgetOpenOrders(env as any, ticket.bitgetMarket as BitgetMarket); }
+        catch { return block(["bitget_open_orders_unavailable"]); }
+        if (openOrders.some((o: any) => String(o.symbol ?? "").toUpperCase() === symbol && Number(o.leavesQty ?? o.qty ?? 0) > 0)) return block(["futures_order_already_open"]);
+      }
       if (ticket.broker === "binance") {
         const f = await loadFilt(ticket.symbol).catch(() => null);
         if (!f) return block(["exchange_filters_unavailable"]);

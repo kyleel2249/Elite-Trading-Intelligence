@@ -52,6 +52,10 @@ test("Bitget live account normalizer requires exchange equity and uses futures p
  assert.equal(normalizeBitgetAgentAccount("usdt-futures","BTCUSDT",[{marginCoin:"USDT",available:"900"}],[]),undefined);
 });
 
+test("Bitget futures entries do not pyramid into an existing position",()=>{
+ const existing=prepareTicket({request:{broker:"bitget",bitgetMarket:"usdt-futures",tradeSide:"open",clientOrderId:"agent-order-0010",riskConfirmed:true},action:"BUY",proposal,risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:0.02},integrity,decisionId:"decision-0010"});
+ assert.ok(existing.blockers.includes("futures_position_already_open"));
+});
 test("Bitget futures closes require a matching live position and reduce-only",()=>{
  const closeShort=prepareTicket({request:{broker:"bitget",bitgetMarket:"usdt-futures",tradeSide:"close",reduceOnly:true,clientOrderId:"agent-order-0008",riskConfirmed:true},action:"BUY",proposal:{...proposal,side:"buy"},risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:-0.05},integrity,decisionId:"decision-0008"});
  assert.equal(closeShort.eligible,true);

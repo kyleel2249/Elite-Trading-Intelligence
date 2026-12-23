@@ -165,6 +165,7 @@ export function prepareTicket(a: {
   if (!a.integrity.executionTokenConfigured) blockers.push("execution_token_not_configured");
   if (!a.integrity.auditLogConfigured) blockers.push("audit_log_not_configured");
   let qty = a.risk?.sizing?.quantity ?? 0;
+  if (q.broker === "bitget" && (q.bitgetMarket ?? "spot").endsWith("futures") && q.tradeSide !== "close" && Math.abs(a.account?.positionQuantity ?? 0) > 0) blockers.push("futures_position_already_open");
   if (q.broker === "bitget" && (q.bitgetMarket ?? "spot").endsWith("futures") && q.tradeSide === "close") {
     const held = a.account?.positionQuantity ?? 0;
     const matching = a.proposal?.side === "buy" ? held < 0 : held > 0;
