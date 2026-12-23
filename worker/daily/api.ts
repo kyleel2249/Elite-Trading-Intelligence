@@ -6,10 +6,11 @@ import { buildDailyReport, tradingDayInfo, type CollectedData, type DailyReport 
 import { collectDailyData, budgetOf, parseStocks, riskPctOf, COST, type DailyEnv } from "./collect.ts";
 import { sourceFor } from "../readiness/sources.ts";
 import { eventsFor } from "../readiness/api.ts";
+import { buildTextPdf } from "../reports/pdf.ts";
 
 const HEADERS = { "cache-control": "no-store", "access-control-allow-origin": "*", "x-content-type-options": "nosniff" };
 const json = (body: unknown, status = 200, extra: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { ...HEADERS, "content-type": "application/json; charset=utf-8", ...extra } });
-const FORMATS = ["json", "markdown", "text"];
+const FORMATS = ["json", "markdown", "text", "pdf"];
 export const FRESH_MS = 5 * 60_000, REFRESH_MIN_MS = 60_000, TTL_SECONDS = 14 * 86_400;
 export const keyFor = (date: string) => `daily:report:${date}`, LATEST_KEY = "daily:report:latest";
 
@@ -41,6 +42,7 @@ export async function generateAndStore(env: DailyEnv, now: number, deps: DailyDe
 }
 
 const text = (report: DailyReport, status = 200) => new Response(report.markdown, { status, headers: { ...HEADERS, "content-type": "text/plain; charset=utf-8" } });
+const pdf = (report: DailyReport) => new Response(buildTextPdf("Sigmael Auto Trade - Daily Intelligence Report", report.markdown, report.generatedAt), { headers: { ...HEADERS, "content-type": "application/pdf", "content-disposition": `attachment; filename="sigmael-daily-report-${report.date}.pdf"` } });
 
 export async function handleDailyReport(req: Request, env: DailyEnv, deps: DailyDeps = {}): Promise<Response> {
   const url = new URL(req.url), q = url.searchParams, now = (deps.now ?? Date.now)(), path = url.pathname.replace(/\/+$/, "");
@@ -69,7 +71,7 @@ export async function handleDailyReport(req: Request, env: DailyEnv, deps: Daily
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(`${date}T00:00:00Z`))) return json({ error: "invalid_date", detail: "date must be YYYY-MM-DD" }, 400);
     const old = await kvGet(env, keyFor(date));
     if (!old) return json({ error: "not_found", detail: env.ETI_EXECUTION_LOG ? `No stored report for ${date} (reports are kept 14 days and only exist for days a report was generated).` : "No KV namespace is bound, so past reports are not stored." }, 404);
-    return format === "json" ? json({ ...old.report, cache: { hit: true, stored: true, ageSeconds: Math.round((now - old.generatedAtMs) / 1000) } }, 200, { "x-eti-cache": "stored" }) : text(old.report);
+    return format === "pdf" ? pdf(old.report) : format === "json" ? json({ ...old.report, cache: { hit: true, stored: true, ageSeconds: Math.round((now - old.generatedAtMs) / 1000) } }, 200, { "x-eti-cache": "stored" }) : text(old.report);
   }
 
   const today = new Date(now).toISOString().slice(0, 10), refresh = q.get("refresh") === "1" || q.get("refresh") === "true";
@@ -83,6 +85,7 @@ export async function handleDailyReport(req: Request, env: DailyEnv, deps: Daily
   }
   const report = cur!.report, ageSeconds = Math.round((now - cur!.generatedAtMs) / 1000);
   const cache = { hit, stored: hit ? true : stored, ageSeconds, refreshLimited: limited || undefined, freshForSeconds: Math.max(0, Math.round((FRESH_MS - (now - cur!.generatedAtMs)) / 1000)) };
+  if (format === "pdf") return pdf(report);
   if (format === "json") return json({ ...report, cache }, 200, { "x-eti-cache": hit ? "hit" : "miss" });
   return new Response(report.markdown, { status: 200, headers: { ...HEADERS, "content-type": "text/plain; charset=utf-8", "x-eti-cache": hit ? "hit" : "miss" } });
 }
