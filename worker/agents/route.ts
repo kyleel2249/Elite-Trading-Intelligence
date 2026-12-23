@@ -379,7 +379,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       let account = parseAccount(body.account), accountNote: string | undefined;
       let exchangePositions: any[] = [];
       if (authed && exReq.broker === "oanda") {
-        try { account = await loadOandaAccount(env as any); }
+        try { account = await loadOandaAccount(env as any, symbol); }
         catch (e) { account = undefined; accountNote = e instanceof Error ? e.message : "oanda_account_unavailable"; }
       }
       if (authed && exReq.broker === "bitget") {
@@ -437,7 +437,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       const liveOanda = ticket.broker === "oanda";
       const liveOidDigest = liveBitget || liveOanda ? await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ticket.clientOrderId)) : null;
       const liveOid = liveOidDigest ? "eti" + Array.from(new Uint8Array(liveOidDigest).slice(0, 12)).map((v) => v.toString(16).padStart(2, "0")).join("") : null;
-      const liveBody = liveBitget ? { ...ticket, clientOrderId: liveOid, bitgetMarket: ticket.bitgetMarket ?? "spot", leverage: ticket.leverage ?? 1, marginMode: ticket.marginMode ?? "isolated", tradeSide: ticket.tradeSide ?? "open", reduceOnly: ticket.reduceOnly === true, referencePrice: lastPrice, referencePriceTimestamp: market.fetchedAt } : liveOanda ? { ...ticket, clientOrderId: liveOid, referencePrice: lastPrice, referencePriceTimestamp: market.fetchedAt } : ticket;
+      const liveBody = liveBitget ? { ...ticket, clientOrderId: liveOid, bitgetMarket: ticket.bitgetMarket ?? "spot", leverage: ticket.leverage ?? 1, marginMode: ticket.marginMode ?? "isolated", tradeSide: ticket.tradeSide ?? "open", reduceOnly: ticket.reduceOnly === true, referencePrice: lastPrice, referencePriceTimestamp: market.fetchedAt } : liveOanda ? { ...ticket, clientOrderId: liveOid, tradeSide: ticket.tradeSide ?? "open", reduceOnly: ticket.reduceOnly === true, referencePrice: lastPrice, referencePriceTimestamp: market.fetchedAt } : ticket;
       const order = new Request(new URL(liveBitget || liveOanda ? "/api/orders/live" : "/api/orders", request.url).toString(), { method: "POST", headers: { "content-type": "application/json", authorization: request.headers.get("authorization") ?? "" }, body: JSON.stringify(liveBody) });
       const res = await handleExecution(order, env);
       const brokerBody = await res.json().catch(() => ({}));
