@@ -21,6 +21,7 @@
  * duplicate or overlapping cron delivery cannot run it twice at once; if the lock store is unreachable, new entries are disabled for that run.
  */
 import base from "./index.ts";
+import { withD1KvCompatibility } from "./storage/d1-kv.ts";
 import { withAlgo } from "./algo/route.ts";
 import { runV3AlphaTrackingCycle } from "./algo/v3-alpha-ledger.ts";
 import { withAgents } from "./agents/route.ts";
@@ -130,8 +131,9 @@ function withSmcIntelligence(request: Request, response: Response): Promise<Resp
 }
 
 export default {
-  fetch: async (request: Request, env: any) => app.fetch(request, env),
+  fetch: async (request: Request, env: any) => app.fetch(request, withD1KvCompatibility(env)),
   async scheduled(event: { cron?: string }, env: any, ctx: { waitUntil(p: Promise<unknown>): void }) {
+    env = withD1KvCompatibility(env);
     if (event.cron === "*/15 * * * *" && env.ETI_PORTFOLIO_DB) ctx.waitUntil(runV3AlphaTrackingCycle(env).then(r => { if (r.resolved) console.log("V3 Alpha forward outcomes resolved", r.resolved); }, e => console.error("V3 Alpha tracking failed", e instanceof Error ? e.message : e)));
     // One minute-level dispatcher runs all operational monitors without adding Cron Triggers.
     // MTM is independent of the agent cycle; reconciliation is an internal-ledger self-check,
