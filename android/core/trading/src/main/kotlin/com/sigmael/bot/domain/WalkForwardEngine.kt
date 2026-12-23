@@ -82,7 +82,8 @@ object WalkForwardEngine {
         folds.forEach {
             curve *= (1.0 + it.netReturnPct / 100.0)
             peak = maxOf(peak, curve)
-            maxDrawdown = maxOf(maxDrawdown, if (peak > 0.0) (peak - curve) / peak else 0.0)
+            val betweenFoldDrawdown = if (peak > 0.0) (peak - curve) / peak else 0.0
+            maxDrawdown = maxOf(maxDrawdown, betweenFoldDrawdown, it.maxDrawdownPct / 100.0)
         }
         return WalkForwardResult(
             valid.size, folds, (aggregateEquity - 1.0) * 100.0, maxDrawdown * 100.0, weightedWin,

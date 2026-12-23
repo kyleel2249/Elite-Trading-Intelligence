@@ -21,6 +21,13 @@ class MultiTimeframeWalkForwardTest {
         assertFalse(result.executionEligible)
     }
 
+    @Test fun alignedTimeframesProduceInformationalDirectionalResult() {
+        val result = MultiTimeframeEngine.evaluate(snapshot("4h"), snapshot("1h"), snapshot("5m"), 10_000_000L)
+        assertEquals(AnalysisStatus.READY, result.status)
+        assertEquals(StrategySignal.LONG, result.direction)
+        assertFalse(result.executionEligible)
+    }
+
     @Test fun mismatchedTimeframeOrderFailsClosed() {
         val result = MultiTimeframeEngine.evaluate(snapshot("1h"), snapshot("4h"), snapshot("5m"), 10_000_000L)
         assertEquals(AnalysisStatus.TIMEFRAME_MISMATCH, result.status)
