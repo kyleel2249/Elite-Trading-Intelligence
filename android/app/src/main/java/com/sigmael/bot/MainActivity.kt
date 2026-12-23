@@ -40,6 +40,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -55,6 +58,8 @@ import com.sigmael.bot.domain.MarketBar
 import com.sigmael.bot.domain.TechnicalSignalEngine
 import com.sigmael.bot.ui.MarketSparkline
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 private val Ink = Color(0xFF07111F)
 private val Panel = Color(0xFF101E30)
@@ -116,7 +121,15 @@ private fun SigmaelApp() {
             checking = false
         }
     }
-    LaunchedEffect(Unit) { refresh() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                refresh()
+                delay(30_000)
+            }
+        }
+    }
 
     MaterialTheme(colorScheme = darkColorScheme(
         primary = Accent, secondary = Positive, background = Ink, surface = Panel,
