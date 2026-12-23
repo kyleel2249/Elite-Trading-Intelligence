@@ -49,7 +49,7 @@ export function securityAnalyst(ctx: Ctx): SecurityReport {
     const t10 = finite(oc.top10HolderPct); if (t10 !== undefined && t10 > 80) flag("extreme_concentration", "high", `Top-10 holders control ${t10}% of supply.`);
   }
   const ig = ctx.integrity;
-  if (ig.liveFlagSet) flag("live_flag_ignored", "medium", "ETI_LIVE_TRADING_ENABLED is set, but this build has no live execution path: the flag is ignored and every order is paper/testnet only. Remove it from the environment.");
+  if (ig.liveFlagSet) flag("bitget_live_configured", "low", "Bitget live execution is configured; real orders still require master authorization, a disabled kill switch, verified Worker egress, complete server-side credentials and successful exchange validation.");
   if (Object.keys(ctx.market.failures).length) flag("provider_degraded", "low", "Some market-data requests failed: " + Object.entries(ctx.market.failures).map(([k, v]) => `${k}=${v}`).join(", "));
   const severity = flags.reduce<Severity>((m, f) => (SEVERITY_RANK[f.severity] > SEVERITY_RANK[m] ? f.severity : m), "none");
   const base = makeReport("security", {

@@ -367,7 +367,9 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       else if (ticket.broker === "bitget") adjustments.push("Bitget exchange-side symbol precision, minimum size and account constraints are enforced by the Bitget live adapter; unsupported or rejected orders fail closed.");
       else adjustments.push("ETI internal paper uses the portfolio ledger and its own cash/position checks; no exchange is contacted.");
       const liveBitget = ticket.broker === "bitget";
-      const liveBody = liveBitget ? { ...ticket, bitgetMarket: "spot", referencePrice: lastPrice, referencePriceTimestamp: market.fetchedAt } : ticket;
+      const liveOidDigest = liveBitget ? await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ticket.clientOrderId)) : null;
+      const liveOid = liveOidDigest ? "eti" + Array.from(new Uint8Array(liveOidDigest).slice(0, 12)).map((v) => v.toString(16).padStart(2, "0")).join("") : null;
+      const liveBody = liveBitget ? { ...ticket, clientOrderId: liveOid, bitgetMarket: "spot", referencePrice: lastPrice, referencePriceTimestamp: market.fetchedAt } : ticket;
       const order = new Request(new URL(liveBitget ? "/api/orders/live" : "/api/orders", request.url).toString(), { method: "POST", headers: { "content-type": "application/json", authorization: request.headers.get("authorization") ?? "" }, body: JSON.stringify(liveBody) });
       const res = await handleExecution(order, env);
       const brokerBody = await res.json().catch(() => ({}));
