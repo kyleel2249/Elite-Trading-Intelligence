@@ -4,6 +4,8 @@ The Agent Intelligence Center contains twelve structured specialist agents: Comm
 
 ## Operating model
 
+All twelve agents are deterministic rule/statistics modules. No LLM, hosted model API, prompt runtime or model key is used. The council operates from structured market/provider data and emits schema-validated reports.
+
 - The five-minute Worker cron calls the scheduled autopilot.
 - It evaluates the configured symbol universe with the existing live market providers and supplied research feeds.
 - For every scheduled symbol, the complete twelve-agent council runs first, including market, research, security, risk and execution-readiness analysis. Its full snapshot is written to the append-only D1 decision archive (or the existing KV fallback) with authenticated `record:true`, including `NO_TRADE` decisions.
@@ -47,6 +49,10 @@ The internal paper wallet starts with the configured `ETI_PAPER_START_BALANCE` (
 
 ## Safety boundary
 
-This autopilot does not submit real-money orders and never calls `/api/orders/live`. Bitget live execution remains a separate capability and is not enabled through this controller. Do not set an automatic live flag as a shortcut. A separate live rollout needs independently verified private exchange egress, read-only account/permission validation, exchange-native order filters, position reconciliation, explicit live authorization, and a tested emergency stop.
+This autopilot does not submit real-money orders and never calls `/api/orders/live`.
+It is production-deployed **paper automation**, not live exchange automation.
+Changing the configured venue or setting a live flag cannot convert it into live
+trading; the controller hard-codes `eti_paper` and reports
+`liveOrdersAllowed: false`. Bitget live execution remains a separate capability and is not enabled through this controller. Do not set an automatic live flag as a shortcut. A separate live rollout needs independently verified private exchange egress, read-only account/permission validation, exchange-native order filters, position reconciliation, explicit live authorization, and a tested emergency stop.
 
 If the execution token or persistent audit/portfolio storage is unavailable, the cycle skips execution. Missing market, account, order-book, calendar or research inputs cause abstention or a Risk Manager veto; the agents do not fabricate missing data.
