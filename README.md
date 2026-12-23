@@ -106,7 +106,7 @@ curl -X POST localhost:8000/api/trading/order \
 
 ## Sigmael Android app
 
-The native Android client under `android/` uses the same Cloudflare Worker API as the PWA and needs no user login. Its **Trade** tab places demo or live orders from the phone, manages trading pairs, and starts or stops agent auto-trade (scalping 1m, day trading 15m). Live orders and agent control require the ETI execution token, which is typed in and never stored. Broker credentials stay server-side; do not embed them in the APK. The **Update** button downloads and installs the newest signed release inside the app.
+The native Android client under `android/` uses the same Cloudflare Worker API as the PWA and needs no user login. Its **Trade** tab places demo or live orders from the phone, manages trading pairs, and starts or stops agent auto-trade (scalping 1m, day trading 15m). Live orders and agent control require the ETI execution token, which is typed in and never stored. Broker credentials stay server-side; do not embed them in the APK. The pair list includes Bitget's forex perpetual futures (EURUSD, GBPUSD, USDJPY, plus any more found in Bitget's contract list); `EUR/USD` and `EURUSD` are accepted, and these symbols are always priced from Bitget USDT futures. Bitget's forex CFDs are a separate product and are not supported. The **Update** button downloads and installs the newest signed release inside the app.
 
 The same controls are on the web terminal at `/terminal`.
 

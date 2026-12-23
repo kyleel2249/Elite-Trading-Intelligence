@@ -14,7 +14,12 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-class TradeException(message: String) : Exception(message)
+open class TradeException(message: String) : Exception(message)
+
+/** Neither the Worker nor Bitget could be reached, so a symbol could not be checked either way. */
+class UnreachableException : TradeException("Network unavailable.")
+
+private const val BITGET = "https://api.bitget.com/api/v2/mix/market/"
 
 data class AgentStatus(val text: String, val enabled: Boolean, val live: Boolean)
 
@@ -77,24 +82,69 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
 
     private fun query(symbol: String) = "venue=bitget&market=futures&category=USDT-FUTURES&symbol=$symbol"
 
-    private fun tickerNow(symbol: String): Double {
-        val reply = request("/api/market/ticker?" + query(symbol))
-        val price = reply.json.optDouble("lastPrice", Double.NaN)
-        if (!reply.ok || !price.isFinite() || price <= 0) throw TradeException("No verified price for $symbol.")
-        return price
+    /** Bitget public market data, fetched by the phone itself. No credentials are sent. */
+    private fun bitget(path: String): JSONArray {
+        val connection = URL(BITGET + path).openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 15_000
+            connection.instanceFollowRedirects = false
+            connection.setRequestProperty("Accept", "application/json")
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val json = runCatching { JSONObject(stream?.bufferedReader()?.use { it.readText().take(4_000_000) }.orEmpty()) }.getOrNull()
+            if (json == null || json.optString("code") != "00000") {
+                if (code == 400 || code == 404) throw TradeException("Bitget does not list that futures pair.")
+                throw IOException("Bitget HTTP $code")
+            }
+            return json.optJSONArray("data") ?: JSONArray()
+        } finally {
+            connection.disconnect()
+        }
     }
 
-    suspend fun price(symbol: String): Double = io("Network unavailable.") { tickerNow(symbol) }
+    private fun workerPrice(symbol: String): Double? = runCatching {
+        val reply = request("/api/market/ticker?" + query(symbol), readTimeoutMs = 10_000)
+        reply.json.optDouble("lastPrice", Double.NaN).takeIf { reply.ok && it.isFinite() && it > 0 }
+    }.getOrNull()
+
+    /** The Worker first, then Bitget directly if the Worker cannot reach it. */
+    private fun tickerNow(symbol: String): Double {
+        workerPrice(symbol)?.let { return it }
+        val row = bitget("ticker?productType=usdt-futures&symbol=$symbol").optJSONObject(0)
+        return row?.optDouble("lastPr", Double.NaN)?.takeIf { it.isFinite() && it > 0 }
+            ?: throw TradeException("No verified price for $symbol.")
+    }
+
+    suspend fun price(symbol: String): Double = withContext(Dispatchers.IO) {
+        try {
+            tickerNow(symbol)
+        } catch (e: IOException) {
+            throw UnreachableException()
+        }
+    }
+
+    /** Forex perpetuals Bitget currently lists as tradable. */
+    suspend fun forexPairs(): List<String> = io("Network unavailable.") {
+        val rows = bitget("contracts?productType=usdt-futures")
+        (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
+            .filter { it.optString("symbolStatus") == "normal" }
+            .map { it.optString("symbol") }
+            .filter(TradeRules::isForex)
+    }
+
+    private fun parseCandles(rows: JSONArray): List<NativeCandle> = (0 until rows.length()).mapNotNull { i ->
+        val r = rows.optJSONArray(i) ?: return@mapNotNull null
+        NativeCandle(r.optLong(0), r.optDouble(1), r.optDouble(2), r.optDouble(3), r.optDouble(4), r.optDouble(5))
+            .takeIf { it.close.isFinite() && it.high.isFinite() && it.low.isFinite() }
+    }.sortedBy { it.openedAt }
 
     suspend fun candles(symbol: String, interval: String): List<NativeCandle> = io("Network unavailable.") {
-        val reply = request("/api/market/klines?" + query(symbol) + "&interval=$interval&limit=96")
-        if (!reply.ok) throw TradeException("Chart unavailable (HTTP ${reply.code}).")
-        val rows = runCatching { JSONArray(reply.body) }.getOrElse { throw TradeException("Chart data was invalid.") }
-        (0 until rows.length()).mapNotNull { i ->
-            val r = rows.optJSONArray(i) ?: return@mapNotNull null
-            NativeCandle(r.optLong(0), r.optDouble(1), r.optDouble(2), r.optDouble(3), r.optDouble(4), r.optDouble(5))
-                .takeIf { it.close.isFinite() && it.high.isFinite() && it.low.isFinite() }
-        }.sortedBy { it.openedAt }
+        val fromWorker = runCatching {
+            val reply = request("/api/market/klines?" + query(symbol) + "&interval=$interval&limit=96")
+            if (reply.ok) parseCandles(JSONArray(reply.body)) else emptyList()
+        }.getOrDefault(emptyList())
+        fromWorker.ifEmpty { parseCandles(bitget("candles?productType=usdt-futures&symbol=$symbol&granularity=$interval&limit=96")) }
     }
 
     private fun session(): String {

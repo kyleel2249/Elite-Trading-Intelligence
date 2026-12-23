@@ -35,7 +35,20 @@ data class OrderTicket(
 object TradeRules {
     private val pair = Regex("[A-Z0-9]{5,20}")
 
-    fun normalizePair(input: String): String? = input.trim().uppercase().takeIf { pair.matches(it) }
+    private const val CURRENCY = "(EUR|GBP|USD|JPY|AUD|NZD|CAD|CHF|SGD|HKD|CNH|SEK|NOK|MXN|ZAR|TRY|PLN)"
+    private val forex = Regex("^$CURRENCY(?!\\1)${CURRENCY}USDT$")
+
+    /** Bitget forex perpetuals known at build time; more are picked up from Bitget's contract list. */
+    val FOREX_PERPETUALS = listOf("EURUSDUSDT", "GBPUSDUSDT", "USDJPYUSDT")
+
+    fun isForex(symbol: String): Boolean = forex.matches(symbol)
+
+    /** Accepts "btcusdt", "BTC/USDT" or a bare forex pair such as "EUR/USD". */
+    fun normalizePair(input: String): String? {
+        val cleaned = input.uppercase().filterNot { it == '/' || it == '-' || it == '_' || it.isWhitespace() }
+        val symbol = if (isForex(cleaned + "USDT")) cleaned + "USDT" else cleaned
+        return symbol.takeIf { pair.matches(it) }
+    }
 
     fun positive(text: String): Double? = text.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
 

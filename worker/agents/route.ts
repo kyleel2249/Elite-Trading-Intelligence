@@ -7,7 +7,7 @@
  *   POST /api/agents/execute          bearer-authenticated; reaches /api/orders only if Commander AND Risk Manager approve and exchange filters pass
  *   GET  /api/agents/audit            bearer-authenticated; Performance Auditor over recorded decisions
  */
-import { AllProvidersFailed, INTERVALS, getMarketData, providerOrder } from "../market.ts";
+import { AllProvidersFailed, INTERVALS, getMarketData, isFxPerp, providerOrder } from "../market.ts";
 import { buildOrderFlow, normalizeDepth, normalizeTrades } from "../analysis/orderflow.ts";
 import type { MarketEnv, Ticker } from "../market.ts";
 import { handleExecution } from "../execution.ts";
@@ -107,7 +107,8 @@ export const loadMarket: MarketLoader = async (env, symbol, interval, opts) => {
   const bP = opts.benchmark ? getMarketData("klines", { symbol: opts.benchmark, interval, limit: 300, market: opts.market, category: opts.category }, order).catch((e) => { failures.benchmark = name(e); return null; }) : Promise.resolve(null);
   const [k, d, t, b] = await Promise.all([kP, dP, tP, bP]);
   let crossCheck: MarketInput["crossCheck"] = null;
-  const other = order.find((p) => p !== k.provider);
+  // Forex perpetuals have a single source, so a second request would not be an independent cross-check.
+  const other = isFxPerp(symbol) ? undefined : order.find((p) => p !== k.provider);
   if (other) {
     try { const t = await getMarketData("ticker", { symbol, interval, limit: 1, market: opts.market, category: opts.category }, [other]); crossCheck = { provider: t.provider, price: (t.data as Ticker).lastPrice }; }
     catch (e) { failures.cross_check = name(e); }

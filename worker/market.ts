@@ -446,9 +446,17 @@ export class AllProvidersFailed extends Error {
   constructor(attempts: Attempt[]) { super("all_providers_failed"); this.attempts = attempts; }
 }
 
-export async function getMarketData(endpoint: Endpoint, p: Params, orderIn: ProviderId[], fetchImpl: typeof fetch = fetch): Promise<MarketResult> {
+const FX_CODES = "EUR|GBP|USD|JPY|AUD|NZD|CAD|CHF|SGD|HKD|CNH|SEK|NOK|MXN|ZAR|TRY|PLN";
+const FX_PERP = new RegExp("^(" + FX_CODES + ")(?!\\1)(" + FX_CODES + ")USDT$");
+/** Bitget forex perpetual such as EURUSDUSDT. */
+export const isFxPerp = (symbol: string): boolean => FX_PERP.test(symbol);
+
+export async function getMarketData(endpoint: Endpoint, pIn: Params, orderIn: ProviderId[], fetchImpl: typeof fetch = fetch): Promise<MarketResult> {
   const attempts: Attempt[] = [];
-  const order: ProviderId[] = orderIn.length ? orderIn : ["bybit"];
+  // These contracts are only listed as Bitget USDT futures, so no other provider can price them.
+  const fx = isFxPerp(pIn.symbol);
+  const p: Params = fx ? { ...pIn, market: "futures", category: "USDT-FUTURES", productType: "USDT-FUTURES" } : pIn;
+  const order: ProviderId[] = fx ? ["bitget_mix"] : orderIn.length ? orderIn : ["bybit"];
   for (const id of order) {
     const spec = PROVIDERS[id];
     let req: UpstreamRequest;

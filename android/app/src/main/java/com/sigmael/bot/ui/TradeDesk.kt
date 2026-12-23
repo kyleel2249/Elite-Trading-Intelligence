@@ -39,6 +39,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.sigmael.bot.data.AgentStatus
 import com.sigmael.bot.data.NativeCandle
 import com.sigmael.bot.data.TradeApiClient
+import com.sigmael.bot.data.UnreachableException
 import com.sigmael.bot.domain.DeskMode
 import com.sigmael.bot.domain.DeskStyle
 import com.sigmael.bot.domain.OrderTicket
@@ -70,6 +71,8 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
         val saved = prefs.getString("pairs", null)?.split(",")?.mapNotNull(TradeRules::normalizePair).orEmpty()
         addAll(saved.ifEmpty { listOf("BTCUSDT", "ETHUSDT", "SOLUSDT") })
     }
+    var pairNote by mutableStateOf("")
+        private set
     var active by mutableStateOf(prefs.getString("active", null)?.takeIf { it in pairs } ?: pairs.first())
         private set
     var styles by mutableStateOf(
@@ -103,6 +106,29 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
     var agentError by mutableStateOf<String?>(null)
         private set
     private var pending by mutableStateOf<Pending?>(null)
+
+    init {
+        seed(TradeRules.FOREX_PERPETUALS)
+    }
+
+    /** Adds each forex pair once, so one the user removes stays removed. */
+    private fun seed(symbols: List<String>) {
+        val seeded = prefs.getStringSet("seeded", null).orEmpty()
+        val fresh = symbols.filterNot { it in seeded }
+        if (fresh.isEmpty()) return
+        fresh.filterNot { it in pairs }.take(30 - pairs.size).forEach { pairs.add(it) }
+        prefs.edit().putStringSet("seeded", seeded + fresh).putString("pairs", pairs.joinToString(",")).apply()
+    }
+
+    suspend fun refreshForex() {
+        try {
+            seed(api.forexPairs())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The built-in forex pairs stay available when Bitget's list cannot be read.
+        }
+    }
 
     private fun save() {
         prefs.edit().putString("pairs", pairs.joinToString(",")).putString("active", active)
@@ -139,21 +165,32 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
 
     fun addPair() {
         val symbol = TradeRules.normalizePair(newPair)
-        if (symbol == null) { message = "Enter a pair such as XRPUSDT."; return }
-        if (symbol in pairs) { newPair = ""; select(symbol); return }
-        if (pairs.size >= 30) { message = "30 pairs is the maximum."; return }
-        perform {
-            api.price(symbol) // only listed pairs can be added
-            pairs.add(symbol)
+        if (symbol == null) { pairNote = "Enter a pair such as XRPUSDT or EUR/USD."; return }
+        if (symbol in pairs) { newPair = ""; pairNote = "$symbol is selected."; select(symbol); return }
+        if (pairs.size >= 30) { pairNote = "30 pairs is the maximum. Remove one first."; return }
+        pairNote = "Checking $symbol…"
+        scope.launch {
+            val note = try {
+                api.price(symbol)
+                "Added $symbol."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: UnreachableException) {
+                "Added $symbol. It could not be checked: network unavailable."
+            } catch (e: Exception) {
+                pairNote = e.message ?: "Could not add $symbol."
+                return@launch
+            }
+            if (symbol !in pairs && pairs.size < 30) pairs.add(0, symbol) // first, so it is on screen
             newPair = ""
             select(symbol)
             save()
-            "Added $symbol."
+            pairNote = note
         }
     }
 
     fun removeActive() {
-        if (pairs.size < 2) { message = "Keep at least one pair."; return }
+        if (pairs.size < 2) { pairNote = "Keep at least one pair."; return }
         val gone = active
         select(pairs.first { it != gone })
         pairs.remove(gone)
@@ -280,6 +317,7 @@ fun TradeDesk(state: TradeDeskState) {
             }
         }
     }
+    LaunchedEffect(Unit) { state.refreshForex() }
     LaunchedEffect(owner) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
@@ -297,13 +335,22 @@ fun TradeDesk(state: TradeDeskState) {
 
         Section("Trading pairs") {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                state.pairs.forEach { pair -> Toggle(pair, pair == state.active) { state.select(pair) } }
+                state.pairs.filterNot(TradeRules::isForex).forEach { pair -> Toggle(pair, pair == state.active) { state.select(pair) } }
             }
+            Field("Add pair, e.g. XRPUSDT or EUR/USD", state.newPair, keyboard = KeyboardType.Ascii) { state.newPair = it }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Field("Add pair", state.newPair, Modifier.weight(1f), KeyboardType.Ascii) { state.newPair = it }
-                Toggle("Add", false) { state.addPair() }
-                Toggle("Remove", false) { state.removeActive() }
+                Toggle("Add pair", false, Modifier.weight(1f)) { state.addPair() }
+                Toggle("Remove " + state.active, false, Modifier.weight(1f)) { state.removeActive() }
             }
+            if (state.pairNote.isNotBlank()) Text(state.pairNote, fontSize = 12.sp, color = Accent)
+            val forex = state.pairs.filter(TradeRules::isForex)
+            if (forex.isNotEmpty()) {
+                Text("Forex futures", fontSize = 11.sp, color = Muted)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    forex.forEach { pair -> Toggle(pair.removeSuffix("USDT"), pair == state.active) { state.select(pair) } }
+                }
+            }
+            Text("Auto-trade uses every pair listed here.", fontSize = 11.sp, color = Muted)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DeskStyle.entries.forEach { style -> Toggle(style.label, style in state.styles, Modifier.weight(1f)) { state.toggleStyle(style) } }
             }

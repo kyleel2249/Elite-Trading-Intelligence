@@ -12,7 +12,12 @@ class TradeDeskTest {
     @Test
     fun pairsAndNumbersAreValidated() {
         assertEquals("BTCUSDT", TradeRules.normalizePair(" btcusdt "))
-        assertNull(TradeRules.normalizePair("BTC/USDT"))
+        assertEquals("BTCUSDT", TradeRules.normalizePair("BTC/USDT"))
+        assertEquals("EURUSDUSDT", TradeRules.normalizePair("eur/usd"))
+        assertEquals("USDJPYUSDT", TradeRules.normalizePair("USDJPY"))
+        assertTrue(TradeRules.FOREX_PERPETUALS.all(TradeRules::isForex))
+        assertTrue(!TradeRules.isForex("BTCUSDT") && !TradeRules.isForex("USDUSDUSDT"))
+        assertNull(TradeRules.normalizePair("BTC?"))
         assertNull(TradeRules.positive("0"))
         assertNull(TradeRules.positive("NaN"))
         assertEquals(1.5, TradeRules.positive("1.5")!!, 0.0)
