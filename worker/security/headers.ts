@@ -7,7 +7,7 @@
  * Extra browser connection targets can be added with ETI_CSP_CONNECT (space-separated origins).
  */
 export interface HeaderEnv { ETI_CSP_CONNECT?: string }
-const DEFAULT_CONNECT = ["'self'", "wss://data-stream.binance.vision", "https://data-api.binance.vision"];
+const DEFAULT_CONNECT = ["'self'", "wss://data-stream.binance.vision", "wss://ws.bitget.com", "https://data-api.binance.vision"];
 const ORIGIN = /^(https?|wss?):\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/;
 export const nonceValue = () => { const b = crypto.getRandomValues(new Uint8Array(16)); return btoa(String.fromCharCode(...b)).replace(/[+/=]/g, c => c === "+" ? "-" : c === "/" ? "_" : ""); };
 export function buildCsp(nonce: string, env: HeaderEnv = {}): string {

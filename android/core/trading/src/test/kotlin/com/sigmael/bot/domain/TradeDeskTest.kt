@@ -46,4 +46,12 @@ class TradeDeskTest {
         val id = TradeRules.clientOrderId(ByteArray(12) { (it * 37).toByte() })
         assertTrue(Regex("^eti[a-f0-9]{8,32}$").matches(id))
     }
+
+    @Test
+    fun commodityNamesResolveToFuturesContracts() {
+        assertEquals("XAUUSDT", TradeRules.normalizePair("XAUUSD"))
+        assertEquals("CLUSDT", TradeRules.normalizePair("cl"))
+        assertEquals("USDBRLUSDT", TradeRules.normalizePair("usd/brl"))
+        TradeRules.COMMODITY_PERPETUALS.forEach { (symbol, _) -> assertEquals(symbol, TradeRules.normalizePair(symbol)) }
+    }
 }

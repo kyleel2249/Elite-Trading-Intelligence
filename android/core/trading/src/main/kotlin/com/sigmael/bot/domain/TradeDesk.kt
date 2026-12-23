@@ -35,18 +35,36 @@ data class OrderTicket(
 object TradeRules {
     private val pair = Regex("[A-Z0-9]{5,20}")
 
-    private const val CURRENCY = "(EUR|GBP|USD|JPY|AUD|NZD|CAD|CHF|SGD|HKD|CNH|SEK|NOK|MXN|ZAR|TRY|PLN)"
+    private const val CURRENCY = "(EUR|GBP|USD|JPY|AUD|NZD|CAD|CHF|SGD|HKD|CNH|SEK|NOK|MXN|ZAR|TRY|PLN|BRL)"
     private val forex = Regex("^$CURRENCY(?!\\1)${CURRENCY}USDT$")
 
     /** Bitget forex perpetuals known at build time; more are picked up from Bitget's contract list. */
-    val FOREX_PERPETUALS = listOf("EURUSDUSDT", "GBPUSDUSDT", "USDJPYUSDT")
+    val FOREX_PERPETUALS = listOf("EURUSDUSDT", "GBPUSDUSDT", "USDJPYUSDT", "USDBRLUSDT")
+
+    /** Commodity futures as contract to label. Mirrors worker/trade-desk/instruments.ts. */
+    val COMMODITY_PERPETUALS = listOf(
+        "XAUUSDT" to "Gold", "XAGUSDT" to "Silver", "XPTUSDT" to "Platinum", "XPDUSDT" to "Palladium",
+        "COPPERUSDT" to "Copper", "CLUSDT" to "WTI crude", "BZUSDT" to "Brent crude", "NATGASUSDT" to "Natural gas"
+    )
+
+    private val aliases: Map<String, String> = buildMap {
+        fun add(symbol: String, vararg names: String) = names.forEach { put(it, symbol) }
+        add("XAUUSDT", "XAU", "XAUUSD", "GOLD")
+        add("XAGUSDT", "XAG", "XAGUSD", "SILVER")
+        add("XPTUSDT", "XPT", "XPTUSD", "PLATINUM")
+        add("XPDUSDT", "XPD", "XPDUSD", "PALLADIUM")
+        add("COPPERUSDT", "COPPER", "XCU", "XCUUSD", "HG")
+        add("CLUSDT", "CL", "WTI", "USOIL", "CRUDE", "OIL")
+        add("BZUSDT", "BZ", "BRENT", "UKOIL")
+        add("NATGASUSDT", "NATGAS", "NG", "NGAS", "GAS")
+    }
 
     fun isForex(symbol: String): Boolean = forex.matches(symbol)
 
     /** Accepts "btcusdt", "BTC/USDT" or a bare forex pair such as "EUR/USD". */
     fun normalizePair(input: String): String? {
         val cleaned = input.uppercase().filterNot { it == '/' || it == '-' || it == '_' || it.isWhitespace() }
-        val symbol = if (isForex(cleaned + "USDT")) cleaned + "USDT" else cleaned
+        val symbol = aliases[cleaned] ?: if (isForex(cleaned + "USDT")) cleaned + "USDT" else cleaned
         return symbol.takeIf { pair.matches(it) }
     }
 

@@ -1,5 +1,6 @@
 /** Saved auto-trade switch set from the trade page. It overrides the autopilot variables; every existing risk gate still applies. */
 import { bitgetCreds } from "../bitget/api.ts";
+import { normalizePair } from "./instruments.ts";
 
 export const CONTROL_KEY = "autotrade:control";
 export type Style = "scalping" | "day_trading";
@@ -7,7 +8,7 @@ export interface Control { enabled: boolean; mode: "demo" | "live"; symbols: str
 
 export function parseControl(v: any): Control | null {
   if (!v || (v.mode !== "demo" && v.mode !== "live")) return null;
-  const symbols = [...new Set((Array.isArray(v.symbols) ? v.symbols : []).map((s: unknown) => String(s).toUpperCase()))].filter((s) => /^[A-Z0-9]{5,20}$/.test(s as string)).slice(0, 30) as string[];
+  const symbols = [...new Set((Array.isArray(v.symbols) ? v.symbols : []).map((s: unknown) => normalizePair(String(s))))].filter((s): s is string => s !== null).slice(0, 30);
   const styles = (["scalping", "day_trading"] as const).filter((s) => Array.isArray(v.styles) && v.styles.includes(s));
   if (!symbols.length || !styles.length) return null;
   return { enabled: v.enabled === true, mode: v.mode, symbols, styles, updatedAt: String(v.updatedAt ?? "") };

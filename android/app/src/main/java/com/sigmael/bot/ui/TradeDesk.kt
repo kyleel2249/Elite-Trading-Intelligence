@@ -165,7 +165,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
 
     fun addPair() {
         val symbol = TradeRules.normalizePair(newPair)
-        if (symbol == null) { pairNote = "Enter a pair such as XRPUSDT or EUR/USD."; return }
+        if (symbol == null) { pairNote = "Enter a pair such as XRPUSDT, EUR/USD, XAUUSD or CL."; return }
         if (symbol in pairs) { newPair = ""; pairNote = "$symbol is selected."; select(symbol); return }
         if (pairs.size >= 30) { pairNote = "30 pairs is the maximum. Remove one first."; return }
         pairNote = "Checking $symbol…"
@@ -187,6 +187,16 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
             save()
             pairNote = note
         }
+    }
+
+    /** Selects a built-in commodity future, adding it to the watchlist first. */
+    fun pick(symbol: String) {
+        if (symbol !in pairs) {
+            if (pairs.size >= 30) { pairNote = "30 pairs is the maximum. Remove one first."; return }
+            pairs.add(0, symbol)
+        }
+        select(symbol)
+        save()
     }
 
     fun removeActive() {
@@ -337,7 +347,7 @@ fun TradeDesk(state: TradeDeskState) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 state.pairs.filterNot(TradeRules::isForex).forEach { pair -> Toggle(pair, pair == state.active) { state.select(pair) } }
             }
-            Field("Add pair, e.g. XRPUSDT or EUR/USD", state.newPair, keyboard = KeyboardType.Ascii) { state.newPair = it }
+            Field("Add pair: XRPUSDT, EUR/USD, XAUUSD, CL", state.newPair, keyboard = KeyboardType.Ascii) { state.newPair = it }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Toggle("Add pair", false, Modifier.weight(1f)) { state.addPair() }
                 Toggle("Remove " + state.active, false, Modifier.weight(1f)) { state.removeActive() }
@@ -348,6 +358,12 @@ fun TradeDesk(state: TradeDeskState) {
                 Text("Forex futures", fontSize = 11.sp, color = Muted)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     forex.forEach { pair -> Toggle(pair.removeSuffix("USDT"), pair == state.active) { state.select(pair) } }
+                }
+            }
+            Text("Commodity futures", fontSize = 11.sp, color = Muted)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TradeRules.COMMODITY_PERPETUALS.forEach { (symbol, label) ->
+                    Toggle(if (symbol in state.pairs) label else "+ $label", symbol == state.active) { state.pick(symbol) }
                 }
             }
             Text("Auto-trade uses every pair listed here.", fontSize = 11.sp, color = Muted)

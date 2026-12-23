@@ -76,6 +76,7 @@ function okxSymbol(symbol: string, market: MarketKind = "spot"): string {
 
 const REQUEST_TIMEOUT_MS = 12000;
 import { classify } from "./markets.ts";
+import { bitgetOnly, isFxPerp } from "./trade-desk/instruments.ts";
 const UA = "Mozilla/5.0 (compatible; ETI-Market-Data/1.0)";
 
 // ---------------------------------------------------------------- helpers
@@ -446,17 +447,14 @@ export class AllProvidersFailed extends Error {
   constructor(attempts: Attempt[]) { super("all_providers_failed"); this.attempts = attempts; }
 }
 
-const FX_CODES = "EUR|GBP|USD|JPY|AUD|NZD|CAD|CHF|SGD|HKD|CNH|SEK|NOK|MXN|ZAR|TRY|PLN";
-const FX_PERP = new RegExp("^(" + FX_CODES + ")(?!\\1)(" + FX_CODES + ")USDT$");
-/** Bitget forex perpetual such as EURUSDUSDT. */
-export const isFxPerp = (symbol: string): boolean => FX_PERP.test(symbol);
+export { isFxPerp };
 
 export async function getMarketData(endpoint: Endpoint, pIn: Params, orderIn: ProviderId[], fetchImpl: typeof fetch = fetch): Promise<MarketResult> {
   const attempts: Attempt[] = [];
-  // These contracts are only listed as Bitget USDT futures, so no other provider can price them.
-  const fx = isFxPerp(pIn.symbol);
-  const p: Params = fx ? { ...pIn, market: "futures", category: "USDT-FUTURES", productType: "USDT-FUTURES" } : pIn;
-  const order: ProviderId[] = fx ? ["bitget_mix"] : orderIn.length ? orderIn : ["bybit"];
+  // Forex and commodity perpetuals are priced from Bitget USDT futures; other providers would 404 or quote a different product.
+  const tradfi = bitgetOnly(pIn.symbol, pIn.market);
+  const p: Params = tradfi ? { ...pIn, market: "futures", category: "USDT-FUTURES", productType: "USDT-FUTURES" } : pIn;
+  const order: ProviderId[] = tradfi ? ["bitget_mix"] : orderIn.length ? orderIn : ["bybit"];
   for (const id of order) {
     const spec = PROVIDERS[id];
     let req: UpstreamRequest;
