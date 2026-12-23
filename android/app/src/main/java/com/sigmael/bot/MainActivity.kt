@@ -284,7 +284,7 @@ private fun MarketPanel(dashboard: NativeDashboard?) {
                         Text("KOTLIN TECHNICAL ASSESSMENT", fontSize = 9.sp, letterSpacing = 1.sp, color = Accent, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(5.dp))
                         Text(assessment.bias.toString() + " · " + assessment.regime.toString(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Text("RSI " + (assessment.rsi?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "—") + " · Confidence " + String.format(java.util.Locale.US, "%.0f%%", assessment.confidence * 100), color = Muted, fontSize = 11.sp)
+                        Text("RSI " + (assessment.rsi?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "—") + " · Heuristic score " + String.format(java.util.Locale.US, "%.0f%%", assessment.confidence * 100), color = Muted, fontSize = 11.sp)
                         Text("Analytical only · not a trade instruction", color = Muted, fontSize = 10.sp)
                     }
                 }
