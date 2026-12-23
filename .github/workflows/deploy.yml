@@ -354,7 +354,7 @@ jobs:
           echo "::error::GainzAlgo readiness failed. Verify ETI_GAINZ_WEBHOOK_SECRET, ETI_PORTFOLIO_DB binding and migration 0014."
           exit 1
 
-      - name: Verify scheduled AI autopilot readiness and paper cycle
+      - name: Verify scheduled scalping and intraday autopilot readiness
         shell: bash
         env:
           ETI_EXECUTION_TOKEN: ${{ secrets.ETI_EXECUTION_TOKEN }}
@@ -366,19 +366,19 @@ jobs:
             response="$(curl --silent --show-error --fail --max-time 15 "$base/api/agents/autopilot")" || { sleep 5; continue; }
             if printf '%s' "$response" | node -e '
               let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const x=JSON.parse(s),scheduler=x.scheduler||{};
-                if(x.enabled===true&&x.ready===true&&x.executionTokenConfigured===true&&x.auditLogConfigured===true&&x.portfolioStorageConfigured===true&&x.durableAuditConfigured===true&&scheduler.cron==="*/5 * * * *"&&scheduler.dispatchRegistered===true&&x.mode==="internal_paper_only"&&x.liveOrdersAllowed===false)process.exit(0);
-                console.error("Autopilot readiness:",JSON.stringify({enabled:x.enabled,ready:x.ready,blockedReasons:x.blockedReasons,executionTokenConfigured:x.executionTokenConfigured,auditLogConfigured:x.auditLogConfigured,portfolioStorageConfigured:x.portfolioStorageConfigured,scheduler,mode:x.mode,liveOrdersAllowed:x.liveOrdersAllowed}));
+                if(x.enabled===true&&x.ready===true&&x.executionTokenConfigured===true&&x.auditLogConfigured===true&&x.portfolioStorageConfigured===true&&x.durableAuditConfigured===true&&scheduler.cron==="*/15 * * * *"&&scheduler.scalpCron==="* * * * *"&&scheduler.dispatchRegistered===true&&x.mode==="bitget_live"&&typeof x.liveOrdersAllowed==="boolean")process.exit(0);
+                console.error("Autopilot readiness:",JSON.stringify({enabled:x.enabled,ready:x.ready,blockedReasons:x.blockedReasons,executionTokenConfigured:x.executionTokenConfigured,auditLogConfigured:x.auditLogConfigured,portfolioStorageConfigured:x.portfolioStorageConfigured,scheduler,mode:x.mode,liveOrdersAllowed:x.liveOrdersAllowed,liveBlockers:x.liveBlockers}));
                 process.exit(1);
               });
             '; then ready=1; break; fi
             sleep 5
           done
           test "$ready" -eq 1 || { echo "::error::Scheduled AI autopilot is not ready; inspect /api/agents/autopilot"; exit 1; }
-          echo "Autopilot readiness verified: enabled, token configured, audit and portfolio storage bound, five-minute scheduler registered, paper-only mode."
-          # Exercise the exact authenticated, read-only council preflight used by the scheduler.
-          # This sends no order and does not persist a decision.
+          echo "Autopilot readiness verified: enabled, token configured, audit and portfolio storage bound, one-minute scalping and fifteen-minute intraday schedules registered. Live order readiness is reported separately and remains fail-closed when broker gates are missing."
+          # Exercise the authenticated, read-only twelve-agent council against Bitget perpetual-futures market data.
+          # This diagnostic uses a synthetic account snapshot and sends no order.
           test -n "$ETI_EXECUTION_TOKEN" || { echo "::error::ETI_EXECUTION_TOKEN unavailable to diagnostic step"; exit 1; }
-          analysis_response="$(curl --silent --show-error --max-time 45 -w '__HTTP_CODE__%{http_code}' -X POST "$base/api/agents/analyze" -H "Authorization: Bearer $ETI_EXECUTION_TOKEN" -H 'content-type: application/json' --data '{"symbol":"BTCUSDT","interval":"15m","account":{"equityUsd":10000,"availableUsd":10000,"positionQuantity":0,"dailyPnlPct":0,"drawdownPct":0,"openRiskPct":0}}')"
+          analysis_response="$(curl --silent --show-error --max-time 45 -w '__HTTP_CODE__%{http_code}' -X POST "$base/api/agents/analyze" -H "Authorization: Bearer $ETI_EXECUTION_TOKEN" -H 'content-type: application/json' --data '{"symbol":"BTCUSDT","interval":"15m","provider":"bitget_mix","market":"futures","account":{"equityUsd":10000,"availableUsd":10000,"positionQuantity":0,"dailyPnlPct":0,"drawdownPct":0,"openRiskPct":0}}')"
           analysis_status="${analysis_response##*__HTTP_CODE__}"
           analysis_body="${analysis_response%__HTTP_CODE__*}"
           printf '%s' "$analysis_body" | HTTP_STATUS="$analysis_status" node -e '
