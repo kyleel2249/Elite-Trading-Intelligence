@@ -1,6 +1,6 @@
 # Sigmael Auto Trade
 
-Production-oriented multi-asset trading intelligence platform with a named elite desk, risk-gated paper/live paths, and probabilistic research tools.
+Production-oriented multi-asset trading intelligence platform with a deterministic, LLM-free agent council, risk-gated paper execution, and probabilistic research tools.
 
 **Repository:** https://github.com/kyleel2249/Elite-Trading-Intelligence  
 **Branch:** `main`
@@ -62,9 +62,13 @@ pytest -q
 
 Profiles & methods: `GET /api/intelligence/traders`
 
-## AI Agents page
+## Deterministic Agents
 
-`/agents` lists the twelve rule-based agents, their responsibilities, and how they operate in Demo (paper/testnet) and Live. The agents cannot place real-money orders.
+`/agents` lists twelve deterministic statistical/rule-based agents. No LLM SDK,
+hosted model provider, prompt runtime or external model inference is used. The
+scheduled agent autopilot runs the council and can submit internal-paper orders
+only. It cannot place real-money orders. The separate Bitget gateway is not yet
+wired to the agent council; live autonomous agent execution is not enabled.
 
 ## Key APIs
 
@@ -100,9 +104,9 @@ curl -X POST localhost:8000/api/trading/order \
   (see `docs/CLOUDFLARE.md`); it does not run the Python app or hold broker secrets.
 - **Live orders** are refused (HTTP 403) on any deployment without an `API_KEY`.
 
-## Sigmael Android app and Firebase
+## Sigmael Android app
 
-An Android WebView client is provided under `android/` and uses the same Cloudflare Worker API as the PWA. Firebase Android configuration and Gradle SDK setup are in place for project `sigmael-auto-trade` and package `com.sigmael.bot`. See [Firebase and Android setup](docs/FIREBASE_ANDROID.md) for build instructions and the remaining Firebase Console security setup. The Android client currently initializes Firebase Analytics, Authentication and Firestore SDKs; it does not yet replace the existing Worker authentication or execution controls.
+An Android WebView client is provided under `android/` and uses the same Cloudflare Worker API as the PWA. The Android client uses public/read-only Worker APIs and does not require user login. Broker credentials and execution authority remain server-side; do not embed them in the APK.
 
 ## Bybit integration
 
