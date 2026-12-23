@@ -50,7 +50,7 @@ test("autopilot trading profiles separate one-minute scalping from intraday day 
  assert.deepEqual(autopilotTradingProfile("day_trading",env),{style:"day_trading",interval:"15m",strategies:["intraday"],minStrategyAgreement:1});
 });
 
-test("five-minute autopilot is scheduled even when the universe scanner uses the same cron", async () => {
+test("fifteen-minute intraday autopilot is scheduled independently of one-minute scalping", async () => {
   const kv = memoryKV();
   const waits: Promise<unknown>[] = [];
   const ctx = { waitUntil(p: Promise<unknown>) { waits.push(p); } };
@@ -58,7 +58,7 @@ test("five-minute autopilot is scheduled even when the universe scanner uses the
     ETI_AGENT_AUTOPILOT_ENABLED: "false", ETI_EXECUTION_LOG: kv as any,
   } as any, { fetch: () => { throw new Error("disabled autopilot must not call app"); } }, ctx);
   assert.equal(scheduled, true);
-  assert.equal(waits.length, 1, "shared five-minute cron must enqueue the autopilot");
+  assert.equal(waits.length, 1, "fifteen-minute cron must enqueue the intraday autopilot");
   await Promise.all(waits);
   const last = JSON.parse(kv.data.get("agent-autopilot:last") || "null");
   assert.equal(last.skipped, "autopilot_disabled");
@@ -137,6 +137,36 @@ test("autopilot preflights Commander, confidence and Risk Manager before paper o
   assert.equal(result.liveOrdersAllowed, false);
 });
 
+test("live autopilot opens guarded Bitget futures in either direction after account and strategy approval",async()=>{
+ const kv=memoryKV();
+ const env:any={
+  ETI_AGENT_AUTOPILOT_ENABLED:"true",ETI_AGENT_AUTOPILOT_EXECUTION_MODE:"bitget_live",ETI_AGENT_AUTOPILOT_SYMBOLS:"BTCUSDT",
+  ETI_BITGET_LIVE_ENABLED:"true",ETI_BITGET_EGRESS_VERIFIED:"true",BITGET_API_KEY:"key",BITGET_API_SECRET:"secret",BITGET_API_PASSPHRASE:"pass",
+  ETI_EXECUTION_TOKEN:"master-token",ETI_EXECUTION_LOG:kv,ETI_PAPER_START_BALANCE:"10000",
+ };
+ const calls:{path:string;body:any}[]=[];
+ const app={fetch:async(req:Request)=>{
+  const path=new URL(req.url).pathname,body=path.endsWith("/execute")||path.endsWith("/analyze")?await req.json():{};
+  calls.push({path,body});
+  if(path==="/api/analysis/liquidity-fvg")return Response.json({autopilotEligible:true,direction:"SELL",score:91,safety:{submitsOrder:false,bypassesRiskManager:false},blocks:[]});
+  if(path==="/api/omnisignal")return Response.json({decision:"SELL",tradeable:true,confidence:82,validation:{hardFailures:[]}});
+  if(path.endsWith("/analyze"))return Response.json({decision:{action:"SELL",confidence:0.82,consensus:{agreement:-0.78}},risk:{approved:true,vetoes:[]},security:{severity:"none"}});
+  return Response.json({ok:true,decision:{action:"SELL"},broker:{outcome:"accepted"}},{status:201});
+ }};
+ const result=await runAgentAutopilotCycle(env,app,1_860_000,"scalping",{loadBitgetState:async()=>({positions:[],orders:[]})});
+ assert.equal(result.mode,"bitget_live");assert.equal(result.liveOrdersAllowed,true);assert.equal(result.submitted,1);
+ assert.equal(calls.length,4);assert.equal(calls[0].body.execution.broker,"bitget");assert.equal(calls[0].body.provider,"bitget_mix");
+ assert.equal(calls[3].body.execution.broker,"bitget");assert.equal(calls[3].body.execution.bitgetMarket,"usdt-futures");
+ assert.equal(calls[3].body.execution.tradeSide,"open");assert.equal(calls[3].body.execution.riskConfirmed,true);
+ assert.equal(calls[3].body.execution.executionSource.actorType,"automation");
+ assert.equal(result.outcomes[0].status,"live_order_accepted");assert.equal(result.outcomes[0].simulated,false);
+});
+test("live autopilot fails closed when Bitget live gates are incomplete",async()=>{
+ const kv=memoryKV();let calls=0;
+ const env:any={ETI_AGENT_AUTOPILOT_ENABLED:"true",ETI_AGENT_AUTOPILOT_EXECUTION_MODE:"bitget_live",ETI_EXECUTION_TOKEN:"master-token",ETI_EXECUTION_LOG:kv};
+ const result=await runAgentAutopilotCycle(env,{fetch:()=>{calls++;throw new Error("must not call");}},1_860_000,"scalping",{loadBitgetState:async()=>{throw new Error("must not call");}});
+ assert.equal(result.submitted,0);assert.equal(result.liveOrdersAllowed,false);assert.equal(result.skipped,"bitget_live_gates_not_ready");assert.equal(calls,0);
+});
 test("autopilot preserves classified analysis failures and skips downstream calls", async () => {
   const kv = memoryKV();
   const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_AUTOPILOT_SYMBOLS: "BTCUSDT", ETI_EXECUTION_TOKEN: "master-token", ETI_EXECUTION_LOG: kv, ETI_PAPER_START_BALANCE: "10000" };
