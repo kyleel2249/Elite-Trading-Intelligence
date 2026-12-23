@@ -9,7 +9,7 @@ test("runtime inventory reports deterministic agents and no language-model depen
   assert.equal(status.orchestration.llmEnabled, false);
   assert.equal(status.orchestration.externalModelCalls, false);
   assert.equal(status.autopilot.liveOrdersAllowed, false);
-  assert.equal(status.bitget.agentCouncilExecutionIntegrated, false);
+  assert.equal(status.bitget.agentCouncilExecutionIntegrated, true);
 });
 
 test("Bitget gateway readiness requires all independent safety prerequisites", () => {
@@ -27,17 +27,18 @@ test("Bitget gateway readiness requires all independent safety prerequisites", (
   assert.equal(agentRuntimeStatus({ ...base, BITGET_API_SECRET: "" }).bitget.gatewayPreflightReady, false);
 });
 
-test("runtime status identifies the actual Worker provider order and paper-only autopilot", () => {
+test("runtime status identifies the Worker provider order and requested live futures autopilot mode", () => {
   const status = agentRuntimeStatus({
     MARKET_PROVIDER_ORDER: "bybit,bitget",
     ETI_AGENT_AUTOPILOT_ENABLED: "true",
+    ETI_AGENT_AUTOPILOT_EXECUTION_MODE: "bitget_live",
     ETI_EXECUTION_TOKEN: "configured",
     ETI_EXECUTION_LOG: {},
     ETI_PORTFOLIO_DB: {},
   });
   assert.deepEqual(status.marketData.workerProviderOrder, ["bybit", "bitget"]);
-  assert.equal(status.marketData.bitgetServerSideScheduledAnalysis, false);
+  assert.equal(status.marketData.bitgetServerSideScheduledAnalysis, true);
   assert.equal(status.autopilot.enabled, true);
-  assert.equal(status.autopilot.mode, "internal_paper_only");
+  assert.equal(status.autopilot.mode, "bitget_live");
   assert.equal(status.autopilot.liveOrdersAllowed, false);
 });
