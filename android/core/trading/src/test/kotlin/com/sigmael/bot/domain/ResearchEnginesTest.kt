@@ -42,3 +42,29 @@ class ResearchEnginesTest {
         assertEquals(0.0, result.expectancyPct, 0.001)
     }
 }
+
+
+@Test fun backtestCostModelAppliesSpreadFundingAndPartialFillExposure() {
+    val bars = (0..80).map { i ->
+        val close = 100.0 + i * 0.35
+        MarketBar(i * 900_000L, close - 0.1, close + 0.5, close - 0.5, close, 100.0)
+    }
+    val baseline = BacktestEngine.run(bars, BacktestConfig(fastEmaPeriod = 3, slowEmaPeriod = 8,
+        feeBpsPerSide = 0.0, slippageBpsPerSide = 0.0))
+    val conservative = BacktestEngine.run(bars, BacktestConfig(fastEmaPeriod = 3, slowEmaPeriod = 8,
+        feeBpsPerSide = 0.0, slippageBpsPerSide = 0.0, spreadBpsPerSide = 3.0,
+        marketImpactBpsPerSide = 2.0, fundingCostBpsPer8h = 4.0, assumedFillFraction = 0.5))
+    assertTrue(baseline.trades.isNotEmpty())
+    assertEquals(0.5, conservative.trades.first().fillFraction, 0.0001)
+    assertTrue(conservative.trades.first().fundingCostPct >= 0.0)
+    assertTrue(conservative.endingEquity < baseline.endingEquity)
+}
+
+@Test fun backtestRejectsInvalidFillAndCostAssumptions() {
+    assertThrows(IllegalArgumentException::class.java) {
+        BacktestConfig(assumedFillFraction = 0.0)
+    }
+    assertThrows(IllegalArgumentException::class.java) {
+        BacktestConfig(spreadBpsPerSide = Double.NaN)
+    }
+}
