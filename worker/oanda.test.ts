@@ -20,9 +20,9 @@ test("OANDA live order is fail-closed unless live flags and account secrets are 
  assert.equal(res.status,423);
  const b:any=await res.json();assert.equal(b.error,"oanda_live_not_ready");assert.equal(b.broker_contacted,false);
 });
-test("OANDA rejects non-USD-quoted instruments before contacting the broker",async()=>{
+test("OANDA rejects malformed instrument codes before contacting the broker",async()=>{
  const store=kv();
- const res=await placeOandaLiveOrder({OANDA_API_TOKEN:"token",OANDA_ACCOUNT_ID:"acct",OANDA_LIVE_ENABLED:"true",OANDA_EGRESS_VERIFIED:"true",ETI_EXECUTION_LOG:store},{symbol:"USD_JPY",side:"buy",type:"market",quantity:1000,plan:{stop:149},referencePrice:150,referencePriceTimestamp:Date.now(),clientOrderId:"etiabcdef12345678",riskConfirmed:true,executionSource:{actorType:"manual_user",actorId:"test",sourceName:"test"}});
+ const res=await placeOandaLiveOrder({OANDA_API_TOKEN:"token",OANDA_ACCOUNT_ID:"acct",OANDA_LIVE_ENABLED:"true",OANDA_EGRESS_VERIFIED:"true",ETI_EXECUTION_LOG:store},{symbol:"USDJPY",side:"buy",type:"market",quantity:1000,plan:{stop:149},referencePrice:150,referencePriceTimestamp:Date.now(),clientOrderId:"etiabcdef12345678",riskConfirmed:true,executionSource:{actorType:"manual_user",actorId:"test",sourceName:"test"}});
  assert.equal(res.status,400);
  assert.equal((await res.json() as any).error,"invalid_oanda_order");
  assert.equal(store.data.size,0);
