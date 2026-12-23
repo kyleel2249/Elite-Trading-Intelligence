@@ -244,13 +244,26 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
     Spacer(Modifier.height(8.dp))
     Text("Live server roster · recommendations do not execute trades", color = Muted, fontSize = 13.sp)
     Spacer(Modifier.height(16.dp))
+    val council = dashboard?.council
+    if (council == null) {
+        InfoCard("Live council analysis unavailable", dashboard?.warnings?.firstOrNull { it.contains("council", true) } ?: connection.detail)
+    } else {
+        val actionColor = if (council.action == "BUY") Positive else if (council.action == "SELL") Color(0xFFFF8294) else Accent
+        InfoCard("SERVER COUNCIL · ${council.action}", "Heuristic confidence: ${(council.confidence * 100).toInt()}% · informational only")
+        if (council.vetoedBy != null) InfoCard("Risk / governance veto", council.vetoedBy)
+        if (council.rationale.isNotEmpty()) InfoCard("Commander rationale", council.rationale.joinToString("\n"))
+        if (council.reports.isNotEmpty()) InfoCard("Agent reports", council.reports.joinToString("\n\n"))
+        Text("Confidence is a heuristic score, not a probability of profit. No order is submitted.", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(10.dp))
+    }
     val agents = dashboard?.agents.orEmpty()
+    Text("Agent roster · ${agents.size}", color = Accent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
     if (agents.isEmpty()) InfoCard("Agent roster unavailable", connection.detail)
     agents.forEach { agent ->
         InfoCard(agent.name.ifBlank { agent.id }, agent.mandate.ifBlank { "No mandate description provided." })
         Spacer(Modifier.height(9.dp))
     }
-    InfoCard("Decision governance", "The backend Commander coordinates public research recommendations. Kotlin analysis is informational; this no-login client cannot approve or submit orders.")
+    InfoCard("Decision governance", "The Cloudflare Worker runs the twelve-agent deterministic council. This native client consumes its public read-only analysis; it has no login, private account access, or order-submission capability.")
 }
 
 @Composable
