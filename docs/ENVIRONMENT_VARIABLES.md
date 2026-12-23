@@ -1,6 +1,6 @@
 # Environment variables (Cloudflare Worker)
 
-Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo or a client bundle). Plain config goes in `wrangler.jsonc` `vars`. Bindings are KV/D1 resources.
+Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo or a client bundle). Non-secret defaults live in `worker/config/defaults.ts`, not in `wrangler.jsonc` `vars`, because Workers Free allows only 64 variables and secrets per Worker. A dashboard variable or secret with the same name overrides the default without a deploy. Bindings are KV/D1 resources.
 `worker/env-docs.test.ts` fails if the Worker reads a variable that is not listed here.
 
 | Variable | Kind | Purpose |

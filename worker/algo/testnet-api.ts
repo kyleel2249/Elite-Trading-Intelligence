@@ -23,7 +23,7 @@ const reply = (b: unknown, status = 200) => new Response(JSON.stringify(b), { st
 const floor = (x: number, step = 1e-6) => Math.floor(x / step + 1e-9) * step;
 
 /** Origin of the optional Python execution engine (ETI_EXECUTION_API_URL), or null when it is not configured. */
-export function executionBase(env: TestnetEnv): string | null {
+export function executionBase(env: { ETI_EXECUTION_API_URL?: string }): string | null {
   try { return new URL(env.ETI_EXECUTION_API_URL || "").origin; } catch { return null; }
 }
 /** Position size from explicit operator limits: the smaller of risk-based and notional-capped quantity. */
@@ -47,7 +47,7 @@ export async function handleTestnetExecute(req: Request, env: TestnetEnv, deps: 
   if (typeof body.riskUsd !== "number" || typeof body.maxNotionalUsd !== "number" || !(riskUsd > 0) || !(maxNotionalUsd > 0)) return reply({ error: "invalid_request", message: "riskUsd and maxNotionalUsd must be positive numbers (explicit operator limits)" }, 400);
   const base = executionBase(env), token = env.ETI_EXECUTION_API_TOKEN, f = deps.fetchImpl ?? fetch, now = (deps.now ?? Date.now)();
   const engine = !!(base && token);
-  const call = async (path: string, init?: RequestInit) => { const r = await f(base + path, { ...init, headers: { "content-type": "application/json", "x-api-key": token, "x-operator": "omnisignal-worker" }, signal: AbortSignal.timeout(15000) }); return { status: r.status, body: await r.json().catch(() => ({})) as any }; };
+  const call = async (path: string, init?: RequestInit) => { const r = await f(base + path, { ...init, headers: { "content-type": "application/json", "x-api-key": token!, "x-operator": "omnisignal-worker" }, signal: AbortSignal.timeout(15000) }); return { status: r.status, body: await r.json().catch(() => ({})) as any }; };
 
   // 1. Engine path only: the account must exist and must not be a live account (this route is testnet/paper only).
   let acct: any = { status: 200, body: { environment: "paper", halted: false } };

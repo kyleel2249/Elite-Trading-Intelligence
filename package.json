@@ -4,22 +4,24 @@
   "version": "1.3.0",
   "description": "Cloudflare-native ETI market intelligence dashboard",
   "scripts": {
+    "build": "node scripts/build-pages.mjs",
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
     "check:python": "python -m compileall -q app tests && PYTHONPATH=. python -m pytest -q",
     "test:security": "node --experimental-strip-types --test tests/worker_proxy.test.mjs tests/template_security.test.mjs",
     "check:worker": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
-    "test": "node --test worker/*.test.ts worker/portfolio/*.test.ts worker/bitget/*.test.ts worker/bybit/*.test.ts worker/gainz/*.test.ts worker/agents/*.test.ts worker/algo/*.test.ts worker/calculator/*.test.ts worker/alpha/*.test.ts worker/command/*.test.ts worker/precision/*.test.ts worker/company/*.test.ts worker/treasury/*.test.ts worker/ui/*.test.ts worker/liquidity/*.test.ts worker/analysis/*.test.ts worker/aoti/*.test.ts",
-    "check": "npm run test && npm run test:security && npm run typecheck:analysis && npm run check:worker",
+    "test": "node --test worker/*.test.ts worker/portfolio/*.test.ts worker/bitget/*.test.ts worker/bybit/*.test.ts worker/gainz/*.test.ts worker/agents/*.test.ts worker/algo/*.test.ts worker/calculator/*.test.ts worker/alpha/*.test.ts worker/command/*.test.ts worker/precision/*.test.ts worker/company/*.test.ts worker/treasury/*.test.ts worker/ui/*.test.ts worker/liquidity/*.test.ts worker/analysis/*.test.ts worker/aoti/*.test.ts worker/config/*.test.ts worker/chain/*.test.ts worker/journal/*.test.ts worker/profit/*.test.ts worker/wallets/*.test.ts",
+    "check": "npm run test && npm run test:security && npm run typecheck:analysis && npm run typecheck && npm run check:worker",
     "build:knowledge": "node scripts/build-knowledge.mjs",
     "pretest": "npm run build:knowledge",
     "typecheck:analysis": "node scripts/typecheck-analysis.mjs",
+    "typecheck": "tsc -p tsconfig.worker.json",
     "calibrate": "node scripts/calibrate-analysis.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261110.1",
     "@types/node": "^26.6.6",
     "typescript": "^7.0.2",
-    "wrangler": "^4.45.0"
+    "wrangler": "^4.177.0"
   }
 }

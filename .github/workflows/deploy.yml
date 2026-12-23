@@ -25,8 +25,8 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: "22"
           cache: "npm"
@@ -91,7 +91,7 @@ jobs:
           BITGET_API_PASSPHRASE: ${{ secrets.BITGET_API_PASSPHRASE || secrets.BITGET_PASSPHRASE }}
         run: |
           set -euo pipefail
-          if grep -q '"ETI_AGENT_AUTOPILOT_EXECUTION_MODE": "bitget_live"' wrangler.jsonc; then
+          if grep -q '"ETI_AGENT_AUTOPILOT_EXECUTION_MODE": "bitget_live"' worker/config/defaults.ts; then
             missing=()
             test -n "$BITGET_API_KEY" || missing+=("BITGET_API_KEY")
             test -n "$BITGET_API_SECRET" || missing+=("BITGET_API_SECRET")
@@ -112,7 +112,7 @@ jobs:
           OANDA_ACCOUNT_ID: ${{ secrets.OANDA_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          if grep -q '"OANDA_LIVE_ENABLED": "true"' wrangler.jsonc; then
+          if grep -q '"OANDA_LIVE_ENABLED": "true"' worker/config/defaults.ts; then
             test -n "$OANDA_API_TOKEN" || { echo "::error::OANDA_LIVE_ENABLED is true but OANDA_API_TOKEN is missing from GitHub Actions secrets."; exit 1; }
             test -n "$OANDA_ACCOUNT_ID" || { echo "::error::OANDA_LIVE_ENABLED is true but OANDA_ACCOUNT_ID is missing from GitHub Actions secrets."; exit 1; }
             echo "OANDA live credentials are present; runtime still requires the egress verification flag and account instrument checks."
@@ -120,12 +120,27 @@ jobs:
             echo "OANDA live execution remains disabled; OANDA credentials are optional."
           fi
 
-      - name: Reconcile unused Cloudflare Worker variables before deployment
+      - name: Remove unreferenced Cloudflare Worker variables
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_WORKER_NAME: sigmael-auto-trade
         run: node scripts/prune-cloudflare-vars.mjs
+
+      # Workers Free allows 64 variables + secrets. Ship the code that carries the defaults first, then drop the
+      # duplicate dashboard variables, and only then upload secrets, so production is never left without a setting.
+      - name: Deploy Worker code with in-code defaults
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy --name sigmael-auto-trade
+
+      - name: Remove variables now provided by worker/config/defaults.ts
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_WORKER_NAME: sigmael-auto-trade
+        run: node scripts/prune-cloudflare-vars.mjs --code-managed
 
       - name: Deploy to Cloudflare Workers with versioned secrets
         env:
@@ -163,7 +178,7 @@ jobs:
           fs.writeFileSync("/tmp/eti-worker-secrets.json", JSON.stringify(secrets), { mode: 0o600 });
           NODE
           # Deploy Worker code and supported secrets without optional external integrations.
-          npx --yes wrangler@4.148.0 deploy --name sigmael-auto-trade --secrets-file "$secrets_file"
+          npx wrangler deploy --name sigmael-auto-trade --secrets-file "$secrets_file"
           # Record the actual successful Worker deployment time, not workflow start time.
           echo "ETI_WORKER_DEPLOYED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
 
@@ -324,7 +339,7 @@ jobs:
 
       - name: Upload desktop and mobile chart screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: eti-live-chart-browser-screenshots
           path: /tmp/eti-terminal-*.png

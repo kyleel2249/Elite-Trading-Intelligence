@@ -11,5 +11,5 @@ export const toHex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStar
 export function fromHex(h: string): Uint8Array { if (!/^([0-9a-fA-F]{2})*$/.test(h)) throw new Error("bad hex"); const o = new Uint8Array(h.length / 2); for (let i = 0; i < o.length; i++) o[i] = parseInt(h.slice(i * 2, i * 2 + 2), 16); return o; }
 export function concat(...p: Uint8Array[]): Uint8Array { const o = new Uint8Array(p.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of p) { o.set(x, i); i += x.length; } return o; }
 export function ctEqual(a: Uint8Array, b: Uint8Array): boolean { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i]; return d === 0; }
-export async function sha256(data: Uint8Array | string): Promise<Uint8Array> { return new Uint8Array(await crypto.subtle.digest("SHA-256", typeof data === "string" ? te.encode(data) : data)); }
+export async function sha256(data: Uint8Array | string): Promise<Uint8Array> { return new Uint8Array(await crypto.subtle.digest("SHA-256", typeof data === "string" ? te.encode(data) : data as BufferSource)); }
 export const sha256Hex = async (d: Uint8Array | string) => toHex(await sha256(d));

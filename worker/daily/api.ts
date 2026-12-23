@@ -42,7 +42,7 @@ export async function generateAndStore(env: DailyEnv, now: number, deps: DailyDe
 }
 
 const text = (report: DailyReport, status = 200) => new Response(report.markdown, { status, headers: { ...HEADERS, "content-type": "text/plain; charset=utf-8" } });
-const pdf = (report: DailyReport) => new Response(buildTextPdf("Sigmael Auto Trade - Daily Intelligence Report", report.markdown, report.generatedAt), { headers: { ...HEADERS, "content-type": "application/pdf", "content-disposition": `attachment; filename="sigmael-daily-report-${report.date}.pdf"` } });
+const pdf = (report: DailyReport) => new Response(buildTextPdf("Sigmael Auto Trade - Daily Intelligence Report", report.markdown, report.generatedAt) as BodyInit, { headers: { ...HEADERS, "content-type": "application/pdf", "content-disposition": `attachment; filename="sigmael-daily-report-${report.date}.pdf"` } });
 
 export async function handleDailyReport(req: Request, env: DailyEnv, deps: DailyDeps = {}): Promise<Response> {
   const url = new URL(req.url), q = url.searchParams, now = (deps.now ?? Date.now)(), path = url.pathname.replace(/\/+$/, "");

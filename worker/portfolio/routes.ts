@@ -29,7 +29,7 @@ const livePrice = new Map<string, { at: number; px: number | null }>();
 async function quote(env: PortfolioEnv, deps: EngineDeps, symbol: string, now: number): Promise<number | null> {
   if (deps.priceOf) { try { return await deps.priceOf(symbol); } catch { return null; } }
   const c = livePrice.get(symbol); if (c && now - c.at < 8000) return c.px;
-  let px: number | null = null; try { px = deps.priceOf ? await deps.priceOf(symbol) : (await loadMinuteBars(env as any, symbol, null, now)).price; } catch { px = null; }
+  let px: number | null = null; try { px = (await loadMinuteBars(env as any, symbol, null, now)).price; } catch { px = null; }
   livePrice.set(symbol, { at: now, px }); return px;
 }
 function downsample<T>(a: T[], max: number): T[] { if (a.length <= max) return a; const step = a.length / max, out: T[] = []; for (let i = 0; i < max; i++) out.push(a[Math.floor(i * step)]); out.push(a[a.length - 1]); return out; }
@@ -115,7 +115,7 @@ export async function handlePortfolio(req: Request, env: PortfolioEnv, deps: Eng
   if (!post) {
     if (path === "/api/portfolio/reconciliation" && req.method === "GET") {
       if (!isOperator(auth)) return reply({error:"operator_required"},403);
-      try { return reply(await buildCrossExchangeReconciliation(env as any, "exchange_testnet", now, deps)); }
+      try { return reply(await buildCrossExchangeReconciliation(env as any, url.searchParams.get("environment") === "internal_paper" ? "internal_paper" : "exchange_testnet", now, deps)); }
       catch(e) { return reply({error:"reconciliation_unavailable",message:e instanceof Error?e.message:"reconciliation_failed"},503); }
     }
     if (path === "/api/portfolio/autonomy" && req.method === "GET") {
@@ -138,8 +138,6 @@ export async function handlePortfolio(req: Request, env: PortfolioEnv, deps: Eng
   }
   if (path === "/api/portfolio/autonomy") {
     if (!isOperator(auth)) return reply({ error: "operator_required", message: "Autonomous execution controls require the master execution token or administrator MFA." }, 403);
-    if (req.method === "GET") return reply(await readAutonomyControls(env.ETI_EXECUTION_LOG as KVL | undefined, now));
-    if (req.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
     try {
       const controls = await saveAutonomyControls(env.ETI_EXECUTION_LOG as KVL | undefined, body, authRef, now);
       await audit("autonomy_controls", { enabled: controls.enabled, expiresAt: controls.expiresAt, executionDispatchEnabled: false });

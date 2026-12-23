@@ -202,14 +202,14 @@ export function cryptoIntelligence(ctx: Ctx): AgentReport {
     votes.push({ label: "book_imbalance", vote: clamp(book.imbalance * 1.5, -1, 1), weight: 0.5, note: "Order books can be spoofed; low weight." });
   }
   if (flow) {
-    const tape = obj(flow.tape), quality = obj(flow.dataQuality);
+    const tape = obj(flow.tape) ?? {}, quality = obj(flow.dataQuality) ?? {};
     const deltaPct = finite(tape.deltaPct), ageMs = finite(quality.tradeAgeMs), count = finite(tape.trades);
     if (deltaPct !== undefined && ageMs !== undefined && ageMs >= 0 && ageMs <= 180_000 && count !== undefined && count >= 5) {
       evidence.push({ label: "aggressor_delta_pct", value: deltaPct, note: "Observed public trade sample; not full-session CVD." },
         { label: "aggressor_trade_count", value: count }, { label: "trade_tape_age_ms", value: ageMs });
       votes.push({ label: "aggressor_delta", vote: clamp(deltaPct / 50, -1, 1), weight: 0.5, note: "Short public tape sample; low weight and freshness-gated." });
     } else warnings.push("Order-flow trade tape is stale, too small or missing required fields; it was excluded from directional voting.");
-    const flowDepth = obj(flow.depth), spread = finite(flowDepth.spreadBps), imbalance = finite(flowDepth.imbalance);
+    const flowDepth = obj(flow.depth) ?? {}, spread = finite(flowDepth.spreadBps), imbalance = finite(flowDepth.imbalance);
     if (spread !== undefined) evidence.push({ label: "flow_spread_bps", value: spread });
     if (imbalance !== undefined) evidence.push({ label: "flow_depth_imbalance", value: imbalance });
   }

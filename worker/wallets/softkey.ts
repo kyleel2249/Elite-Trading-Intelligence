@@ -10,7 +10,7 @@ function cborEnc(v: any): Uint8Array {
   throw new Error("cbor enc");
 }
 function rawToDer(raw: Uint8Array): Uint8Array {
-  const enc = (x: Uint8Array) => { let i = 0; while (i < x.length - 1 && x[i] === 0) i++; let v = x.slice(i); if (v[0] & 0x80) v = concat(Uint8Array.of(0), v); return concat(Uint8Array.of(2, v.length), v); };
+  const enc = (x: Uint8Array) => { let i = 0; while (i < x.length - 1 && x[i] === 0) i++; let v: Uint8Array = x.slice(i); if (v[0] & 0x80) v = concat(Uint8Array.of(0), v); return concat(Uint8Array.of(2, v.length), v); };
   const body = concat(enc(raw.slice(0, 32)), enc(raw.slice(32)));
   return concat(Uint8Array.of(0x30, body.length), body);
 }
@@ -33,7 +33,7 @@ export class SoftKey {
     this.counter++;
     const cd = te.encode(JSON.stringify({ type: over.type ?? "webauthn.get", challenge, origin: over.origin ?? origin, crossOrigin: false }));
     const ad = concat(await sha256(rpId), Uint8Array.of(this.flags(), (this.counter >> 24) & 255, (this.counter >> 16) & 255, (this.counter >> 8) & 255, this.counter & 255));
-    const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, this.priv, concat(ad, await sha256(cd))));
+    const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, this.priv, concat(ad, await sha256(cd)) as BufferSource));
     return { credentialId: b64u(this.credId), clientDataJSON: b64u(cd), authenticatorData: b64u(ad), signature: b64u(rawToDer(sig)) };
   }
 }

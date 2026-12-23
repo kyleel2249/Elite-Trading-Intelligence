@@ -31,8 +31,8 @@ async function macOf(key: string, b: Omit<SealedBackup, "mac">): Promise<string>
   return toHex(new Uint8Array(await crypto.subtle.sign("HMAC", k, te.encode(canon(b)))));
 }
 async function aesKey(shared: Uint8Array, salt: Uint8Array, setId: string, usage: KeyUsage[]) {
-  const base = await crypto.subtle.importKey("raw", shared, "HKDF", false, ["deriveKey"]);
-  return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt, info: INFO(setId) }, base, { name: "AES-GCM", length: 256 }, false, usage);
+  const base = await crypto.subtle.importKey("raw", shared as BufferSource, "HKDF", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: salt as BufferSource, info: INFO(setId) as BufferSource }, base, { name: "AES-GCM", length: 256 }, false, usage);
 }
 const aad = (b: Omit<SealedBackup, "mac" | "ct">) => te.encode(canon(b));
 const importPub = (j: Jwk) => crypto.subtle.importKey("jwk", { ...j, ext: true }, { name: "ECDH", namedCurve: "P-256" }, false, []);
@@ -60,7 +60,7 @@ export async function openBackup(text: string, shares: string[]): Promise<{ ok: 
   try {
     const priv = await crypto.subtle.importKey("jwk", { ...b.recipient, d: b64u(d), ext: true }, { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
     const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: await importPub(b.eph) }, priv, 256)), { ct, mac, ...head } = b, { ct: _c, ...h2 } = { ...head, ct };
-    const plain = td.decode(new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(b.iv), additionalData: aad(h2 as any) }, await aesKey(shared, unb64u(b.salt), b.setId, ["decrypt"]), unb64u(ct))));
+    const plain = td.decode(new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(b.iv) as BufferSource, additionalData: aad(h2 as any) as BufferSource }, await aesKey(shared, unb64u(b.salt), b.setId, ["decrypt"]), unb64u(ct) as BufferSource)));
     if (await sha256Hex(plain) !== b.plainHash) return { ok: false, error: "decrypted content does not match its recorded hash" };
     const events = JSON.parse(plain); return Array.isArray(events) ? { ok: true, events, backup: b } : { ok: false, error: "unexpected content" };
   } catch { return { ok: false, error: "decryption failed (wrong shares or a tampered backup)" }; }

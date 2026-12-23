@@ -223,7 +223,7 @@ export class WalletService {
     return { act, s } as const;
   }
   async approveOptions(a: Actor, actionId: string, now: number): Promise<R<{ challengeId: string; publicKey: any; core: ActionCore; digest: string }>> {
-    const n = this.needUser(a); if (n) return n; await this.load(); const r = await this.approverFor(a, actionId); if ("err" in r) return r.err;
+    const n = this.needUser(a); if (n) return n; await this.load(); const r = await this.approverFor(a, actionId); if ("err" in r) return r.err!;
     const { act, s } = r, st = progress(this.S, act, now).status; if (!["pending", "timelocked", "ready"].includes(st)) return bad(409, "not_approvable", `Action is ${st}.`);
     if (await digestOf(act.core) !== act.digest) return bad(500, "digest_mismatch");
     if (act.approvals.some((x) => x.signerId === s.id)) return bad(409, "already_approved");
@@ -231,7 +231,7 @@ export class WalletService {
     return { ok: true, challengeId: id, core: act.core, digest: act.digest, publicKey: { challenge, rpId: this.rp.rpId, allowCredentials: s.credentials.map((c) => ({ type: "public-key", id: c.id })), userVerification: "required", timeout: 120000 } };
   }
   async approve(a: Actor, actionId: string, p: { challengeId: string; credentialId: string } & Assertion, now: number): Promise<R<{ approvals: number; threshold: number }>> {
-    const n = this.needUser(a); if (n) return n; await this.load(); const r = await this.approverFor(a, actionId); if ("err" in r) return r.err; const { act, s } = r;
+    const n = this.needUser(a); if (n) return n; await this.load(); const r = await this.approverFor(a, actionId); if ("err" in r) return r.err!; const { act, s } = r;
     const c = await this.takeChallenge(p.challengeId, "approve", a.uid, now); if (!c || c.actionId !== actionId) return bad(400, "challenge_invalid", "The approval challenge expired or was already used.");
     const st = progress(this.S, act, now).status; if (!["pending", "timelocked", "ready"].includes(st)) return bad(409, "not_approvable", `Action is ${st}.`);
     if (act.approvals.some((x) => x.signerId === s.id)) return bad(409, "already_approved");

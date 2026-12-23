@@ -226,7 +226,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
   if (env.ETI_KILL_SWITCH === "true") {
     // The refusal is still part of the permanent journal, but only for a caller that proved who they are (no unauthenticated writes).
     try {
-      const a = await authenticate(req.clone(), env as any, now);
+      const a = await authenticate(req.clone() as Request, env as any, now);
       if (a.master || a.scopes.size > 0) {
         const b: any = await req.clone().json().catch(() => ({})), at = new Date(now).toISOString();
         await journalRejection(env, "reject:" + at + ":killswitch", { outcome: "rejected", stage: "kill_switch", error: "execution_disabled", reasons: ["Emergency kill switch is active"], brokerContacted: false, at, request: summariseRequest(b), executionSource: summariseSource(b?.executionSource) });

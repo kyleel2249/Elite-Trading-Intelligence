@@ -1,10 +1,10 @@
 # Automated paper trading (all pairs)
 
-Auto trading in ETI is **simulated**. The scheduled engine opens, manages and closes *paper* positions against live public prices. It never contacts a broker, and no live-money path exists in this build (`liveTradingAvailable` is always `false` in `/api/paper/status`, and `/api/orders/live` returns 423). Nothing here can be switched to real money from configuration.
+This page describes the **paper** engine: it opens, manages and closes simulated positions against live public prices and never contacts a broker. It is not the only engine. The scheduled agent autopilot is configured for `bitget_live` (real orders on Bitget futures), and sends them only when `ETI_BITGET_LIVE_ENABLED=true`, `ETI_BITGET_EGRESS_VERIFIED=true`, Bitget credentials, `ETI_EXECUTION_TOKEN` and storage are all present and `ETI_KILL_SWITCH` is not `true`. See AGENT_AUTOPILOT.md.
 
 ## What is switched on
 
-`wrangler.jsonc` `vars`:
+`worker/config/defaults.ts` (override with a Cloudflare dashboard variable of the same name):
 
 | Setting | Value | Effect |
 |---|---|---|

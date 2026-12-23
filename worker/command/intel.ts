@@ -104,15 +104,17 @@ export function assessToken(raw: Record<string, any>) {
   let lockedPct: number | null = null;
   if (!lp.length) unknown.push("lp_holders");
   else {
-    lockedPct = lp.filter(h => Number(h.is_locked) === 1).reduce((s, h) => s + (Number(h.percent) || 0), 0);
-    if (lockedPct < 0.5) findings.push({ id: "lp_unlocked", severity: "HIGH", title: "Less than half of liquidity is locked", evidence: "locked LP = " + (lockedPct * 100).toFixed(1) + "% (of the LP holders reported)" });
+    const locked: number = lp.filter(h => Number(h.is_locked) === 1).reduce((s: number, h) => s + (Number(h.percent) || 0), 0);
+    lockedPct = locked;
+    if (locked < 0.5) findings.push({ id: "lp_unlocked", severity: "HIGH", title: "Less than half of liquidity is locked", evidence: "locked LP = " + (locked * 100).toFixed(1) + "% (of the LP holders reported)" });
   }
   const dex: any[] = Array.isArray(raw.dex) ? raw.dex : [];
   let liquidityUsd: number | null = null;
   if (!dex.length) unknown.push("dex");
   else {
-    liquidityUsd = dex.reduce((s, d) => s + (Number(d.liquidity) || 0), 0);
-    if (liquidityUsd < 10_000) findings.push({ id: "low_liquidity", severity: "HIGH", title: "Very low DEX liquidity: exits may be impossible", evidence: "liquidity = $" + Math.round(liquidityUsd) });
+    const liquidity: number = dex.reduce((s: number, d) => s + (Number(d.liquidity) || 0), 0);
+    liquidityUsd = liquidity;
+    if (liquidity < 10_000) findings.push({ id: "low_liquidity", severity: "HIGH", title: "Very low DEX liquidity: exits may be impossible", evidence: "liquidity = $" + Math.round(liquidity) });
   }
   const score = Math.min(100, findings.reduce((s, f) => s + WEIGHT[f.severity], 0));
   const core = ["is_honeypot", "is_open_source", "is_mintable", "sell_tax", "buy_tax", "lp_holders", "dex"];

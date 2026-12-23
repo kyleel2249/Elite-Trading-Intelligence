@@ -29,7 +29,7 @@ async function post(env:BitgetLiveEnv,path:string,payload:Record<string,unknown>
   for(const host of hosts){
     try {
       const r=await (deps.fetchImpl??fetch)(host+path,{method:"POST",headers:requestHeaders,body,signal:AbortSignal.timeout(12000)});
-      const data=await r.json().catch(()=>({message:"Bitget returned invalid JSON"}));
+      const data:any=await r.json().catch(()=>({message:"Bitget returned invalid JSON"}));
       if(r.ok&&data?.code==="00000")return {ok:true,data:data.data??data};
       last={ok:false,definite:(r.status>=400&&r.status<500&&r.status!==408)||(r.ok&&data?.code!=="00000"&&String(data?.code)!=="40010"),status:r.status||502,data:{httpStatus:r.status,code:data?.code??"bitget_rejected",message:String(data?.msg??data?.message??"Bitget rejected the request").slice(0,240),data:data?.data??null}};
       if(!(r.status===403&&data?.cloudflare==="block"))return last;
@@ -131,6 +131,6 @@ export async function placeBitgetLiveOrder(env:BitgetLiveEnv,body:any,deps:Bitge
     const result=await record(sent.definite?"broker_rejected":"unknown",{stage:"order",brokerResponse:sent.data,httpStatus:sent.status});
     return response({ok:false,outcome:result.outcome,error:sent.definite?"broker_rejected":"broker_outcome_unknown",detail:sent.data,broker:"bitget",broker_contacted:true,audit_recorded:true,message:sent.definite?"Bitget rejected this order.":"Bitget's response was not definitive. Check Bitget order history before retrying; the client order ID remains reserved."},502);
   }
-  const result=await record("executed",{stage:"order",brokerOrderId:sent.data?.orderId??null,brokerStatus:"accepted",brokerResponse:sent.data});
-  return response({ok:true,outcome:"executed",broker:"bitget",mode:"live",environment:"live",simulated:false,exchangeOrderPlaced:true,brokerOrderId:result.brokerOrderId,brokerStatus:"accepted",order:sent.data,market,symbol,side,type,quantity:qty,leverage:futures?lev:null,marginMode:futures?marginMode:null,executedAt:at,live_trading:true,audit_recorded:true,notice:"Bitget accepted the live order. Confirm final fill status in Bitget order history; an acknowledgement is not a guaranteed fill."},201);
+  await record("executed",{stage:"order",brokerOrderId:sent.data?.orderId??null,brokerStatus:"accepted",brokerResponse:sent.data});
+  return response({ok:true,outcome:"executed",broker:"bitget",mode:"live",environment:"live",simulated:false,exchangeOrderPlaced:true,brokerOrderId:sent.data?.orderId??null,brokerStatus:"accepted",order:sent.data,market,symbol,side,type,quantity:qty,leverage:futures?lev:null,marginMode:futures?marginMode:null,executedAt:at,live_trading:true,audit_recorded:true,notice:"Bitget accepted the live order. Confirm final fill status in Bitget order history; an acknowledgement is not a guaranteed fill."},201);
 }

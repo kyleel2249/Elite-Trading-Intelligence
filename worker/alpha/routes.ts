@@ -24,7 +24,7 @@ import { consensusFor, evaluateDisclosure } from "./copytrade.ts";
 import { page } from "./page.ts";
 import type { AssetClass } from "./types.ts";
 
-export interface AlphaEnv extends MarketEnv, ExecutionEnv, StoreEnv, CoverageEnv, ResearchEnv { ETI_ALPHA_TOKEN?: string; ALPHA_SUBREQUEST_BUDGET?: string }
+export interface AlphaEnv extends MarketEnv, ExecutionEnv, Omit<StoreEnv, "ETI_EXECUTION_LOG">, CoverageEnv, ResearchEnv { ETI_ALPHA_TOKEN?: string; ALPHA_SUBREQUEST_BUDGET?: string }
 const H = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "*" };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: H });
 const err = (error: string, status: number, extra: Record<string, unknown> = {}) => json({ error, ...extra }, status);

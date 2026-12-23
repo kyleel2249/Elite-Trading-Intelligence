@@ -12,7 +12,7 @@ export function backtestV3Alpha(rows:Kline[],o:V3BacktestOptions){
  const trades:Trade[]=[];let i=minimum,signals=0;
  while(i<rows.length-2){
   const signal=evaluateV3Alpha({symbol:o.symbol,strategy:o.strategy,candles:{[o.interval]:rows.slice(0,i+1)},now:rows[i][0]+intervalMs});
-  if(signal.status!=="SIGNAL"||!signal.stopLoss||!signal.takeProfits){i++;continue}signals++;
+  if(signal.status!=="SIGNAL"||!signal.direction||!signal.stopLoss||!signal.takeProfits){i++;continue}signals++;
   const entryIndex=i+1,dir=signal.direction,entry=rows[entryIndex][1],signedRisk=dir*(entry-signal.stopLoss),risk=Math.abs(signedRisk);
   if(!(signedRisk>0&&risk>0&&Number.isFinite(risk))){i++;continue}
   const targets=[1.5,2.5,3.5].map(rr=>entry+dir*risk*rr),partial=[1/3,1/3,1/3];let stop=signal.stopLoss,hit=0,grossR=0,exit=entry,exitIndex=Math.min(rows.length-1,entryIndex+100),reason:Trade["reason"]="time";

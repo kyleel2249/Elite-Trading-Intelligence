@@ -2,14 +2,14 @@
 
 Production-oriented multi-asset trading intelligence platform with a deterministic, LLM-free agent council, risk-gated paper execution, and probabilistic research tools.
 
-**Repository:** https://github.com/kyleel2249/Elite-Trading-Intelligence  
+**Repository:** https://github.com/kyleel2249/Sigmael-Auto-Trade  
 **Branch:** `main`
 
 ## One-command local demo (Docker)
 
 ```bash
-git clone https://github.com/kyleel2249/Elite-Trading-Intelligence.git
-cd Elite-Trading-Intelligence
+git clone https://github.com/kyleel2249/Sigmael-Auto-Trade.git
+cd Sigmael-Auto-Trade
 cp .env.example .env
 # Optional: add Bybit testnet / Alpaca keys to .env
 docker compose up --build

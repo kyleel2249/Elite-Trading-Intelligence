@@ -98,3 +98,12 @@ test("no managed positions means nothing is evaluated; the per-run budget is enf
   const many = ["AAAUSDT", "BBBUSDT", "CCCUSDT", "DDDUSDT", "EEEUSDT"].map(s => ({ symbol: s, qty: 1, entry_price: 1 }));
   w = world({ positions: many }); b = await j(await run(req({ accountId: "a" }), envOf(), w)); assert.equal(b.evaluated, 3); assert.equal(b.skippedForBudget, 2);
 });
+
+test("evaluateInvalidation: a confident bearish multi-timeframe consensus is evidence against a long", () => {
+  const plan = { ...planFor(0.25), decision: "HOLD" as const, flow: null, elite: null, liquidity: null };
+  const mk = (direction: "bull" | "bear", confidence: number, degraded = false) => ({ ...plan, consensus: { ...(plan.consensus as any), direction, confidence, degraded } }) as any;
+  const v = evaluateInvalidation(mk("bear", 80), H); assert.equal(v.invalidated, true); assert.match(v.reasons.join(" "), /consensus turned bearish/);
+  assert.equal(evaluateInvalidation(mk("bear", 40), H).invalidated, false);
+  assert.equal(evaluateInvalidation(mk("bear", 80, true), H).invalidated, false);
+  assert.equal(evaluateInvalidation(mk("bull", 80), H).invalidated, false);
+});

@@ -129,7 +129,7 @@ export async function handleV3AlphaLedger(req:Request,env:Env):Promise<Response>
   const required=TIMEFRAMES.filter(tf=>DEFAULT_WEIGHTS[strategy][tf]>0||tf===tfFor(strategy));
   const candles:Partial<Record<Timeframe,Kline[]>>={},fetchFailures:Record<string,string>={};
   for(const tf of required){
-   try{candles[tf]=(await getMarketData("klines",{symbol,interval:tf,limit:300,market:selected.market,category:selected.category},providerOrder(env,selected.provider),bitgetAwareFetch)).data as Kline[];}
+   try{candles[tf]=(await getMarketData("klines",{symbol,interval:tf,limit:300,market:selected.market,category:selected.category as any},providerOrder(env,selected.provider),bitgetAwareFetch)).data as Kline[];}
    catch(e){fetchFailures[tf]=e instanceof Error?e.message:"market_data_unavailable";}
   }
   const snapshot=evaluateSynchronizedV3Alpha({symbol,strategy,candles,now:nowMs()});
@@ -145,7 +145,7 @@ export async function handleV3AlphaLedger(req:Request,env:Env):Promise<Response>
   const symbol=(url.searchParams.get("symbol")??"BTCUSDT").toUpperCase(),strategy=(url.searchParams.get("strategy")??"intraday") as Strategy,interval=url.searchParams.get("interval")??"15m",selected=selectedMarket(url);
   const feeBps=Number(url.searchParams.get("feeBps")??10),slippageBps=Number(url.searchParams.get("slippageBps")??5);
   if(!selected||!validSymbol(symbol)||!strategies.includes(strategy)||interval!==tfFor(strategy)||![feeBps,slippageBps].every(Number.isFinite)||feeBps<0||slippageBps<0||feeBps>500||slippageBps>500)return reply({error:"invalid_parameters",expectedInterval:strategies.includes(strategy)?tfFor(strategy):null},400);
-  try{const candles=(await getMarketData("klines",{symbol,interval,limit:1000,market:selected.market,category:selected.category},providerOrder(env,selected.provider))).data as Kline[];return reply({symbol,strategy,interval,venue:selected.venue,market:selected.market,category:selected.category,provider:selected.provider,candles:candles.length,report:backtestV3Alpha(candles,{symbol,strategy,interval:interval as Timeframe,feeBps,slippageBps}),submitsOrder:false,liveExecutionAllowed:false});}
+  try{const candles=(await getMarketData("klines",{symbol,interval,limit:1000,market:selected.market,category:selected.category as any},providerOrder(env,selected.provider))).data as Kline[];return reply({symbol,strategy,interval,venue:selected.venue,market:selected.market,category:selected.category,provider:selected.provider,candles:candles.length,report:backtestV3Alpha(candles,{symbol,strategy,interval:interval as Timeframe,feeBps,slippageBps}),submitsOrder:false,liveExecutionAllowed:false});}
   catch{return reply({error:"market_data_unavailable",symbol,submitsOrder:false},503);}
  }
  return reply({error:"not_found_or_method_not_allowed"},404);

@@ -31,7 +31,7 @@ export function evaluateInvalidation(plan: OmnisignalResult, holding: Holding): 
   if (plan.decision !== "BUY" && flowOpp && eliteOpp) reasons.push("Documented methodologies and the volume footprint both oppose the position while the buy case is gone");
   if (plan.liquidity?.status === "blocked" && plan.liquidity.deteriorating) reasons.push("Order-book liquidity has deteriorated and is now blocked");
   const exec = plan.consensus;
-  if (exec && exec.direction === -1 && exec.confidence >= 60 && !exec.degraded && plan.decision !== "BUY") reasons.push(`Multi-timeframe consensus turned bearish (confidence ${exec.confidence.toFixed(0)}/100)`);
+  if (exec && exec.direction === "bear" && exec.confidence >= 60 && !exec.degraded && plan.decision !== "BUY") reasons.push(`Multi-timeframe consensus turned bearish (confidence ${exec.confidence.toFixed(0)}/100)`);
   return { invalidated: reasons.length > 0, evaluable: true, reasons, note: reasons.length ? "Invalidation conditions hold" : "Thesis intact or merely weakened; stops and targets still govern the exit" };
 }
 

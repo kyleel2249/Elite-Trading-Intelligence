@@ -63,13 +63,14 @@ export async function handleBitgetPrivateWebSocket(req: Request, env: Record<str
   sendClient({ event: "status", state: "connecting", environment, account });
   connectTimeout = setTimeout(() => { if (!loggedIn && !closed) { sendClient({ event: "error", code: "upstream_login_timeout" }); close(1011, "upstream login timeout"); } }, 20000);
   try {
-    upstream = new Socket(upstreamUrl);
-    upstream.addEventListener("open", async () => {
+    const socket = new Socket(upstreamUrl);
+    upstream = socket;
+    socket.addEventListener("open", async () => {
       if (closed || !upstream) return;
       try { upstream.send(JSON.stringify(await bitgetPrivateLogin(env))); }
       catch { sendClient({ event: "error", code: "login_signing_failed" }); close(1011, "login signing failed"); }
     });
-    upstream.addEventListener("message", (event: MessageEvent) => {
+    socket.addEventListener("message", (event: MessageEvent) => {
       if (closed) return;
       const raw = typeof event.data === "string" ? event.data : "";
       lastUpstreamMessageAt = Date.now();
@@ -92,8 +93,8 @@ export async function handleBitgetPrivateWebSocket(req: Request, env: Record<str
       }
       sendClient(raw);
     });
-    upstream.addEventListener("error", () => { sendClient({ event: "error", code: "upstream_websocket_error" }); close(1011, "upstream error"); });
-    upstream.addEventListener("close", () => { if (!closed) { sendClient({ event: "status", state: "disconnected" }); close(1011, "upstream closed"); } });
+    socket.addEventListener("error", () => { sendClient({ event: "error", code: "upstream_websocket_error" }); close(1011, "upstream error"); });
+    socket.addEventListener("close", () => { if (!closed) { sendClient({ event: "status", state: "disconnected" }); close(1011, "upstream closed"); } });
   } catch { sendClient({ event: "error", code: "upstream_connect_failed" }); close(1011, "upstream connect failed"); }
 
   server.addEventListener("message", (event: MessageEvent) => {

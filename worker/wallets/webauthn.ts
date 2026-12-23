@@ -107,7 +107,7 @@ export async function verifyAssertion(a: { clientDataJSON: string; authenticator
     if (!ad.uv) return { ok: false, reason: "user_verification_required" };
     if ((ad.signCount !== 0 || cred.signCount !== 0) && ad.signCount <= cred.signCount) return { ok: false, reason: "sign_count_not_increasing" };
     const key = await crypto.subtle.importKey("jwk", { ...cred.publicKey, ext: true }, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
-    const ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, derToRaw(unb64u(a.signature)), concat(adRaw, await sha256(cd)));
+    const ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, derToRaw(unb64u(a.signature)) as BufferSource, concat(adRaw, await sha256(cd)) as BufferSource);
     return ok ? { ok: true, signCount: ad.signCount } : { ok: false, reason: "bad_signature" };
   } catch (err) { return { ok: false, reason: "assertion_invalid:" + (err as Error).message }; }
 }

@@ -101,7 +101,7 @@ export async function handlePerp(req: Request, env: PerpRouteEnv, deps: PerpDeps
     if (env.ETI_KILL_SWITCH === "true" && !p.inp.reduceOnly) return reply({ error: "kill_switch_active", message: "The kill switch is on: new exposure is blocked. Reduce-only orders and cancels still work." }, 423);
     const r = environment === "perp_paper" ? await placePaper(env, deps, p.inp, now) : await placeTestnet(env, deps, p.inp, now);
     await audit(path === "/api/perp/close" ? "close" : "order", { symbol: p.inp.symbol, side: p.inp.side, type: p.inp.type, qty: p.inp.qty, leverage: p.inp.leverage, reduceOnly: p.inp.reduceOnly, ok: r.ok, code: (r as any).code ?? null });
-    return reply(r.ok ? { ok: true, ...r } : { ok: false, error: (r as any).code, message: (r as any).message, order: (r as any).order ?? null, marketPrice: (r as any).marketPrice ?? null, estimate: (r as any).estimate ?? null }, r.ok ? 200 : (r as any).status);
+    return reply(r.ok ? { ...r } : { ok: false, error: (r as any).code, message: (r as any).message, order: (r as any).order ?? null, marketPrice: (r as any).marketPrice ?? null, estimate: (r as any).estimate ?? null }, r.ok ? 200 : (r as any).status);
   }
   if (path === "/api/perp/cancel") {
     const orderId = typeof body.orderId === "string" ? body.orderId : ""; if (!/^[A-Za-z0-9_.:-]{4,80}$/.test(orderId)) return reply({ error: "invalid_order_id" }, 400);

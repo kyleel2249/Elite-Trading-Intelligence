@@ -40,7 +40,7 @@ export async function loadOandaMarket(env:OandaEnv,symbol:string,interval:string
  ]);
  const candles:Kline[]=(candleBody.candles??[]).filter((x:any)=>x.complete===true&&x.mid).map((x:any)=>[
   Date.parse(x.time),num(x.mid.o),num(x.mid.h),num(x.mid.l),num(x.mid.c),num(x.volume)
- ] as Kline).filter((x:Kline)=>x.every(Number.isFinite)&&x[0]>0&&x.slice(1,5).every(v=>v>0)&&x[5]>=0).sort((a:Kline,b:Kline)=>a[0]-b[0]).slice(-300);
+ ] as Kline).filter((x:Kline)=>x.every(Number.isFinite)&&x[0]>0&&x.slice(1,5).every(v=>Number(v)>0)&&x[5]>=0).sort((a:Kline,b:Kline)=>a[0]-b[0]).slice(-300);
  if(candles.length<60)throw new Error("oanda_insufficient_candles");
  const p=(priceBody.prices??[]).find((x:any)=>x.instrument===symbol);
  if(!p||p.status!=="tradeable"||p.tradeable===false)throw new Error("oanda_instrument_not_tradeable");
@@ -141,8 +141,8 @@ export async function placeOandaLiveOrder(env:OandaEnv,body:any,deps:OandaDeps={
    sent=await request(env,`/v3/accounts/${account}/orders`,{method:"POST",body:json({order})},deps);
    fill=sent.orderFillTransaction??null;created=sent.orderCreateTransaction??null;
   }
-  const result=await record(fill?"filled":"accepted",{tradeSide:closing?"close":"open",brokerOrderId:created?.id??fill?.id??null,brokerStatus:fill?"FILLED":"ACCEPTED",brokerResponse:sent});
-  return respond({ok:true,outcome:fill?"filled":"accepted",broker:"oanda",mode:"live",environment:"live",simulated:false,exchangeOrderPlaced:true,tradeSide:closing?"close":"open",brokerOrderId:result.brokerOrderId,order:sent,symbol:instrument,side,quantity:units,executedAt:at,audit_recorded:true,notice:fill?(closing?"OANDA reported the position close fill.":"OANDA reported a fill."):"OANDA accepted the request; confirm final transaction status in account history."},201);
+  await record(fill?"filled":"accepted",{tradeSide:closing?"close":"open",brokerOrderId:created?.id??fill?.id??null,brokerStatus:fill?"FILLED":"ACCEPTED",brokerResponse:sent});
+  return respond({ok:true,outcome:fill?"filled":"accepted",broker:"oanda",mode:"live",environment:"live",simulated:false,exchangeOrderPlaced:true,tradeSide:closing?"close":"open",brokerOrderId:created?.id??fill?.id??null,order:sent,symbol:instrument,side,quantity:units,executedAt:at,audit_recorded:true,notice:fill?(closing?"OANDA reported the position close fill.":"OANDA reported a fill."):"OANDA accepted the request; confirm final transaction status in account history."},201);
  }catch(e){
   const message=e instanceof Error?e.message:"oanda_request_failed";
   const definite=/oanda_http_4\d\d/.test(message);

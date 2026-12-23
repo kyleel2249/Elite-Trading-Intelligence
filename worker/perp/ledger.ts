@@ -101,7 +101,7 @@ function applyFill(L: Ledger, ev: Extract<PerpEvent, { t: "fill" }>, seenFill: S
     if (p.qty <= EPS) {
       const net = p.realizedGross - p.fees, entry = p.avgEntry;   // entry average is of the whole holding
       L.closed.push({ id: "trade-" + p.symbol + "-" + p.openedAt + "-" + ev.at, symbol: p.symbol, direction: p.side, qty: p.entryQty, leverage: p.leverage, entryPrice: entry, exitPrice: p.exitNotional / p.exitQty, entryAt: p.openedAt, exitAt: ev.at, holdingMs: ev.at - p.openedAt, gross: p.realizedGross, fees: p.fees, net, unknownFees: p.unknownFees, liquidated: ev.origin === "liquidation", result: Math.abs(net) < 1e-8 ? "breakeven" : net > 0 ? "win" : "loss" });
-      delete L.positions[o.symbol]; p = undefined;
+      delete L.positions[o.symbol]; p = undefined as any;
     }
   }
   if (rest > EPS && !o.reduceOnly) {                            // open or add (also the remainder of a flip)
