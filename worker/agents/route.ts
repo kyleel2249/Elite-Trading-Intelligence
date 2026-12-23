@@ -381,7 +381,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       let account = parseAccount(body.account), accountNote: string | undefined;
       let exchangePositions: any[] = [];
       if (authed && exReq.broker === "oanda") {
-        try { account = await loadOandaAccount(env as any, symbol); }
+        try { account = await loadOandaAccount(env as any); }
         catch (e) { account = undefined; accountNote = e instanceof Error ? e.message : "oanda_account_unavailable"; }
       }
       if (authed && exReq.broker === "bitget") {

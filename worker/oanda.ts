@@ -20,7 +20,7 @@ export interface OandaDeps { fetchImpl?: typeof fetch; now?: () => number }
 const json=(x:unknown)=>JSON.stringify(x);
 const num=(x:unknown)=>{const n=Number(x);return Number.isFinite(n)?n:NaN;};
 export function oandaBase(env:OandaEnv){return env.OANDA_ENVIRONMENT==="practice"?"https://api-fxpractice.oanda.com":"https://api-fxtrade.oanda.com";}
-function instrumentOk(s:string){return /^[A-Z0-9]{2,12}_[A-Z0-9]{3,12}$/.test(s)&&s.endsWith("_USD");}
+export function isOandaInstrumentCode(s:string){return /^[A-Z0-9]{2,20}_[A-Z0-9]{2,12}$/.test(s);}
 function granularity(interval:string):string|undefined{return ({"1m":"M1","5m":"M5","15m":"M15","30m":"M30","1h":"H1","4h":"H4","1d":"D"} as Record<string,string>)[interval];}
 function authHeaders(env:OandaEnv){return {authorization:"Bearer "+env.OANDA_API_TOKEN,accept:"application/json","content-type":"application/json"};}
 async function request(env:OandaEnv,path:string,init:RequestInit={},deps:OandaDeps={}){
@@ -31,7 +31,7 @@ async function request(env:OandaEnv,path:string,init:RequestInit={},deps:OandaDe
  return body;
 }
 export async function loadOandaMarket(env:OandaEnv,symbol:string,interval:string,deps:OandaDeps={}):Promise<MarketInput>{
- if(!instrumentOk(symbol))throw new Error("oanda_instrument_format_unsupported");
+ if(!isOandaInstrumentCode(symbol))throw new Error("oanda_instrument_format_unsupported");
  const g=granularity(interval);if(!g)throw new Error("oanda_interval_unsupported");
  const account=encodeURIComponent(env.OANDA_ACCOUNT_ID??"");
  const [candleBody,priceBody]=await Promise.all([
@@ -75,8 +75,9 @@ export async function placeOandaLiveOrder(env:OandaEnv,body:any,deps:OandaDeps={
  if(env.ETI_KILL_SWITCH==="true")return respond({ok:false,error:"execution_disabled",broker_contacted:false},423);
  if(env.OANDA_LIVE_ENABLED!=="true"||env.OANDA_EGRESS_VERIFIED!=="true"||env.OANDA_ENVIRONMENT==="practice")return respond({ok:false,error:env.OANDA_ENVIRONMENT==="practice"?"oanda_practice_account_not_live":"oanda_live_not_ready",broker_contacted:false},423);
  if(!env.OANDA_API_TOKEN||!env.OANDA_ACCOUNT_ID||!kv)return respond({ok:false,error:"oanda_credentials_or_audit_missing",broker_contacted:false},503);
- if(!instrumentOk(instrument)||!["buy","sell"].includes(side)||!["limit","market"].includes(type)||!(qty>0)||!/^eti[a-f0-9]{8,32}$/i.test(oid)||body?.riskConfirmed!==true||!(reference>0))return respond({ok:false,error:"invalid_oanda_order"},400);
+ if(!isOandaInstrumentCode(instrument)||!["buy","sell"].includes(side)||!["limit","market"].includes(type)||!(qty>0)||!/^eti[a-f0-9]{8,32}$/i.test(oid)||body?.riskConfirmed!==true||!(reference>0))return respond({ok:false,error:"invalid_oanda_order"},400);
  if(type==="limit"&&!(price>0))return respond({ok:false,error:"invalid_limit_price"},400);
+ const stop=num(body?.plan?.stop);if(!(stop>0))return respond({ok:false,error:"protective_stop_required"},400);
  const source=body?.executionSource;if(!source||!["manual_user","strategy","system","automation"].includes(source.actorType)||typeof source.actorId!=="string"||!source.actorId.trim()||typeof source.sourceName!=="string"||!source.sourceName.trim())return respond({ok:false,error:"execution_source_required"},400);
  const stamp=num(body?.referencePriceTimestamp),stampMs=stamp<1e12?stamp*1000:stamp;
  if(!(stampMs>0&&stampMs<=now&&now-stampMs<=30000))return respond({ok:false,error:"market_data_stale",broker_contacted:false},409);
@@ -116,7 +117,7 @@ export async function placeOandaLiveOrder(env:OandaEnv,body:any,deps:OandaDeps={
   }
  }catch(e){return respond({ok:false,error:"oanda_open_exposure_check_failed",message:e instanceof Error?e.message:"open exposure check failed",broker_contacted:false},503);}
  const closing=body?.tradeSide==="close";
- const stop=num(body?.plan?.stop),target=num(body?.plan?.tp1);
+ const target=num(body?.plan?.tp1);
  if(!closing){
   if(!(stop>0&&target>0))return respond({ok:false,error:"protective_levels_required",broker_contacted:false},400);
   if(side==="buy"?(stop>=reference||target<=reference):(stop<=reference||target>=reference))return respond({ok:false,error:"invalid_protective_level_direction",broker_contacted:false},400);
