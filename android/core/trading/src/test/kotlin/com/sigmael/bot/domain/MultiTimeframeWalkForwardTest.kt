@@ -45,6 +45,19 @@ class MultiTimeframeWalkForwardTest {
         assertTrue(result.notes.any { it.contains("Research only") })
     }
 
+    @Test fun walkForwardCompoundsPartialFillExposureRatherThanFullNotional() {
+        val data = (0 until 420).map { i ->
+            val close = 100.0 + kotlin.math.sin(i / 8.0) * 8.0 + i * 0.01
+            MarketBar(i * 60_000L, close, close + 0.4, close - 0.4, close, 100.0)
+        }
+        val full = WalkForwardEngine.run(data, WalkForwardConfig(180, 60, 60,
+            BacktestConfig(5, 12, assumedFillFraction = 1.0)))
+        val half = WalkForwardEngine.run(data, WalkForwardConfig(180, 60, 60,
+            BacktestConfig(5, 12, assumedFillFraction = 0.5)))
+        assertTrue(full.folds.isNotEmpty() && half.folds.isNotEmpty())
+        assertTrue(half.aggregateReturnPct < full.aggregateReturnPct)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun walkForwardRejectsInsufficientData() {
         WalkForwardEngine.run(bars(100), WalkForwardConfig(180, 60, 60, BacktestConfig(5, 12)))
