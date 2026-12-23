@@ -3,6 +3,7 @@ import main from "./main.ts";
 import { runAgentAutopilotCycle } from "./agents/autopilot.ts";
 import { authenticate, isOperator, rateLimit } from "./auth/session.ts";
 import { AGENT_FLOOR_CSS, AGENT_FLOOR_JS } from "./agents/floor.ts";
+import { bitgetLimits } from "./bitget/limits.ts";
 import { withDefaultVars } from "./config/defaults.ts";
 import { withD1KvCompatibility } from "./storage/d1-kv.ts";
 import { CONTROL_KEY, liveBlockers, overrides, parseControl, readControl, styleForCron } from "./trade-desk/control.ts";
@@ -18,7 +19,8 @@ async function autotrade(request: Request, env: any): Promise<Response> {
     const control = await readControl(kv), eff = control ? { ...e, ...overrides(control) } : e;
     let last: unknown = null;
     try { last = JSON.parse((await kv?.get("agent-autopilot:last")) || "null"); } catch { last = null; }
-    return reply({ control, source: control ? "trade_desk" : "worker_defaults", enabled: eff.ETI_AGENT_AUTOPILOT_ENABLED === "true", mode: eff.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live" ? "live" : "demo", liveBlockers: liveBlockers(e), last });
+    // Without a saved selection the schedule does not trade, so report it as off.
+    return reply({ control, source: control ? "trade_desk" : "worker_defaults", enabled: control?.enabled === true, mode: eff.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live" ? "live" : "demo", liveBlockers: liveBlockers(e), last });
   }
   if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
   const auth = await authenticate(request, e), operator = isOperator(auth) || auth.open === true;
@@ -39,7 +41,16 @@ async function autotrade(request: Request, env: any): Promise<Response> {
   }
   if (body?.action === "stop") {
     const previous = await readControl(kv);
-    const control = { enabled: false, mode: previous?.mode ?? "demo", symbols: previous?.symbols ?? ["BTCUSDT"], styles: previous?.styles ?? ["day_trading"], updatedAt: new Date().toISOString() };
+    const control = { enabled: false, mode: previous?.mode ?? "demo", symbols: previous?.symbols ?? ["BTCUSDT"], styles: previous?.styles ?? ["day_trading"], leverage: previous?.leverage ?? 1, marginMode: previous?.marginMode ?? "isolated", updatedAt: new Date().toISOString() };
+    await kv.put(CONTROL_KEY, JSON.stringify(control));
+    return reply({ ok: true, control });
+  }
+  if (body?.action === "sync") {
+    // Applies a changed pair selection, style, leverage or margin mode to running agents. Never starts them or changes mode.
+    const current = await readControl(kv);
+    if (!current?.enabled) return reply({ ok: true, control: current });
+    const control = parseControl({ ...current, ...body, mode: current.mode, enabled: true, updatedAt: new Date().toISOString() });
+    if (!control) return reply({ error: "invalid_settings", message: "Keep at least one pair and one style." }, 400);
     await kv.put(CONTROL_KEY, JSON.stringify(control));
     return reply({ ok: true, control });
   }
@@ -63,8 +74,14 @@ async function autotrade(request: Request, env: any): Promise<Response> {
 
 export default {
   async fetch(request: Request, env: any): Promise<Response> {
-    const path = new URL(request.url).pathname;
+    const url = new URL(request.url), path = url.pathname;
     if (path === "/api/autotrade") return autotrade(request, env);
+    if (path === "/api/trade-desk/limits") {
+      const symbol = String(url.searchParams.get("symbol") ?? "").toUpperCase();
+      if (!/^[A-Z0-9]{5,20}$/.test(symbol)) return reply({ error: "invalid_symbol" }, 400);
+      const limits = await bitgetLimits(symbol);
+      return limits ? reply(limits) : reply({ error: "limits_unavailable" }, 503);
+    }
     if (path === "/trade-desk.js") return asset(TRADE_DESK_JS, "application/javascript");
     if (path === "/trade-desk.css") return asset(TRADE_DESK_CSS, "text/css");
     if (path === "/agent-floor.js") return asset(AGENT_FLOOR_JS, "application/javascript");
@@ -84,10 +101,11 @@ export default {
   async scheduled(event: { cron?: string }, env: any, ctx: { waitUntil(p: Promise<unknown>): void }) {
     const style = styleForCron(event.cron), kv = full(env).ETI_EXECUTION_LOG;
     if (!style || !kv) return main.scheduled(event, env, ctx);
+    const off = { ...env, ETI_AGENT_AUTOPILOT_ENABLED: "false" };
     let control = null;
     try { control = await readControl(kv, true); }
-    catch { return main.scheduled(event, { ...env, ETI_AGENT_AUTOPILOT_ENABLED: "false" }, ctx); } // unreadable switch: fail closed
-    if (!control) return main.scheduled(event, env, ctx);
+    catch { return main.scheduled(event, off, ctx); } // unreadable switch: fail closed
+    if (!control) return main.scheduled(event, off, ctx); // no pairs selected in the app: agents do not trade
     const next = { ...env, ...overrides(control) };
     if (!control.enabled || control.styles.includes(style)) return main.scheduled(event, next, ctx);
     // This style is not selected: keep its monitors running, skip its agents, and keep the other style's last result.
