@@ -35,7 +35,7 @@ export async function loadOandaMarket(env:OandaEnv,symbol:string,interval:string
  const g=granularity(interval);if(!g)throw new Error("oanda_interval_unsupported");
  const account=encodeURIComponent(env.OANDA_ACCOUNT_ID??"");
  const [candleBody,priceBody]=await Promise.all([
-  request(env,`/v3/instruments/${encodeURIComponent(symbol)}/candles?granularity=${g}&count=300&price=M&smooth=false`,{},deps),
+  request(env,`/v3/accounts/${account}/instruments/${encodeURIComponent(symbol)}/candles?granularity=${g}&count=300&price=M&smooth=false`,{},deps),
   request(env,`/v3/accounts/${account}/pricing?instruments=${encodeURIComponent(symbol)}`,{},deps)
  ]);
  const candles:Kline[]=(candleBody.candles??[]).filter((x:any)=>x.complete===true&&x.mid).map((x:any)=>[
