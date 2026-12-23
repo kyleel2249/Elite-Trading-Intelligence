@@ -12,7 +12,7 @@ Configure these under Workers & Pages → sigmael-auto-trade → Settings → Va
 - BITGET_API_PASSPHRASE
 - ETI_SESSION_SECRET — long random signing secret for short-lived execution sessions.
 
-The existing deployment workflow also uses CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as GitHub Actions secrets to deploy the Worker.
+The deployment workflow uses CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as GitHub Actions secrets only (do not add these deployment credentials as Worker runtime secrets). The custom API token must be scoped to the target Cloudflare account and include Account Settings:Read, Workers Scripts:Edit, D1:Edit, and Cloudflare Pages:Edit. Pages:Edit is required because this workflow also updates the DataX Pages integration secret and retries its production deployment. No KV permission is required. The workflow preflights token validity, account access and D1 database access before applying migrations.
 
 ## Cloudflare bindings
 
