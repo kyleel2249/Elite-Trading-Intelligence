@@ -6,8 +6,7 @@ export function withJournal<E extends Record<string, any>>(base: App<E>): App<E>
     const path = new URL(request.url).pathname.replace(/\/+$/, "") || "/";
     if (path === "/api/journal" || path.startsWith("/api/journal/")) return handleJournal(request, env);
     const headers = { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" };
-    if (request.method === "GET" && path === "/journal/profile") return new Response(journalProfilePage(), { headers });
-    if (request.method === "GET" && path === "/journal/exchange-activity") return new Response(journalReconcilePage(), { headers });
+    if (request.method === "GET" && (path === "/journal/profile" || path === "/journal/exchange-activity")) return new Response(journalPage(), { headers });
     if (request.method === "GET" && path === "/journal") return new Response(journalPage(), { headers });
     return base.fetch(request, env);
   } };
