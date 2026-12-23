@@ -31,9 +31,22 @@ test("OANDA market loader uses fresh executable bid/ask liquidity and completed 
  assert.equal(market.provider,"oanda");assert.equal(market.candles.length,60);assert.ok(Math.abs((market.lastPrice??0)-1.11)<1e-8);
  assert.equal(market.depth?.bids[0][1],50000);assert.equal(market.fetchedAt,now);
 });
+test("OANDA refuses a second live order when the account already has the instrument open",async()=>{
+ const now=1_700_000_000_000,store=kv();let orderPosts=0;
+ const fetchImpl=(async(url:string,init:any)=>{
+  if(url.endsWith("/openPositions"))return Response.json({positions:[{instrument:"EUR_USD",long:{units:"1000"},short:{units:"0"}}]});
+  if(url.endsWith("/openOrders"))return Response.json({orders:[]});
+  if(url.includes("/instruments")&&!url.includes("/candles"))return Response.json({instruments:[{name:"EUR_USD",tradeUnitsPrecision:0,minimumTradeSize:"1",maximumOrderUnits:"100000"}]});
+  orderPosts++;return Response.json({orderCreateTransaction:{id:"should-not-submit"}});
+ }) as any;
+ const res=await placeOandaLiveOrder({OANDA_API_TOKEN:"token",OANDA_ACCOUNT_ID:"account",OANDA_ENVIRONMENT:"live",OANDA_LIVE_ENABLED:"true",OANDA_EGRESS_VERIFIED:"true",ETI_EXECUTION_LOG:store},{symbol:"EUR_USD",side:"buy",type:"limit",quantity:1000,limitPrice:1.11,referencePrice:1.11,referencePriceTimestamp:now,clientOrderId:"etiabcdef12345679",riskConfirmed:true,executionSource:{actorType:"manual_user",actorId:"operator",sourceName:"Agent dashboard"},plan:{stop:1.10,tp1:1.13,tp2:1.14,tp3:1.15}},{fetchImpl,now:()=>now});
+ assert.equal(res.status,409);assert.equal((await res.json() as any).error,"oanda_position_already_open");assert.equal(orderPosts,0);
+});
 test("OANDA accepted limit orders carry attached stop-loss and take-profit",async()=>{
  const now=1_700_000_000_000,store=kv();let order:any;
  const fetchImpl=(async(url:string,init:any)=>{
+  if(url.endsWith("/openPositions"))return Response.json({positions:[]});
+  if(url.endsWith("/openOrders"))return Response.json({orders:[]});
   if(url.includes("/instruments")&&!url.includes("/candles"))return Response.json({instruments:[{name:"EUR_USD",tradeUnitsPrecision:0,minimumTradeSize:"1",maximumOrderUnits:"100000"}]});
   order=JSON.parse(init.body).order;return Response.json({orderCreateTransaction:{id:"oanda-order-1"}});
  }) as any;
