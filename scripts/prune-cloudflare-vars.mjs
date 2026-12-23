@@ -23,7 +23,7 @@ async function walk(dir) {
 await walk(join(root, "worker"));
 const used = new Set();
 const patterns = [
-  /\benv\s*(?:\?\.)?\.\s*([A-Z][A-Z0-9_]*)/g,
+  /\benv\s*(?:\?\.|\.)\s*([A-Z][A-Z0-9_]*)/g,
   /\benv\s*\[\s*["']([A-Z][A-Z0-9_]*)["']\s*\]/g,
   /\bprocess\.env\.([A-Z][A-Z0-9_]*)/g,
 ];
