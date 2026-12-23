@@ -111,3 +111,38 @@ export async function summarizeAgentMemory(
     symbol,
   };
 }
+
+export type AgentOutcomeStatus = "submitted" | "partially_filled" | "filled" | "closed" | "cancelled" | "rejected" | "unknown";
+export interface AgentOutcomeEvent {
+  eventId: string; decisionId: string; occurredAt: string; symbol: string;
+  venue: "paper" | "bitget"; status: AgentOutcomeStatus; orderId?: string;
+  quantity?: number; averageFillPrice?: number; netPnl?: number; fees?: number;
+  funding?: number; slippageBps?: number; metadata?: Record<string, unknown>;
+}
+const OUTCOME_STATUSES = new Set<AgentOutcomeStatus>(["submitted","partially_filled","filled","closed","cancelled","rejected","unknown"]);
+function optionalFinite(value: unknown, field: string): number | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "number" || !Number.isFinite(value)) throw new Error("invalid_" + field);
+  return value;
+}
+/** Append an idempotent execution/fill/close event. Events never overwrite earlier lifecycle evidence. */
+export async function persistAgentOutcome(db: AgentAuditDb, event: AgentOutcomeEvent, now = Date.now()): Promise<PersistResult> {
+  const occurredAt = Date.parse(event.occurredAt);
+  if (!/^[a-zA-Z0-9_-]{8,128}$/.test(event.eventId) || !/^[a-zA-Z0-9_-]{8,128}$/.test(event.decisionId) || !Number.isFinite(occurredAt) || occurredAt > now + 60_000)
+    throw new Error("invalid_outcome_identity");
+  if (!/^[A-Z0-9]{5,20}$/.test(event.symbol) || !["paper","bitget"].includes(event.venue) || !OUTCOME_STATUSES.has(event.status))
+    throw new Error("invalid_outcome_market_or_status");
+  const quantity = optionalFinite(event.quantity, "quantity");
+  const averageFillPrice = optionalFinite(event.averageFillPrice, "average_fill_price");
+  const netPnl = optionalFinite(event.netPnl, "net_pnl");
+  const fees = optionalFinite(event.fees, "fees");
+  const funding = optionalFinite(event.funding, "funding");
+  const slippageBps = optionalFinite(event.slippageBps, "slippage_bps");
+  if ((quantity !== null && quantity < 0) || (averageFillPrice !== null && averageFillPrice < 0) || (fees !== null && fees < 0))
+    throw new Error("negative_execution_measure");
+  const payload = JSON.stringify({ ...event, metadata: event.metadata ?? {}, recordedAt: new Date(now).toISOString() });
+  if (payload.length > 32_000) throw new Error("outcome_payload_too_large");
+  const result = await db.prepare("INSERT OR IGNORE INTO eti_agent_outcomes (event_id, decision_id, occurred_at, recorded_at, symbol, venue, status, order_id, quantity, average_fill_price, net_pnl, fees, funding, slippage_bps, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(event.eventId, event.decisionId, occurredAt, now, event.symbol, event.venue, event.status, event.orderId ?? null, quantity, averageFillPrice, netPnl, fees, funding, slippageBps, payload).run();
+  return { status: (result.meta?.changes ?? 0) > 0 ? "stored" : "duplicate", id: event.eventId };
+}
