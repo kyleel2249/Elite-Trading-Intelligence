@@ -1,9 +1,6 @@
 package com.sigmael.bot
 
 import android.os.Bundle
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -105,12 +102,10 @@ private fun SigmaelApp() {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    fun openLatestRelease() {
-        runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/kyleel2249/Sigmael-Auto-Trade/releases/latest")))
-        }.onFailure {
-            Toast.makeText(context, "Could not open the latest release", Toast.LENGTH_SHORT).show()
-        }
+    var updateLabel by remember { mutableStateOf("Update") }
+    fun startUpdate() {
+        if (updateLabel != "Update") return
+        scope.launch { updateApp(context) { updateLabel = it } }
     }
 
     fun refresh() {
@@ -144,7 +139,7 @@ private fun SigmaelApp() {
     )) {
         Scaffold(
             containerColor = Ink,
-            topBar = { NativeTopBar(connection, onRefresh = { refresh() }, onUpdate = { openLatestRelease() }) },
+            topBar = { NativeTopBar(connection, onRefresh = { refresh() }, updateLabel = updateLabel, onUpdate = { startUpdate() }) },
             bottomBar = {
                 NavigationBar(containerColor = Panel, contentColor = Color.White) {
                     Destination.entries.forEach { destination ->
@@ -176,7 +171,7 @@ private fun SigmaelApp() {
 }
 
 @Composable
-private fun NativeTopBar(connection: ApiConnectivity, onRefresh: () -> Unit, onUpdate: () -> Unit) {
+private fun NativeTopBar(connection: ApiConnectivity, onRefresh: () -> Unit, updateLabel: String, onUpdate: () -> Unit) {
     Surface(color = Ink, shadowElevation = 0.dp) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 15.dp),
@@ -195,7 +190,7 @@ private fun NativeTopBar(connection: ApiConnectivity, onRefresh: () -> Unit, onU
             }
             Spacer(Modifier.width(6.dp))
             Button(onClick = onUpdate, colors = ButtonDefaults.buttonColors(containerColor = PanelRaised, contentColor = Accent), contentPadding = ButtonDefaults.ContentPadding) {
-                Text("Update", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text(updateLabel, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.width(5.dp))
             Button(onClick = onRefresh, colors = ButtonDefaults.buttonColors(containerColor = PanelRaised, contentColor = Accent), contentPadding = ButtonDefaults.ContentPadding) {
