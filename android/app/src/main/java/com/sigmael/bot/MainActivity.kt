@@ -22,7 +22,7 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var status: TextView
     private val appUrl = BuildConfig.WEB_APP_URL.trimEnd('/')
-    private val pages = listOf("Home" to "/", "Trade" to "/terminal", "Agents" to "/agents", "Reports" to "/daily", "Command" to "/jarvis")
+    private val pages = listOf("Home" to "/", "Trade" to "/terminal", "Agents" to "/agents", "Reports" to "/daily")
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
