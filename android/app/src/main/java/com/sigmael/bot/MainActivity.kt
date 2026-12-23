@@ -256,6 +256,18 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
         Text("Confidence is a heuristic score, not a probability of profit. No order is submitted.", color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(10.dp))
     }
+    val memory = dashboard?.agentMemory
+    InfoCard(
+        "Persistent agent memory · last 30 days",
+        memory?.let {
+            if (!it.durable) "Durable D1 memory is not configured. No persistent history is being claimed."
+            else "Stored decisions: ${it.total} · BUY/SELL/NO TRADE: ${it.buy}/${it.sell}/${it.noTrade}\n" +
+                "Paper executions recorded: ${it.executedPaper} · Average council confidence: ${String.format(java.util.Locale.US, "%.1f%%", it.averageConfidence * 100)}\n" +
+                "Latest record: ${it.latestAtMillis?.let { at -> java.text.DateFormat.getDateTimeInstance().format(java.util.Date(at)) } ?: "none"}\n" +
+                "Aggregated metadata only; private account details and raw agent messages are not exposed."
+        } ?: "Agent memory summary is unavailable. Refresh when the Worker API is reachable."
+    )
+    Spacer(Modifier.height(10.dp))
     val agents = dashboard?.agents.orEmpty()
     Text("Agent roster · ${agents.size}", color = Accent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
     if (agents.isEmpty()) InfoCard("Agent roster unavailable", connection.detail)
