@@ -161,6 +161,13 @@ test("live autopilot opens guarded Bitget futures in either direction after acco
  assert.equal(calls[3].body.execution.executionSource.actorType,"automation");
  assert.equal(result.outcomes[0].status,"live_order_accepted");assert.equal(result.outcomes[0].simulated,false);
 });
+test("live autopilot refuses new entries when any existing futures position lacks a stop",async()=>{
+ const kv=memoryKV();let executed=0;
+ const env:any={ETI_AGENT_AUTOPILOT_ENABLED:"true",ETI_AGENT_AUTOPILOT_EXECUTION_MODE:"bitget_live",ETI_BITGET_LIVE_ENABLED:"true",ETI_BITGET_EGRESS_VERIFIED:"true",BITGET_API_KEY:"key",BITGET_API_SECRET:"secret",BITGET_API_PASSPHRASE:"pass",ETI_EXECUTION_TOKEN:"master-token",ETI_EXECUTION_LOG:kv,ETI_PAPER_START_BALANCE:"10000"};
+ const app={fetch:async(req:Request)=>{const path=new URL(req.url).pathname;if(path==="/api/agents/execute"){executed++;return Response.json({ok:true},{status:201});}if(path==="/api/analysis/liquidity-fvg")return Response.json({autopilotEligible:true,direction:"BUY",safety:{submitsOrder:false,bypassesRiskManager:false}});if(path==="/api/omnisignal")return Response.json({decision:"BUY",tradeable:true,confidence:90,validation:{hardFailures:[]}});return Response.json({decision:{action:"BUY",confidence:0.9,consensus:{agreement:0.9}},risk:{approved:true},security:{severity:"none"}});}};
+ const result=await runAgentAutopilotCycle(env,app,1_860_000,"scalping",{loadBitgetState:async()=>({positions:[{symbol:"ETHUSDT",total:"0.1"}],orders:[]})});
+ assert.equal(result.submitted,0);assert.equal(executed,0);assert.equal(result.outcomes[0].reason,"existing_live_position_missing_protective_stop");
+});
 test("live autopilot fails closed when Bitget live gates are incomplete",async()=>{
  const kv=memoryKV();let calls=0;
  const env:any={ETI_AGENT_AUTOPILOT_ENABLED:"true",ETI_AGENT_AUTOPILOT_EXECUTION_MODE:"bitget_live",ETI_EXECUTION_TOKEN:"master-token",ETI_EXECUTION_LOG:kv};

@@ -199,6 +199,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   }
   const livePositions = liveState.positions.filter((p: any) => Number(p.total ?? p.size ?? p.available ?? 0) > 0);
   const livePositionSymbols = new Set(livePositions.map((p: any) => String(p.symbol ?? "").toUpperCase()));
+  const liveUnknownOpenRisk = livePositions.some((p: any) => !(Number(p.stopLossPrice ?? p.stopLoss ?? p.presetStopLossPrice ?? p.stopLossPx ?? 0) > 0));
   const liveOrderSymbols = new Set(liveState.orders.filter((o: any) => Number(o.leavesQty ?? o.qty ?? 0) > 0).map((o: any) => String(o.symbol ?? "").toUpperCase()));
   const slot = autopilotSlot(style, now);
   const outcomes: any[] = [];
@@ -313,6 +314,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         continue;
       }
       if (liveMode) {
+        if (liveUnknownOpenRisk) { outcomes.push({ symbol, status: "blocked", reason: "existing_live_position_missing_protective_stop", council: councilSummary, strategies: strategyResults }); continue; }
         const liveLock = "agent-autopilot:live-lock:" + symbol;
         if (await env.ETI_EXECUTION_LOG.get(liveLock)) { outcomes.push({ symbol, status: "skipped", reason: "live_symbol_lock_active" }); continue; }
         await env.ETI_EXECUTION_LOG.put(liveLock, clientOrderId, { expirationTtl: 55 });
