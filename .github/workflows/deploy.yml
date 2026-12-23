@@ -135,6 +135,22 @@ jobs:
           else
             echo "Retired Worker secret is already absent."
           fi
+      - name: Verify retired DataX bindings are absent from Worker
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          settings="$(curl --silent --show-error --fail -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/sigmael-auto-trade/settings")"
+          printf '%s' "$settings" | node -e '
+            let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{
+              const x=JSON.parse(s);if(x.success!==true){console.error("Could not verify Worker bindings",JSON.stringify(x.errors||[]));process.exit(1);}
+              const bindings=Array.isArray(x.result?.bindings)?x.result.bindings:[];
+              const stale=bindings.filter(v=>["DATAX_API_URL","DATAX_INTEGRATION_SECRET","ETI_INTEGRATION_SECRET"].includes(v.name));
+              if(stale.length){console.error("Retired DataX bindings still exist:",stale.map(v=>v.name));process.exit(1);}
+              console.log("Verified: no DataX origin or integration-secret binding remains on the production Worker.");
+            });'
       - name: Verify deployed Cloudflare Cron Trigger registration
         shell: bash
         env:
