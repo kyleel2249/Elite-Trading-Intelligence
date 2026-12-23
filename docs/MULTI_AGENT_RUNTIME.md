@@ -9,7 +9,11 @@ The Commander consolidates directional evidence; the Risk Manager has a binding 
 Decision snapshots are persisted to D1, with a compact KV fallback where configured. The public `GET /api/agents/insights` endpoint exposes only 30-day aggregate counts and average confidence; it never returns raw snapshots or agent messages.
 
 The specialist modules are deterministic statistical and rule-based components. They
-are not language models, and the Worker makes no language-model calls.
+are not language models, and the Worker makes no language-model calls. The runtime
+inventory explicitly reports `llmEnabled: false` and `externalModelCalls: false`.
+No LLM SDK, model-provider secret, prompt chain, or inference endpoint is part of
+the active agent runtime. Classical indicators, statistical forecasts and bounded
+numerical models are not LLMs and remain available where covered by tests.
 
 ## Execution boundaries
 
@@ -17,6 +21,12 @@ The scheduled agent autopilot is restricted to ETI INTERNAL PAPER. It runs every
 minutes, applies council confidence and agreement gates, evaluates the FVG and strategy
 consensus gates, and submits only through the existing order gateway. It does not submit
 Bitget live orders.
+
+The scheduled agent controller is production-deployed automation, but its order
+destination is simulated internal paper trading only. It does not place real-money
+orders. The independently implemented Bitget gateway is not yet connected to the
+agent council; therefore this repository must not be described as live autonomous
+agent execution until that integration is completed and verified end-to-end.
 
 The Bitget order gateway is a separate, fail-closed integration. It requires explicit
 live enablement, verified Worker egress, server-side API credentials, an audit KV
@@ -50,3 +60,23 @@ own approved decision and the independent risk gate before calling the Bitget
 gateway. If any of these checks fail, it must abstain. Live execution must remain
 disabled until the complete path is tested against a non-live environment and
 production egress is verified.
+
+
+## LLM removal and deterministic operation
+
+LLM use is disabled by architecture, not by a runtime toggle. Agents calculate
+signals from validated market/provider inputs, exchange structured reports over
+the message bus, and use the Commander plus binding Risk Manager veto. A CI policy
+test rejects adding common hosted-LLM SDKs or inference endpoints to the Worker
+agent/analysis runtime. No model API key is required.
+
+## Production status
+
+The Cloudflare Worker, deterministic analysis council, durable decision archive,
+scheduled internal-paper autopilot and separate Bitget gateway are deployable
+components. Live autonomous agent execution remains **not production-enabled**:
+the council-to-Bitget live route, signed account/equity/position loading,
+contract-specific filters, order/fill reconciliation and protective-order
+verification must be completed and tested before the agent controller may submit
+real exchange orders. A successful Worker deployment does not prove live trading
+readiness.
