@@ -10,6 +10,8 @@ import { PAIR_PROFILES, activeTradingSessions, closedCandles, type Style } from 
 export { PAIR_PROFILES, activeTradingSessions, closedCandles } from "./profiles.ts";
 import { getMarketData, providerOrder, type Kline } from "../market.ts";
 import { analyzeLiquidityFvg } from "../analysis/liquidity-fvg.ts";
+import { marketStructure } from "../algo/timeframes.ts";
+import { detectBreakoutRetest } from "./breakout-retest.ts";
 import { classify, oandaInstrument } from "../markets.ts";
 
 type Provider = "binance" | "bybit" | "bitget" | "oanda";
@@ -67,18 +69,33 @@ export async function handlePairStrategy(request: Request, env: AgentsEnv): Prom
   const htf = Object.fromEntries(profile.contextTimeframes.map(tf => [tf, loaded[tf] || []]));
   const missing = intervals.filter(tf => (loaded[tf]?.length || 0) < 40);
   const analysis = execution.length >= 40 ? analyzeLiquidityFvg(execution, profile.executionTimeframe, { symbol, higherTimeframes: htf, minScore: profile.minimumSetupScore, minRewardRisk: profile.minimumRewardRisk }) : null;
+  const breakoutRetest = execution.length >= 40 ? detectBreakoutRetest(execution, profile.minimumRewardRisk) : null;
+  const breakoutDirection = breakoutRetest?.direction === "BUY" ? "bull" : breakoutRetest?.direction === "SELL" ? "bear" : null;
+  const contextBiases = profile.contextTimeframes.map(tf => {
+    const rows = loaded[tf] || [];
+    return rows.length >= 40 ? marketStructure(rows).bias : "neutral";
+  });
+  const breakoutContextPass = !!breakoutRetest && !!breakoutDirection
+    && contextBiases.length === profile.contextTimeframes.length
+    && contextBiases.every(bias => bias === breakoutDirection);
+  const fvgPass = analysis?.autopilotEligible === true;
+  const setupType = fvgPass ? "liquidity_sweep_fvg" : breakoutContextPass ? "breakout_retest" : null;
+  const setupPlan = fvgPass ? analysis!.setup : breakoutContextPass && breakoutRetest ? {
+    direction: breakoutRetest.direction, entry: breakoutRetest.entry, stopLoss: breakoutRetest.stopLoss,
+    targets: [{ price: breakoutRetest.target, rewardRisk: breakoutRetest.rewardRisk, source: breakoutRetest.source }],
+  } : null;
   const executionSource = sources.execution as any;
   const orderFlowAvailable = executionSource?.orderFlowAvailable === true;
   const sessionPass = sessions.length > 0;
-  const structuralPass = analysis?.autopilotEligible === true;
+  const structuralPass = fvgPass || breakoutContextPass;
   const checks = [
     { id: "closed_candle_history", passed: missing.length === 0, detail: missing.length ? "Insufficient completed candles: " + missing.join(", ") : "All required timeframes have at least 40 completed candles." },
     { id: "london_new_york_session", passed: sessionPass, detail: sessionPass ? "Active confirmation window: " + sessions.join(", ") : "Neither London nor New York is in its weekday 08:00–17:00 local window." },
-    { id: "liquidity_sweep_fvg_structure", passed: structuralPass, detail: structuralPass ? "Confirmed first-retest FVG, same-direction liquidity sweep/reclaim, structure alignment and target threshold." : (analysis?.blocks || ["Market structure analysis unavailable."]).join(" ") },
+    { id: "liquidity_sweep_fvg_or_breakout_retest", passed: structuralPass, detail: fvgPass ? "Confirmed first-retest FVG, same-direction liquidity sweep/reclaim, structure alignment and target threshold." : breakoutContextPass ? "Confirmed displacement breakout, successful retest, aligned higher-timeframe structure and measured-move target of at least 2R." : (analysis?.blocks || ["Neither the liquidity-sweep/FVG setup nor the breakout-retest setup is confirmed."]).join(" ") },
     { id: "tape_and_orderflow", passed: orderFlowAvailable, detail: orderFlowAvailable ? "Execution-venue trade tape and order-book evidence are available." : "Trade tape/order-flow evidence is unavailable; no trade is authorised." },
     { id: "market_data_integrity", passed: Object.keys(failures).length === 0 && missing.length === 0, detail: Object.keys(failures).length ? JSON.stringify(failures) : "No timeframe fetch failures." },
   ];
-  const tradeable = checks.every(x => x.passed) && !!analysis?.setup;
+  const tradeable = checks.every(x => x.passed) && !!setupPlan;
   const result = {
     schema: "sigmael.pair-strategy/1",
     engine: "JP SIGMA Market Structure + Liquidity Strategy",
@@ -87,13 +104,13 @@ export async function handlePairStrategy(request: Request, env: AgentsEnv): Prom
     asOf: new Date(now).toISOString(),
     session: { active: sessions, required: ["London", "New York"], passed: sessionPass, basis: "DST-correct local weekday 08:00–17:00 centre time" },
     timeframes: Object.fromEntries(intervals.map(tf => [tf, { completedCandles: loaded[tf]?.length || 0, lastClosedAt: loaded[tf]?.at(-1)?.[0] ?? null }])),
-    analysis,
+    analysis, breakoutRetest, setupType,
     checks,
-    decision: tradeable ? analysis!.setup!.direction : "NO_TRADE",
+    decision: tradeable ? setupPlan!.direction : "NO_TRADE",
     tradeable,
-    entry: tradeable ? analysis!.setup!.entry : null,
-    stop: tradeable ? analysis!.setup!.stopLoss : null,
-    targets: tradeable ? analysis!.setup!.targets : [],
+    entry: tradeable ? setupPlan!.entry : null,
+    stop: tradeable ? setupPlan!.stopLoss : null,
+    targets: tradeable ? setupPlan!.targets : [],
     execution: { submitsOrder: false, requiresExistingCouncil: true, requiresRiskManager: true, note: "This plan never places an order. The existing agent council, strategy quorum, execution gateway, protective-order verification and kill switch remain mandatory." },
     sources, failures,
   };
