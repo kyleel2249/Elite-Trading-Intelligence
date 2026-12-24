@@ -6,7 +6,7 @@
  */
 import { loadMarket } from "../agents/route.ts";
 import type { AgentsEnv } from "../agents/route.ts";
-import type { Kline } from "../market.ts";
+import { getMarketData, providerOrder, type Kline } from "../market.ts";
 import { analyzeLiquidityFvg } from "../analysis/liquidity-fvg.ts";
 import { classify, oandaInstrument } from "../markets.ts";
 
@@ -77,12 +77,25 @@ export async function handlePairStrategy(request: Request, env: AgentsEnv): Prom
   const now = Date.now(), sessions = activeTradingSessions(now);
   const intervals = [profile.executionTimeframe, ...profile.contextTimeframes] as const;
   const loaded: Record<string, Kline[]> = {}, sources: Record<string, unknown> = {}, failures: Record<string, string> = {};
-  await Promise.all(intervals.map(async tf => {
+  // Fetch the execution snapshot once (candles + tape + depth); higher timeframes need candles only.
+  // This keeps the endpoint bounded on Workers Free while preserving same-venue provenance.
+  try {
+    const m = await loadMarket(env, dataSymbol, profile.executionTimeframe, { provider: providerRaw, market, category: category as any });
+    loaded[profile.executionTimeframe] = closedCandles(m.candles, profile.executionTimeframe, now);
+    sources[profile.executionTimeframe] = { provider: m.provider, fetchedAt: new Date(m.fetchedAt).toISOString(), candleCount: loaded[profile.executionTimeframe].length, orderFlowAvailable: !!m.orderFlow, depthAvailable: !!m.depth };
+    sources.execution = { provider: m.provider, fetchedAt: new Date(m.fetchedAt).toISOString(), orderFlow: m.orderFlow, orderFlowAvailable: !!m.orderFlow, depth: m.depth ? { bidLevels: m.depth.bids.length, askLevels: m.depth.asks.length } : null };
+  } catch (e) { failures[profile.executionTimeframe] = e instanceof Error ? e.message : "market_data_unavailable"; }
+  await Promise.all(profile.contextTimeframes.map(async tf => {
     try {
-      const m = await loadMarket(env, dataSymbol, tf, { provider: providerRaw, market, category: category as any });
-      loaded[tf] = closedCandles(m.candles, tf, now);
-      sources[tf] = { provider: m.provider, fetchedAt: new Date(m.fetchedAt).toISOString(), candleCount: loaded[tf].length, orderFlowAvailable: !!m.orderFlow, depthAvailable: !!m.depth };
-      if (tf === profile.executionTimeframe) sources.execution = { provider: m.provider, fetchedAt: new Date(m.fetchedAt).toISOString(), orderFlow: m.orderFlow, depth: m.depth ? { bidLevels: m.depth.bids.length, askLevels: m.depth.asks.length } : null };
+      if (providerRaw === "oanda") {
+        const m = await loadMarket(env, dataSymbol, tf, { provider: providerRaw, market, category: category as any });
+        loaded[tf] = closedCandles(m.candles, tf, now);
+        sources[tf] = { provider: m.provider, fetchedAt: new Date(m.fetchedAt).toISOString(), candleCount: loaded[tf].length };
+      } else {
+        const r = await getMarketData("klines", { symbol: dataSymbol, interval: tf, limit: 300, market, category: category as any }, providerOrder(env, providerRaw));
+        loaded[tf] = closedCandles(r.data as Kline[], tf, now);
+        sources[tf] = { provider: r.provider, fetchedAt: new Date(now).toISOString(), candleCount: loaded[tf].length };
+      }
     } catch (e) { failures[tf] = e instanceof Error ? e.message : "market_data_unavailable"; }
   }));
   const execution = loaded[profile.executionTimeframe] || [];
