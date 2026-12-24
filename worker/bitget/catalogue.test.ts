@@ -221,9 +221,11 @@ test("the minute dispatcher runs Bitget catalogue sync only on 15-minute boundar
   const run = async (extra: Record<string, unknown>) => {
     const { db, raw } = realDb(), { fetchImpl } = setup();
     globalThis.fetch = fetchImpl;
+    const realNow = Date.now; Date.now = () => T0;
     const pending: Promise<unknown>[] = [];
     await (main as any).scheduled({ cron: "* * * * *" }, { ETI_PORTFOLIO_DB: db, ...extra }, { waitUntil: (p: Promise<unknown>) => { pending.push(p); } });
     await Promise.allSettled(pending);
+    Date.now = realNow;
     return (raw.prepare("SELECT COUNT(*) n FROM eti_bitget_catalogue").get() as any).n;
   };
   assert.equal(await run({}), 5);
