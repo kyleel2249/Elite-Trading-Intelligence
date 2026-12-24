@@ -43,6 +43,8 @@ export function liveBlockers(env: any): string[] {
     env.ETI_KILL_SWITCH === "true" && "kill switch on",
     env.ETI_BITGET_LIVE_ENABLED !== "true" && "ETI_BITGET_LIVE_ENABLED is not true",
     env.ETI_BITGET_EGRESS_VERIFIED !== "true" && "ETI_BITGET_EGRESS_VERIFIED is not true",
+    !env.ETI_EXECUTION_TOKEN && "ETI_EXECUTION_TOKEN is missing",
+    !env.ETI_EXECUTION_LOG && "ETI_EXECUTION_LOG audit storage is missing",
     !bitgetCreds(env).complete && "Bitget API credentials missing",
   ].filter(Boolean) as string[];
 }
