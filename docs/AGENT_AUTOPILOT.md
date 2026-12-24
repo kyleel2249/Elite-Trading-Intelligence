@@ -9,11 +9,11 @@ All twelve agents are deterministic rule/statistics modules. No LLM, hosted mode
 - The five-minute Worker cron calls the scheduled autopilot.
 - It evaluates the configured symbol universe with the existing live market providers and supplied research feeds.
 - For every scheduled symbol, the complete twelve-agent council runs first, including market, research, security, risk and execution-readiness analysis. Its full snapshot is written to the append-only D1 decision archive (or the existing KV fallback) with authenticated `record:true`, including `NO_TRADE` decisions.
-- The JP SIGMA pair strategy is then required to confirm completed-candle higher-timeframe bias, a recent same-direction liquidity sweep/reclaim, confirmed first-retest FVG, structural alignment, at least 2R target room, London/New York session and execution-venue tape/order-flow. A missing or failed confirmation records NO_TRADE. See `docs/JP_SIGMA_PAIR_STRATEGY.md`.
+- The JP SIGMA pair strategy is then required to confirm completed-candle higher-timeframe bias and one of two setups: (a) same-direction liquidity sweep/reclaim + confirmed first-retest FVG, or (b) displacement breakout + successful retest/hold of the 20-bar range boundary with aligned higher-timeframe structure. Both require at least 2R target room, London/New York session confirmation and execution-venue tape/order-flow. A missing or failed confirmation records NO_TRADE. See `docs/JP_SIGMA_PAIR_STRATEGY.md`.
 - The existing Omnisignal Swift and GainzAlgo engines are then run across scalp, intraday, swing and position strategies. At least three strategies must independently return the same tradeable direction with no hard validation failures and a score of 60/100 or higher. The Commander must independently agree with that direction. Confidence and consensus thresholds are checked before any execution request.
 - Strategy agreement cannot override the council, security or Risk Manager. If any gate fails, the cycle records the reason and abstains. Only after every gate passes can the Execution Specialist request an ETI INTERNAL PAPER order.
 - The Risk Manager must approve the proposal, account state and market integrity checks must pass, and high/critical security severity blocks entry.
-- The Execution Specialist routes accepted entries to **ETI INTERNAL PAPER only**. The paper portfolio ledger performs its own cash, holdings, fill, fee and slippage accounting.
+- The Execution Specialist routes accepted entries to ETI INTERNAL PAPER by default. Bitget perpetual live execution is a separate explicit mode and is available only when the operator has selected live mode and the Worker confirms credentials, live enablement, verified private API egress, account state, audit storage and kill-switch readiness. The paper ledger and live broker path retain their respective account, fill, fee, slippage and reconciliation checks.
 - Stop-loss and three take-profit levels from the proposal are attached to the internal paper order. The existing portfolio cycle manages fills and protective exits.
 - A per-symbol, per-interval, five-minute KV claim prevents duplicate cron deliveries from submitting the same signal twice. Each cycle runs the council before strategy validation and records both actionable and abstaining decisions.
 - Existing kill switch, audit log, max quantity, portfolio position and cash safeguards remain active.
@@ -25,7 +25,7 @@ Cloudflare deployment uses `ETI_AGENT_AUTOPILOT_ENABLED=true` and one consolidat
 | Setting | Default |
 |---|---|
 | Enabled | true |
-| Venue | ETI INTERNAL PAPER |
+| Venue | ETI INTERNAL PAPER by default; guarded Bitget USDT/USDC/coin-margined perpetual live mode when explicitly selected and verified |
 | Symbols | BTCUSDT, ETHUSDT, SOLUSDT |
 | Interval | 15m |
 | Maximum entries per cycle | 2 |
@@ -36,7 +36,7 @@ Cloudflare deployment uses `ETI_AGENT_AUTOPILOT_ENABLED=true` and one consolidat
 | Minimum directional agreement | 0.65 |
 | Maximum open positions | 3 |
 | Pyramiding | disabled |
-| Live exchange orders | disabled |
+| Live exchange orders | disabled unless the explicit live-mode readiness gates pass |
 
 The internal paper wallet starts with the configured `ETI_PAPER_START_BALANCE` (default USD 10,000). This is simulated capital, not a live exchange balance.
 
@@ -50,10 +50,6 @@ The internal paper wallet starts with the configured `ETI_PAPER_START_BALANCE` (
 
 ## Safety boundary
 
-This autopilot does not submit real-money orders and never calls `/api/orders/live`.
-It is production-deployed **paper automation**, not live exchange automation.
-Changing the configured venue or setting a live flag cannot convert it into live
-trading; the controller hard-codes `eti_paper` and reports
-`liveOrdersAllowed: false`. Bitget live execution remains a separate capability and is not enabled through this controller. Do not set an automatic live flag as a shortcut. A separate live rollout needs independently verified private exchange egress, read-only account/permission validation, exchange-native order filters, position reconciliation, explicit live authorization, and a tested emergency stop.
+Live execution is not implied by a strategy signal or by a configured mode name. It is refused unless the operator explicitly selects live mode and the Worker verifies Bitget credentials, `ETI_BITGET_LIVE_ENABLED=true`, `ETI_BITGET_EGRESS_VERIFIED=true`, audit storage, kill switch state, exchange account positions/orders and protective-order coverage. The controller never treats browser-provided market data as proof of private order-endpoint connectivity. Keep live mode disabled until private egress and account reconciliation have been independently verified; do not use a live flag as a shortcut.
 
 No execution token is needed. If persistent audit/portfolio storage is unavailable, the cycle skips execution. Missing market, account, order-book, calendar or research inputs cause abstention or a Risk Manager veto; the agents do not fabricate missing data.
