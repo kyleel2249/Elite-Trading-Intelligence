@@ -8,6 +8,7 @@ import { withDefaultVars } from "./config/defaults.ts";
 import { withD1KvCompatibility } from "./storage/d1-kv.ts";
 import { commandCentre } from "./trade-desk/command.ts";
 import { COMMAND_CSS, COMMAND_JS } from "./trade-desk/command-ui.ts";
+import { marketStatus } from "./trade-desk/market-status.ts";
 import { CONTROL_KEY, liveBlockers, overrides, parseControl, readControl, styleForCron } from "./trade-desk/control.ts";
 import { TRADE_DESK_CSS, TRADE_DESK_JS } from "./trade-desk/ui.ts";
 
@@ -79,6 +80,7 @@ export default {
     const url = new URL(request.url), path = url.pathname;
     if (path === "/api/autotrade") return autotrade(request, env);
     if (path === "/api/command") return commandCentre(request, full(env));
+    if (path === "/api/trade-desk/market") return reply(await marketStatus(url));
     if (path === "/api/trade-desk/limits") {
       const symbol = String(url.searchParams.get("symbol") ?? "").toUpperCase();
       if (!/^[A-Z0-9]{5,20}$/.test(symbol)) return reply({ error: "invalid_symbol" }, 400);
