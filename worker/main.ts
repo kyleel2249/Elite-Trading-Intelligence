@@ -25,6 +25,7 @@ import { withD1KvCompatibility } from "./storage/d1-kv.ts";
 import { withDefaultVars } from "./config/defaults.ts";
 import { withAlgo } from "./algo/route.ts";
 import { withPairStrategy } from "./strategy/pair-engine.ts";
+import { withAutoTradeControl } from "./trade-desk/autotrade.ts";
 import { runV3AlphaTrackingCycle } from "./algo/v3-alpha-ledger.ts";
 import { withAgents } from "./agents/route.ts";
 import { scheduleAgentAutopilot } from "./agents/autopilot.ts";
@@ -107,6 +108,7 @@ const coreLayers: Array<(next: any) => any> = [
   withTreasury,
   withProfit,
   withElite,
+  withAutoTradeControl,
 ];
 const core: any = coreLayers.reduce((next: any, layer) => layer(next), base as any);
 
