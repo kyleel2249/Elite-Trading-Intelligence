@@ -358,6 +358,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   }
   const summary = { ...disabled, at: new Date(now).toISOString(), interval, tradingStyle: style, symbols, submitted, evaluated: outcomes.length, outcomes, policy: { minConfidence, minAgreement, minOmniConfidence, strategies, minStrategyAgreement, maxPositions, maxPerCycle, market: "bitget_perpetual_futures", noPyramiding: true, noDuplicateLiveOrders: true, riskManagerVetoBinding: true } };
   await env.ETI_EXECUTION_LOG.put("agent-autopilot:last", json(summary), { expirationTtl: 60 * 60 * 24 * 30 });
+  await env.ETI_EXECUTION_LOG.put("agent-autopilot:last:" + style, json(summary), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => undefined);
   // A scan succeeded only if at least one pair was actually analysed.
   const scanned = outcomes.filter((o) => o.status !== "error" && o.status !== "skipped" && o.reason !== "agent_analysis_unavailable").length;
   if (scanned) await env.ETI_EXECUTION_LOG.put("agent-autopilot:last-success", json({ at: summary.at, scanned, tradingStyle: style }), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => undefined);

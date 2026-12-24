@@ -4,6 +4,7 @@ import { bitgetCreds, bitgetGetSigned, bitgetSign, getAssets, getOpenOrders, get
 import { getMarketData, type Ticker } from "../market.ts";
 import { ensureInit } from "../portfolio/engine.ts";
 import { openStore } from "../portfolio/store.ts";
+import { workforce } from "./workforce.ts";
 import { orderAction, pendingOrders } from "./pending.ts";
 import { liveBlockers, readControl } from "./control.ts";
 import { closeOandaTrade, oandaConfigured } from "../oanda.ts";
@@ -165,7 +166,8 @@ export async function commandCentre(request: Request, env: any): Promise<Respons
       catch (e) { book = { error: e instanceof Error ? e.message : "Account unavailable." }; }
     }
     if (!(book as any).locked) (book as any).pending = await pendingOrders(env, wantLive ? "live" : "demo");
-    return reply({ at: Date.now(), mode: wantLive ? "live" : "demo", agents: { control, last, heartbeat, lastSuccess }, killSwitch: env.ETI_KILL_SWITCH === "true", liveBlockers: liveBlockers(env), book });
+    const team = (book as any).locked ? null : await workforce(env, wantLive ? "live" : "demo", control, (book as any).positions ?? []).catch(() => null);
+    return reply({ team, at: Date.now(), mode: wantLive ? "live" : "demo", agents: { control, last, heartbeat, lastSuccess }, killSwitch: env.ETI_KILL_SWITCH === "true", liveBlockers: liveBlockers(env), book });
   }
   if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
   const body: any = await request.json().catch(() => null);
