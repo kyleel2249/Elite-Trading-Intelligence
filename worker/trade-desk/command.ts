@@ -37,8 +37,13 @@ async function demoBook(env: any) {
   const openStatus = ["pending", "open", "partially_filled"];
   const start = n(ledger.startingBalance), unrealized = positions.reduce((s, p) => s + p.pnl, 0);
   const equity = n(ledger.cash) + positions.reduce((s, p) => s + p.mark * p.size * (p.side === "long" ? 1 : -1), 0);
+  const done = (ledger.closed ?? []) as any[], today = new Date(now).setUTCHours(0, 0, 0, 0);
   return {
-    account: { equity, available: n(ledger.cash), unrealized, realized: equity - start - unrealized, total: equity - start },
+    exchange: "ETI Paper (demo)", currency: String(ledger.currency || "USDT"),
+    account: { balance: equity - unrealized, equity, available: n(ledger.cash), usedMargin: positions.reduce((s, p) => s + p.entry * p.size, 0), unrealized, realized: equity - start - unrealized, total: equity - start,
+      today: done.filter((t) => n(t.exitAt) >= today).reduce((s, t) => s + n(t.net), 0) + unrealized, openPositions: positions.length, activeOrders: all.filter((o) => openStatus.includes(o.status)).length,
+      trades: done.length, winRate: done.length ? (done.filter((t) => n(t.net) > 0).length / done.length) * 100 : null },
+    closed: done.slice(-30).reverse().map((t) => ({ symbol: t.symbol, side: t.direction, pnl: n(t.net), entry: n(t.entryPrice), exit: n(t.exitPrice), at: n(t.exitAt) })),
     positions,
     orders: all.filter((o) => openStatus.includes(o.status)).map(shape),
     executions: all.filter((o) => !openStatus.includes(o.status)).slice(-30).reverse().map(shape),
@@ -73,8 +78,18 @@ async function liveBook(env: any) {
       if (r) logs.push({ symbol: r.symbol, side: r.side, type: r.type, size: r.quantity, price: r.referencePrice, status: r.outcome, at: r.at, by: r.executionSource?.sourceName });
     }
   } catch { errors.push("execution log unavailable"); }
+  // A failed or empty exchange read is reported as unknown (null), never as zero.
+  const num = (v: unknown) => (v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
+  const havePos = rawPositions !== null, haveHist = history !== null, today = new Date().setUTCHours(0, 0, 0, 0);
+  const equity = num(row.accountEquity ?? row.usdtEquity), open = num(row.unrealizedPL) ?? (havePos ? unrealized : null);
   return {
-    account: { equity: n(row.accountEquity ?? row.usdtEquity), available: n(row.available), unrealized, realized: sum, total: sum + unrealized, trades: closed.length, winRate: closed.length ? (wins / closed.length) * 100 : null },
+    exchange: "Bitget USDT-M futures", currency: "USDT",
+    account: { balance: equity !== null && open !== null ? equity - open : null, equity, available: num(row.available), unrealized: open,
+      usedMargin: havePos ? list(rawPositions).reduce((s, p) => s + n(p.marginSize), 0) : null,
+      realized: haveHist ? sum : null, total: haveHist && open !== null ? sum + open : null,
+      today: haveHist && open !== null ? closed.filter((c) => c.at >= today).reduce((s, c) => s + c.pnl, 0) + open : null,
+      openPositions: havePos ? positions.length : null, activeOrders: rawOrders !== null ? list(rawOrders).length : null,
+      trades: haveHist ? closed.length : null, winRate: haveHist && closed.length ? (wins / closed.length) * 100 : null },
     positions,
     orders: list(rawOrders).map((o) => ({ id: String(o.orderId ?? ""), symbol: o.symbol, side: o.side, type: o.orderType, size: n(o.size), price: n(o.price) || null, status: o.status ?? o.state })),
     executions: logs,

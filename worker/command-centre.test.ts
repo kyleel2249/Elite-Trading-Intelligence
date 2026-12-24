@@ -19,3 +19,7 @@ test("anonymous callers cannot read or change the live account", async () => {
   const close = await entry.fetch(new Request("https://x.test/api/command", { method: "POST", body: JSON.stringify({ action: "close", symbol: "BTCUSDT" }) }), env());
   assert.equal(close.status, 401);
 });
+
+test("the account summary shows every metric", () => {
+  for (const label of ["Account balance", "Equity", "Available balance", "Used margin", "Unrealised P&L", "Realised P&L", "Today (", "Open positions", "Active orders", "Win rate"]) assert.ok(COMMAND_JS.includes('["' + label), label);
+});
