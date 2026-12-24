@@ -24,6 +24,7 @@ import base from "./index.ts";
 import { withD1KvCompatibility } from "./storage/d1-kv.ts";
 import { withDefaultVars } from "./config/defaults.ts";
 import { withAlgo } from "./algo/route.ts";
+import { withPairStrategy } from "./strategy/pair-engine.ts";
 import { runV3AlphaTrackingCycle } from "./algo/v3-alpha-ledger.ts";
 import { withAgents } from "./agents/route.ts";
 import { scheduleAgentAutopilot } from "./agents/autopilot.ts";
@@ -89,6 +90,7 @@ const withMarkets = (next: any) => ({ fetch: (request: Request, env: any) => han
 // Written as a sequential chain (instead of one deeply nested expression) so that bracket balance can never break the build again.
 const coreLayers: Array<(next: any) => any> = [
   withAgents,
+  withPairStrategy,
   withFutures,
   withAlgo,
   withMarkets,
