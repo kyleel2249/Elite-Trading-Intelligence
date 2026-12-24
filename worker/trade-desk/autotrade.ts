@@ -37,7 +37,7 @@ export function withAutoTradeControl(base: App): App {
       return reply({ ok: true, message: "Auto-trade stopped. Open positions and resting orders are unchanged." });
     }
     const mode = action === "sync" ? (previous?.mode ?? "demo") : (body?.mode === "live" ? "live" : "demo");
-    const enabled = action === "start" || action === "run" ? true : (previous?.enabled ?? false);
+    const enabled = action === "start" || action === "run" ? true : (previous?.enabled ?? env.ETI_AGENT_AUTOPILOT_ENABLED === "true");
     const candidate = {
       enabled, mode,
       symbols: body?.symbols ?? previous?.symbols ?? [],
