@@ -1,3 +1,5 @@
+import { GLANCE_JS } from "./glance-ui.ts";
+
 export const NOTIFY_JS = `(function(){"use strict";
 var mode="demo",items=[],open=false,newest=0,read=0;try{read=Number(localStorage.getItem("sig-notes-read"))||0}catch(e){}
 function el(t,text,css){var e=document.createElement(t);if(text)e.textContent=text;if(css)e.style.cssText=css;return e}
@@ -18,4 +20,4 @@ var close=el("button","Close",B);close.type="button";close.onclick=function(){sh
 sel.onchange=function(){mode=sel.value;items=[];newest=0;paint();load()};
 bar.append(sel,push,close);panel.append(bar,status,list);document.body.append(panel,toast);
 var first=button();if(head){first.className="sig-head-bell";head.append(first)}else{first.style.cssText=B+";position:fixed;right:10px;bottom:70px;z-index:10001";document.body.append(first)}
-window.sigAlerts={button:button};load();setInterval(load,15000)})();`;
+window.sigAlerts={button:button};load();setInterval(load,15000)})();` + GLANCE_JS;
