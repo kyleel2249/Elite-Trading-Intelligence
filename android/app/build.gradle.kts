@@ -14,8 +14,9 @@ android {
         targetSdk = 36
         versionCode = providers.gradleProperty("sigmaelVersionCode").orElse("79").get().toInt()
         versionName = providers.gradleProperty("sigmaelVersionName").orElse("1.2.79").get()
-        val webUrl = providers.gradleProperty("sigmaelWebUrl").orElse("https://sigmael-auto-trade.cintexatechnologies.workers.dev/").get()
-        buildConfigField("String", "WEB_APP_URL", "\"$webUrl\"")
+        val apiBaseUrl = providers.gradleProperty("sigmaelApiUrl")
+            .orElse(providers.gradleProperty("sigmaelWebUrl").orElse("https://sigmael-auto-trade.cintexatechnologies.workers.dev/")).get()
+        buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
     }
     signingConfigs {
         create("release") {
