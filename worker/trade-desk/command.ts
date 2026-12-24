@@ -4,6 +4,7 @@ import { bitgetCreds, bitgetGetSigned, bitgetSign, getAssets, getOpenOrders, get
 import { getMarketData, type Ticker } from "../market.ts";
 import { ensureInit } from "../portfolio/engine.ts";
 import { openStore } from "../portfolio/store.ts";
+import { tradeHistory } from "./history.ts";
 import { activityFeed } from "./feed.ts";
 import { workforce } from "./workforce.ts";
 import { orderAction, pendingOrders } from "./pending.ts";
@@ -157,6 +158,11 @@ async function partialClose(env: any, symbol: string, productType: string, holdS
 export async function commandCentre(request: Request, env: any): Promise<Response> {
   const auth = await authenticate(request, env), operator = isOperator(auth), kv = env.ETI_EXECUTION_LOG;
   if (request.method === "GET") {
+    if (new URL(request.url).searchParams.get("view") === "history") {
+      const live = new URL(request.url).searchParams.get("mode") === "live";
+      if (!operator && (live || (!auth.open && !auth.scopes.has("paper")))) return reply({ error: "unauthorized", message: live ? "Enter the API token to see live history." : "Start a demo session to see demo history." }, 401);
+      return reply(await tradeHistory(env, live ? "live" : "demo"));
+    }
     const wantLive = new URL(request.url).searchParams.get("mode") === "live";
     const [control, last, heartbeat, lastSuccess] = await Promise.all([readControl(kv), parse(kv, "agent-autopilot:last"), parse(kv, "agent-autopilot:heartbeat"), parse(kv, "agent-autopilot:last-success")]);
     let book: any;

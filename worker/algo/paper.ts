@@ -25,7 +25,7 @@ export const DEFAULT_PAPER_CONFIG: PaperConfig = { startingEquity: 10_000, feeRa
 export interface PaperPosition {
   clientOrderId: string; symbol: string; direction: 1 | -1; qty: number; remainingQty: number; entry: number; stop: number; initialStop: number;
   targets: { label: "TP1" | "TP2" | "TP3"; price: number; fraction: number; hit: boolean }[]; hitTargets: number; highWater: number; trailDistance: number;
-  realizedPnl: number; fees: number; slippage: number; openedAt: number; /** Close time of the last bar already applied via processBars (prevents double-processing). */ lastBarTs?: number; engine: ClosedTrade["engine"]; confidence: number; regime?: string; riskAmount: number;
+  realizedPnl: number; fees: number; slippage: number; openedAt: number; /** Close time of the last bar already applied via processBars (prevents double-processing). */ lastBarTs?: number; exitValue?: number; engine: ClosedTrade["engine"]; confidence: number; regime?: string; riskAmount: number;
 }
 export interface PaperState { equity: number; positions: PaperPosition[]; closed: ClosedTrade[]; orderIds: string[]; lastStopOut: Record<string, number>; killSwitch: boolean; dayKey: string; dayStartEquity: number; version: number }
 export interface AuditEntry { ts: number; type: string; symbol?: string; clientOrderId?: string; detail: Record<string, unknown> }
@@ -138,10 +138,10 @@ export class PaperEngine {
     const s = this.state, p = s.positions.find(x => x.clientOrderId === clientOrderId);
     if (!p || !(price > 0) || !(fraction > 0 && fraction <= 1)) return false;
     const d = p.direction, qty = fraction >= 1 ? p.remainingQty : p.remainingQty * fraction, exit = price * (1 - d * this.cfg.slippageBps / 1e4), gross = (exit - p.entry) * qty * d, fee = qty * exit * this.cfg.feeRate;
-    p.remainingQty -= qty; p.realizedPnl += gross - fee; p.fees += fee; p.slippage += Math.abs(exit - price) * qty; s.equity += gross - fee;
+    p.exitValue = (p.exitValue ?? 0) + exit * qty; p.remainingQty -= qty; p.realizedPnl += gross - fee; p.fees += fee; p.slippage += Math.abs(exit - price) * qty; s.equity += gross - fee;
     this.queue({ ts: now, type: "MANUAL_CLOSE", symbol: p.symbol, clientOrderId, detail: { price: exit, qty, gross, fee, remaining: p.remainingQty } });
     if (p.remainingQty <= 1e-12) {
-      s.closed.push({ id: p.clientOrderId, engine: p.engine, symbol: p.symbol, regime: p.regime, openedAt: p.openedAt, closedAt: now, pnl: p.realizedPnl, riskAmount: p.riskAmount, fees: p.fees, slippage: p.slippage, confidence: p.confidence } as ClosedTrade);
+      s.closed.push({ id: p.clientOrderId, engine: p.engine, symbol: p.symbol, regime: p.regime, openedAt: p.openedAt, closedAt: now, pnl: p.realizedPnl, riskAmount: p.riskAmount, fees: p.fees, slippage: p.slippage, confidence: p.confidence, direction: p.direction, entry: p.entry, qty: p.qty, exit: (p.exitValue ?? 0) / p.qty, reason: "Manual close" } as ClosedTrade);
       s.positions = s.positions.filter(x => x !== p);
     }
     await this.persist();
@@ -155,11 +155,11 @@ export class PaperEngine {
     const d = p.direction, slip = this.cfg.slippageBps / 1e4;
     const closeQty = (qty: number, px: number, kind: string) => {
       const exit = px * (1 - d * slip), gross = (exit - p.entry) * qty * d, fee = qty * exit * this.cfg.feeRate;
-      p.remainingQty -= qty; p.realizedPnl += gross - fee; p.fees += fee; p.slippage += Math.abs(exit - px) * qty; s.equity += gross - fee;
+      p.exitValue = (p.exitValue ?? 0) + exit * qty; p.remainingQty -= qty; p.realizedPnl += gross - fee; p.fees += fee; p.slippage += Math.abs(exit - px) * qty; s.equity += gross - fee;
       this.queue({ ts: bar.ts, type: kind, symbol, clientOrderId: p.clientOrderId, detail: { price: exit, qty, gross, fee, remaining: p.remainingQty } });
     };
     const finish = (stopped: boolean) => {
-      const t: ClosedTrade = { id: p.clientOrderId, engine: p.engine, symbol, regime: p.regime, openedAt: p.openedAt, closedAt: bar.ts, pnl: p.realizedPnl, riskAmount: p.riskAmount, fees: p.fees, slippage: p.slippage, confidence: p.confidence };
+      const t: ClosedTrade = { id: p.clientOrderId, engine: p.engine, symbol, regime: p.regime, openedAt: p.openedAt, closedAt: bar.ts, pnl: p.realizedPnl, riskAmount: p.riskAmount, fees: p.fees, slippage: p.slippage, confidence: p.confidence, direction: p.direction, entry: p.entry, qty: p.qty, exit: (p.exitValue ?? 0) / p.qty, reason: stopped ? "Stop" : "Targets" };
       s.closed.push(t); s.positions = s.positions.filter(x => x !== p); if (stopped && p.realizedPnl < 0) s.lastStopOut[symbol] = bar.ts;
       ev.push({ type: "CLOSED", symbol, clientOrderId: p.clientOrderId, pnl: p.realizedPnl });
       this.queue({ ts: bar.ts, type: "CLOSED", symbol, clientOrderId: p.clientOrderId, detail: { pnl: p.realizedPnl, fees: p.fees, slippage: p.slippage } });

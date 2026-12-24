@@ -8,6 +8,7 @@ export interface ClosedTrade {
   pnl: number;
   /** Initial risk in account currency (entry-to-stop distance x size). Needed for R multiples. */
   riskAmount: number;
+  direction?: 1 | -1; entry?: number; exit?: number; qty?: number; reason?: string;
   fees: number; slippage: number;
   /** Heuristic score (0-100) the system showed at entry, used for calibration. */
   confidence?: number;
