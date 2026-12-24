@@ -7,10 +7,11 @@ import { MemoryKV } from "./algo/kv.ts";
 
 const env = () => ({ ETI_EXECUTION_LOG: new MemoryKV(), ETI_OPEN_TRADING: "true" }) as any;
 
-test("terminal loads the command centre and its script parses", async () => {
+test("native Android deployment disables the browser command centre", async () => {
   assert.doesNotThrow(() => new Function(COMMAND_JS));
   const page = await entry.fetch(new Request("https://x.test/terminal"), env());
-  assert.match(await page.text(), /\/command\.js/);
+  assert.equal(page.status, 404);
+  assert.equal((await page.json() as any).error, "MOBILE_APP_ONLY");
 });
 
 test("anonymous callers cannot read or change the live account", async () => {
