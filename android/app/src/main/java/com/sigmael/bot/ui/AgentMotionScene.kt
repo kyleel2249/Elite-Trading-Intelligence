@@ -9,9 +9,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import android.os.PowerManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -33,10 +36,12 @@ fun AgentMotionScene(
     modifier: Modifier = Modifier,
     active: Boolean = true
 ) {
+    val context = LocalContext.current
+    val reducedMotion = !active || remember(context) { context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true }
     val transition = rememberInfiniteTransition(label = "agent-orbit")
     val phase by transition.animateFloat(
         initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
+        targetValue = if (reducedMotion) 0f else (2f * PI).toFloat(),
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = if (active) 9000 else 18000, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart
@@ -57,6 +62,20 @@ fun AgentMotionScene(
             .semantics { contentDescription = "Animated three dimensional agent network activity" }
     ) {
         val cx = size.width / 2f
+        val cy = size.height / 2f
+        if (reducedMotion) {
+            // Low-power / disconnected fallback: a clean static 2D activity map.
+            val flatRadius = minOf(size.width * 0.22f, size.height * 0.34f)
+            drawCircle(Color(0xFF22D3EE).copy(alpha = 0.16f), flatRadius, Offset(cx, cy), style = Stroke(width = 1.dp.toPx()))
+            repeat(8) { index ->
+                val a = 2.0 * PI * index / 8.0
+                val point = Offset(cx + (cos(a) * flatRadius).toFloat(), cy + (sin(a) * flatRadius * 0.72).toFloat())
+                drawLine(Color(0xFF22D3EE).copy(alpha = 0.22f), Offset(cx, cy), point, strokeWidth = 1.dp.toPx())
+                drawCircle(if (index % 3 == 0) Color(0xFF0ECB81) else Color(0xFF22D3EE), 4.dp.toPx(), point)
+            }
+            drawCircle(Color(0xFF22D3EE), 5.dp.toPx(), Offset(cx, cy))
+            return@Canvas
+        }
         val cy = size.height / 2f
         val radius = minOf(size.width * 0.31f, size.height * 0.39f)
         val angle = phase.toDouble()
