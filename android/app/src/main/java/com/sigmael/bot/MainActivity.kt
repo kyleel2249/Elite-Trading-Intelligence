@@ -73,6 +73,7 @@ import com.sigmael.bot.domain.TechnicalSignalEngine
 import com.sigmael.bot.ui.AlertsState
 import com.sigmael.bot.ui.MarketSparkline
 import com.sigmael.bot.ui.CommandCentre
+import com.sigmael.bot.ui.AgentMotionScene
 import com.sigmael.bot.ui.TradeDesk
 import com.sigmael.bot.ui.TradeDeskState
 import kotlinx.coroutines.launch
@@ -310,7 +311,9 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
     Text("Agent council", fontSize = 25.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(8.dp))
     Text("Live server roster · start or stop auto-trade from Trade → Bots", color = Muted, fontSize = 13.sp)
-    Spacer(Modifier.height(16.dp))
+    Spacer(Modifier.height(10.dp))
+    AgentMotionScene(active = connection.connected)
+    Spacer(Modifier.height(6.dp))
     val council = dashboard?.council
     if (council == null) {
         InfoCard("Live council analysis unavailable", dashboard?.warnings?.firstOrNull { it.contains("council", true) } ?: connection.detail)
