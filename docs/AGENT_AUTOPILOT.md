@@ -27,7 +27,8 @@ Cloudflare deployment uses `ETI_AGENT_AUTOPILOT_ENABLED=true` and one consolidat
 | Enabled | true |
 | Venue | ETI INTERNAL PAPER or guarded Bitget perpetual live mode when explicitly selected and verified |
 | Default symbols | BTCUSDT, ETHUSDT, SOLUSDT (operator-selected pairs override this universe) |
-| Scalping profile | 1m execution; 15m + 1h context; one-minute cycle |\n| Day-trading profile | 15m execution; 1h + 4h context; fifteen-minute cycle |
+| Scalping profile | 1m execution; 15m + 1h context; one-minute cycle |
+| Day-trading profile | 15m execution; 1h + 4h context; fifteen-minute cycle |
 | Maximum entries per cycle | 2 |
 | Strategy confirmation | Matching scalp or intraday Omnisignal output plus the JP SIGMA pair strategy and agent council |
 | Minimum Omnisignal score | 60 / 100 heuristic points |
