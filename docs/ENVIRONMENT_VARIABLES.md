@@ -88,7 +88,7 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ETI_EVENT_FEED_URL` | config | HTTPS JSON event feed for the readiness engine. |
 | `ETI_EXECUTION_API_TOKEN` | secret | Token for the optional Python execution engine. |
 | `ETI_EXECUTION_API_URL` | config | Optional Python execution engine base URL. |
-| `ETI_EXECUTION_LOG` | binding | KV namespace: audit/rejection/order records, idempotency, rate limits; journal fallback store. |
+| `ETI_AGENT_DB` | binding | D1 database for agent state and the legacy KV-compatible execution/audit store; falls back to ETI_PORTFOLIO_DB during migration. |\n| `ETI_MARKET_DB` | binding | D1 database for Bitget instrument catalogue snapshots, listing events and catalogue status; falls back to ETI_PORTFOLIO_DB during migration. |\n| `ETI_EXECUTION_DB` | binding | Reserved D1 workload database for execution evidence projections; authoritative orders and fills remain in ETI_PORTFOLIO_DB. |\n| `ETI_RESEARCH_DB` | binding | Reserved D1 workload database for research and backtest projections. |\n| `ETI_OPS_DB` | binding | Reserved D1 workload database for operational monitoring projections. |\n| `ETI_FINANCE_DB` | binding | Reserved D1 workload database for financial reporting projections. |\n| `ETI_GOVERNANCE_DB` | binding | Reserved D1 workload database for governance and policy projections. |\n| `ETI_EXECUTION_LOG` | binding | KV namespace: audit/rejection/order records, idempotency, rate limits; journal fallback store. |
 | `ETI_EXECUTION_TOKEN` | secret | Optional. Token for external API clients; agents do not need it. |
 | `ETI_FUTURES_ENABLED` | config | Enables the futures testnet module. |
 | `ETI_FUTURES_MAX_LEVERAGE` | config | Hard leverage cap for futures testnet orders. |
