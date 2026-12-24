@@ -392,7 +392,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       await env.ETI_EXECUTION_LOG.put(claim, "complete", { expirationTtl: 60 * 60 * 24 * 3 }).catch(() => undefined);
     }
   }
-  const summary = { ...disabled, at: new Date(now).toISOString(), interval, tradingStyle: style, symbols, submitted, evaluated: outcomes.length, outcomes, policy: { minConfidence, minAgreement, minOmniConfidence, strategies, minStrategyAgreement, maxPositions, maxPerCycle, market: "bitget_perpetual_futures", noPyramiding: true, noDuplicateLiveOrders: true, riskManagerVetoBinding: true } };
+  const summary = { ...disabled, at: new Date(now).toISOString(), interval, tradingStyle: style, symbols, selectedSetups, selectedStrategies: strategies, submitted, evaluated: outcomes.length, outcomes, policy: { minConfidence, minAgreement, minOmniConfidence, strategies, minStrategyAgreement, selectedSetups, maxPositions, maxPerCycle, market: "bitget_perpetual_futures", noPyramiding: true, noDuplicateLiveOrders: true, riskManagerVetoBinding: true } };
   await env.ETI_EXECUTION_LOG.put("agent-autopilot:last", json(summary), { expirationTtl: 60 * 60 * 24 * 30 });
   await env.ETI_EXECUTION_LOG.put("agent-autopilot:last:" + style, json(summary), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => undefined);
   if (outcomes.length) await env.ETI_EXECUTION_LOG.put("feed:cycle:" + summary.at + ":" + style, json(summary), { expirationTtl: 60 * 60 * 24 * 3 }).catch(() => undefined);
