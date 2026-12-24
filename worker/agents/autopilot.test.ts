@@ -266,3 +266,21 @@ test("autopilot idempotency claim prevents duplicate symbol-slot runs", async ()
   assert.equal(calls, 1, "a NO_TRADE council result must not call downstream gates");
   assert.equal(second.outcomes[0].reason, "already_processed_this_slot");
 });
+
+test("a fully confirmed breakout-retest is an alternative to the sweep-FVG gate", async () => {
+  const kv = memoryKV();
+  const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_AUTOPILOT_SYMBOLS: "BTCUSDT", ETI_EXECUTION_TOKEN: "master-token", ETI_EXECUTION_LOG: kv, ETI_PAPER_START_BALANCE: "10000" };
+  const calls: string[] = [];
+  const app = { fetch: async (req: Request) => {
+    const path = new URL(req.url).pathname; calls.push(path);
+    if (path.endsWith("/analyze")) return Response.json({ decision: { action: "BUY", confidence: 0.82, consensus: { agreement: 0.78 } }, risk: { approved: true }, security: { severity: "none" } });
+    if (path === "/api/analysis/liquidity-fvg") return Response.json({ autopilotEligible: false, direction: "WAIT", safety: { submitsOrder: false, bypassesRiskManager: false }, blocks: ["No sweep-aligned FVG"] });
+    if (path === "/api/strategy/pair") return Response.json({ tradeable: true, decision: "BUY", setupType: "breakout_retest", execution: { submitsOrder: false }, checks: [] });
+    if (path === "/api/omnisignal") return Response.json({ decision: "BUY", tradeable: true, confidence: 82, validation: { hardFailures: [] } });
+    return Response.json({ ok: true, decision: { action: "BUY" }, broker: { fill: { price: 100 } } }, { status: 201 });
+  } };
+  const result = await runAgentAutopilotCycle(env, app, 1_800_000);
+  assert.equal(result.submitted, 1);
+  assert.deepEqual(calls, ["/api/agents/analyze", "/api/analysis/liquidity-fvg", "/api/strategy/pair", "/api/omnisignal", "/api/agents/execute"]);
+  assert.equal(result.outcomes[0].status, "paper_order_submitted");
+});
