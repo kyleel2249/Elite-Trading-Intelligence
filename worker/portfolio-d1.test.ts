@@ -73,4 +73,6 @@ test("[d1] migration file mirrors the runtime schema; provisioning helpers patch
   assert.equal(parseDatabaseId('[[d1_databases]]\nbinding = "DB"\ndatabase_name = "x"\ndatabase_id = "' + id + '"'), id);
   assert.equal(parseDatabaseId('{ "d1_databases": [ { "database_id": "' + id + '" } ] }'), id);
   assert.throws(() => parseDatabaseId("nothing here"));
+  const market = JSON.parse(patchWrangler(cfg, "sigmael-market-db", id));
+  assert.equal(market.d1_databases.find((x: any) => x.binding === "ETI_MARKET_DB")?.migrations_dir, "migrations-market");
 });
