@@ -328,10 +328,11 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         riskApproved: analysis.risk?.approved === true, security: analysis.security?.severity || "unknown",
         auditPersistence: analysis.auditPersistence || "unknown", councilDiagnostics,
         liquidityFvg: { eligible: liquidityFvgApproved, direction: liquidityFvg?.direction || "WAIT", score: Number(liquidityFvg?.score || 0), manipulationRisk: liquidityFvg?.manipulation?.level || "unavailable", blocks: liquidityFvg?.blocks || ["Liquidity-FVG analysis unavailable"], httpStatus: liquidityFvgHttpStatus },
-        pairStrategy: { eligible: pairStrategyApproved, decision: pairStrategy?.decision || "NO_TRADE", checks: pairStrategy?.checks || [], session: pairStrategy?.session || null, httpStatus: pairStrategyHttpStatus },
+        pairStrategy: { eligible: pairStrategyApproved, setupType: pairStrategy?.setupType || null, decision: pairStrategy?.decision || "NO_TRADE", checks: pairStrategy?.checks || [], session: pairStrategy?.session || null, httpStatus: pairStrategyHttpStatus },
       };
-      if (!liquidityFvgApproved) {
-        outcomes.push({ symbol, status: "no_trade", action: "WAIT", reason: "liquidity_fvg_gate_not_met", council: councilSummary, liquidityFvg: liquidityFvg ? { direction: liquidityFvg.direction, score: liquidityFvg.score, manipulation: liquidityFvg.manipulation, blocks: liquidityFvg.blocks } : null, strategies: strategyResults });
+      const alternateBreakoutRetest = pairStrategyApproved && pairStrategy?.setupType === "breakout_retest";
+      if (!liquidityFvgApproved && !alternateBreakoutRetest) {
+        outcomes.push({ symbol, status: "no_trade", action: "WAIT", reason: "liquidity_fvg_or_breakout_retest_gate_not_met", council: councilSummary, liquidityFvg: liquidityFvg ? { direction: liquidityFvg.direction, score: liquidityFvg.score, manipulation: liquidityFvg.manipulation, blocks: liquidityFvg.blocks } : null, strategies: strategyResults });
         continue;
       }
       if (!pairStrategyApproved) {
