@@ -7,7 +7,7 @@ on:
     paths:
       - "worker/**"
       - "app/**"
-      - "wrangler.jsonc"
+      - "wrangler.jsonc"\n      - "scripts/provision-d1.mjs"\n      - "migrations-market/**"
       - "scripts/prune-cloudflare-vars.mjs"
       - "migrations/**"
       - "package.json"
@@ -67,7 +67,7 @@ jobs:
         run: |
           test -n "$CLOUDFLARE_API_TOKEN" || (echo "::error::Set CLOUDFLARE_API_TOKEN in GitHub Actions secrets"; exit 1)
           test -n "$CLOUDFLARE_ACCOUNT_ID" || (echo "::error::Set CLOUDFLARE_ACCOUNT_ID in GitHub Actions secrets"; exit 1)
-          npx wrangler d1 migrations apply eti-portfolio-db --remote
+          npx wrangler d1 migrations apply eti-portfolio-db --remote --config wrangler.generated.jsonc\n          npx wrangler d1 migrations apply sigmael-market-db --remote --config wrangler.generated.jsonc
 
       - name: Validate required GainzAlgo secrets
         env:
@@ -126,7 +126,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler deploy --name sigmael-auto-trade
+        run: npx wrangler deploy --name sigmael-auto-trade --config wrangler.generated.jsonc
 
       - name: Remove variables now provided by worker/config/defaults.ts
         env:
@@ -171,7 +171,7 @@ jobs:
           fs.writeFileSync("/tmp/eti-worker-secrets.json", JSON.stringify(secrets), { mode: 0o600 });
           NODE
           # Deploy Worker code and supported secrets without optional external integrations.
-          npx wrangler deploy --name sigmael-auto-trade --secrets-file "$secrets_file"
+          npx wrangler deploy --name sigmael-auto-trade --config wrangler.generated.jsonc --secrets-file "$secrets_file"
           # Record the actual successful Worker deployment time, not workflow start time.
           echo "ETI_WORKER_DEPLOYED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
 
