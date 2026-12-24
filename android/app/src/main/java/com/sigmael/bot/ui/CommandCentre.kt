@@ -80,7 +80,7 @@ private fun NativeAssetsScreen(data: NativeDashboard?, failure: String?) {
             it.id + " · " + (it.lastStatus?.toString() ?: "not checked") + (it.lastError?.let { err -> " · $err" } ?: "")
         } ?: failure ?: "Provider registry is loading.", color = Color.White, fontSize = 12.sp)
     }
-    data?.warnings?.takeIf { it.isNotEmpty() }?.let { NativeCard("Data quality", it.joinToString("\n")) }
+    data?.warnings?.takeIf { it.isNotEmpty() }?.let { warnings -> NativeCard("Data quality") { Text(warnings.joinToString("\n"), color = NativeMuted, fontSize = 12.sp) } }
 }
 
 @Composable
