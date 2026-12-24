@@ -16,7 +16,8 @@
     "pretest": "npm run build:knowledge",
     "typecheck:analysis": "node scripts/typecheck-analysis.mjs",
     "typecheck": "tsc -p tsconfig.worker.json",
-    "calibrate": "node scripts/calibrate-analysis.ts"
+    "calibrate": "node scripts/calibrate-analysis.ts",
+    "provision:d1": "node scripts/provision-d1.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261110.1",
@@ -24,4 +25,4 @@
     "typescript": "^7.0.2",
     "wrangler": "^4.177.0"
   }
-}
+}\n
