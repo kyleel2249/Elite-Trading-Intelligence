@@ -161,7 +161,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
 
     /** Running agents follow the selection straight away. */
     private fun sync() {
-        if (agents?.enabled != true || styles.isEmpty()) return
+        if (agents?.enabled != true) return
         scope.launch {
             try {
                 api.sync(pairs.toList(), styles, setupFamilies, strategies)
