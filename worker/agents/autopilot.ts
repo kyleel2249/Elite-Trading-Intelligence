@@ -12,7 +12,7 @@ import type { BitgetMarket } from "../bitget/api.ts";
 import type { ExecutionEnv } from "../execution.ts";
 import { saveReports } from "../trade-desk/intelligence.ts";
 import { bitgetOnly } from "../trade-desk/instruments.ts";
-import { readControl } from "../trade-desk/control.ts";
+import { overrides, readControl } from "../trade-desk/control.ts";
 
 /** Agreement is signed by direction; strength is its absolute magnitude. */
 export function agreementMagnitudeMeetsThreshold(agreement: number, minimum: number): boolean {
@@ -162,6 +162,8 @@ export function scheduleAgentAutopilot(cron: string | undefined, env: AgentAutop
 
 /** Runs one bounded batch. A run is a no-op unless explicitly enabled in Worker configuration. */
 export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, now = Date.now(), style: "scalping" | "day_trading" = "day_trading", deps: AutopilotDeps = {}) {
+  const selectedControl = await readControl(env.ETI_EXECUTION_LOG as any).catch(() => null);
+  if (selectedControl) env = { ...env, ...overrides(selectedControl) };
   const mode = autopilotMode(env);
   const liveMode = mode.mode === "bitget_live";
   const disabled = { enabled: env.ETI_AGENT_AUTOPILOT_ENABLED === "true", ...mode, tradingStyle: style };
@@ -173,7 +175,6 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   if (!env.ETI_PORTFOLIO_DB && !env.ETI_EXECUTION_LOG) return skippedResult(env, disabled, "portfolio_storage_missing", now);
 
   const config = readAutopilotConfig(env);
-  const selectedControl = await readControl(env.ETI_EXECUTION_LOG as any).catch(() => null);
   if (selectedControl && !selectedControl.enabled) return skippedResult(env, disabled, "trade_page_agents_disabled", now);
   if (selectedControl && !selectedControl.styles.includes(style)) return skippedResult(env, disabled, "trading_style_not_selected", now);
   const symbolsSource = selectedControl?.symbols.join(",") || config.symbols;
