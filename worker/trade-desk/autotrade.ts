@@ -32,8 +32,7 @@ export function withAutoTradeControl(base: App): App {
     if (!["start", "stop", "sync", "run"].includes(action)) return reply({ error: "invalid_action" }, 400);
     const previous = await readControl(env.ETI_EXECUTION_LOG).catch(() => null);
     if (action === "stop") {
-      if (!previous) return reply({ ok: true, message: "Auto-trade is already stopped." });
-      const stopped = { ...previous, enabled: false, updatedAt: new Date().toISOString() };
+      const stopped = previous ? { ...previous, enabled: false, updatedAt: new Date().toISOString() } : { enabled: false, mode: "demo", symbols: ["BTCUSDT", "ETHUSDT", "SOLUSDT"], styles: ["day_trading"], setupFamilies: ["liquidity_sweep_fvg", "breakout_retest"], strategies: ["intraday"], leverage: 1, marginMode: "isolated", updatedAt: new Date().toISOString() };
       await env.ETI_EXECUTION_LOG.put(CONTROL_KEY, JSON.stringify(stopped), { expirationTtl: 60 * 60 * 24 * 90 });
       return reply({ ok: true, message: "Auto-trade stopped. Open positions and resting orders are unchanged." });
     }
@@ -61,14 +60,12 @@ export function withAutoTradeControl(base: App): App {
     const results: any[] = [];
     try {
       for (const style of control.styles) {
-        results.push(await runAgentAutopilotCycle(base as any, base, Date.now(), style));
+        results.push(await runAgentAutopilotCycle(env, base, Date.now(), style));
       }
       return reply({ ok: true, results, message: "Selected agent cycles completed." });
     } finally {
-      if (!control.enabled) {
-        const restore = previous ?? { ...control, enabled: false };
-        await env.ETI_EXECUTION_LOG.put(CONTROL_KEY, JSON.stringify(restore), { expirationTtl: 60 * 60 * 24 * 90 });
-      }
+      const restore = previous ?? { ...control, enabled: false };
+      await env.ETI_EXECUTION_LOG.put(CONTROL_KEY, JSON.stringify(restore), { expirationTtl: 60 * 60 * 24 * 90 });
     }
   }};
 }
