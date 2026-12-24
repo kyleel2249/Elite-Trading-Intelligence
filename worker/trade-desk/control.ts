@@ -14,7 +14,7 @@ export function parseControl(v: any): Control | null {
   const styles = (["scalping", "day_trading"] as const).filter((s) => Array.isArray(v.styles) && v.styles.includes(s));
   if (!symbols.length) return null;
   const setupFamilies = (["liquidity_sweep_fvg", "breakout_retest"] as const).filter((s) => Array.isArray(v.setupFamilies) ? v.setupFamilies.includes(s) : true);
-  const strategies = (["scalp", "intraday", "swing", "position"] as const).filter((s) => Array.isArray(v.strategies) ? v.strategies.includes(s) : true);
+  const strategies = (["scalp", "intraday", "swing", "position"] as const).filter((s) => Array.isArray(v.strategies) ? v.strategies.includes(s) : (s === "scalp" && styles.includes("scalping")) || (s === "intraday" && styles.includes("day_trading")));
   const leverage = Math.max(1, Math.floor(Number(v.leverage) || 1));
   return { enabled: v.enabled === true, mode: v.mode, symbols, styles, setupFamilies, strategies, leverage, marginMode: v.marginMode === "crossed" ? "crossed" : "isolated", updatedAt: String(v.updatedAt ?? "") };
 }
