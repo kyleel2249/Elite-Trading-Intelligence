@@ -11,20 +11,16 @@ const pages = [
   { path: "/terminal", label: "Pro Terminal", expected: ["max-width:1920px", "tt-shell"] }
 ];
 
-test("main dashboard links directly to the dedicated AI Agents workspace", async () => {
+test("browser dashboard routes are disabled in the native Android deployment", async () => {
   const response = await app.fetch(new Request("https://eti.test/"), {} as any);
-  const html = await response.text();
-  assert.equal(response.status, 200);
-  assert.ok(html.includes("href=\"/agents\""));
-  assert.match(html, />AI Agents</);
+  assert.equal(response.status, 404);
+  assert.equal((await response.json() as any).error, "MOBILE_APP_ONLY");
 });
 
-test("standalone ETI workspaces use the dashboard's 1920px outer layout", async () => {
+test("all standalone browser workspaces are disabled while API services remain separate", async () => {
   for (const page of pages) {
     const response = await app.fetch(new Request("https://eti.test" + page.path), {} as any);
-    assert.equal(response.status, 200, page.label + " route");
-    const html = await response.text();
-    for (const token of page.expected) assert.ok(html.includes(token), page.label + " missing layout token " + token);
-    assert.ok(html.includes("<main") || html.includes("tt-shell") || html.includes("eti-nav"), page.label + " has no page content root");
+    assert.equal(response.status, 404, page.label + " must not expose a browser workspace");
+    assert.equal((await response.json() as any).error, "MOBILE_APP_ONLY", page.label);
   }
 });
