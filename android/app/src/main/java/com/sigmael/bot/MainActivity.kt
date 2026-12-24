@@ -3,6 +3,7 @@ package com.sigmael.bot
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -61,6 +62,7 @@ import com.sigmael.bot.domain.WalkForwardEngine
 import com.sigmael.bot.domain.ResearchRiskAnalytics
 import com.sigmael.bot.domain.TechnicalSignalEngine
 import com.sigmael.bot.ui.MarketSparkline
+import com.sigmael.bot.ui.CommandCentre
 import com.sigmael.bot.ui.TradeDesk
 import com.sigmael.bot.ui.TradeDeskState
 import kotlinx.coroutines.launch
@@ -137,6 +139,7 @@ private fun SigmaelApp() {
         }
     }
 
+    var showCommand by remember { mutableStateOf(true) }
     MaterialTheme(colorScheme = darkColorScheme(
         primary = Accent, secondary = Positive, background = Ink, surface = Panel,
         onPrimary = Ink, onBackground = Color.White, onSurface = Color.White
@@ -162,10 +165,15 @@ private fun SigmaelApp() {
                 }
             }
         ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp)) {
+            if (selected == Destination.TRADE && showCommand) {
+                Column(Modifier.fillMaxSize().padding(padding)) {
+                    TradeViewSwitch(showCommand) { showCommand = it }
+                    CommandCentre(Modifier.fillMaxWidth().weight(1f))
+                }
+            } else Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp)) {
                 when (selected) {
                     Destination.HOME -> HomeScreen(connection, checking, dashboard) { refresh() }
-                    Destination.TRADE -> TradeScreen(tradeDesk)
+                    Destination.TRADE -> { TradeViewSwitch(showCommand) { showCommand = it }; TradeScreen(tradeDesk) }
                     Destination.AGENTS -> AgentsScreen(connection, dashboard)
                     Destination.REPORTS -> ReportsScreen(dashboard)
                 }
@@ -222,6 +230,14 @@ private fun HomeScreen(connection: ApiConnectivity, checking: Boolean, dashboard
     Spacer(Modifier.height(12.dp))
     InfoCard("Execution authority", "Trade from the Trade tab. Every order and agent run goes through the Worker's risk gates; exchange keys never leave the server. Kotlin analysis is informational.")
     dashboard?.warnings?.takeIf { it.isNotEmpty() }?.let { InfoCard("Data quality notices", it.joinToString("\n")) }
+}
+
+@Composable
+private fun TradeViewSwitch(command: Boolean, onChange: (Boolean) -> Unit) {
+    Row {
+        TextButton(onClick = { onChange(true) }) { Text("Command centre", color = if (command) Accent else Muted) }
+        TextButton(onClick = { onChange(false) }) { Text("Trade desk", color = if (command) Muted else Accent) }
+    }
 }
 
 @Composable
