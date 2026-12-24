@@ -4,12 +4,19 @@ import { oandaApi } from "../oanda.ts";
 
 const IN_FLIGHT_MS = 15_000, SETTLE_MS = 60_000;
 
+const settled = new WeakMap<object, Map<string, string>>();
+
 export async function readRecords(kv: any): Promise<{ key: string; record: any }[]> {
   if (!kv?.list) return [];
-  const out: { key: string; record: any }[] = [];
+  const out: { key: string; record: any }[] = [], cache = settled.get(kv) ?? new Map<string, string>();
+  settled.set(kv, cache);
   for (const prefix of ["exec:live:rec:", "exec:paper:rec:", "order:", "reject:"]) {
     const names: string[] = (await kv.list({ prefix, limit: 1000 })).keys.map((k: any) => k.name).sort().slice(-100);
-    const found = await Promise.all(names.map(async (key) => { try { return { key, record: JSON.parse(await kv.get(key)) }; } catch { return null; } }));
+    const found = await Promise.all(names.map(async (key) => { try {
+      const raw = cache.get(key) ?? await kv.get(key), record = JSON.parse(raw);
+      if (record?.outcome && record.outcome !== "unknown") { if (cache.size > 1000) cache.clear(); cache.set(key, raw); }
+      return { key, record };
+    } catch { return null; } }));
     for (const f of found) {
       if (!f?.record) continue;
       const r = f.record, q = r.request ?? {};
