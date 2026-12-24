@@ -428,7 +428,10 @@ jobs:
                 const dispatchCron=dispatch&&["* * * * *","*/15 * * * *"].includes(dispatch.cron);
                 const dispatched=dispatch&&dispatchCron&&Number.isFinite(dispatchAt)&&dispatchAt>=deployedAt&&dispatch.status==="completed"&&typeof dispatch.liveOrdersAllowed==="boolean";
                 const gateSkip=last&&(["bitget_live_gates_not_ready","kill_switch_active"].includes(last.skipped)||String(last.skipped||"").startsWith("bitget_account_state_unavailable"));
-                const fresh=dispatched&&x.lastCycleFresh===true&&Number.isFinite(cycleAt)&&cycleAt>=deployedAt&&(Number(last.evaluated)>0||gateSkip)&&Array.isArray(last.outcomes)&&last.mode==="bitget_live"&&typeof last.liveOrdersAllowed==="boolean";
+                const fresh=dispatched&&x.lastCycleFresh===true&&Number.isFinite(cycleAt)&&cycleAt>=deployedAt&&(Number(last.evaluated)>0||gateSkip)&&Array.isArray(last.outcomes)&&["bitget_live","internal_paper_only"].includes(last.mode)&&typeof last.liveOrdersAllowed==="boolean";
+                // Agents trade only pairs selected in the app. With nothing selected (or stopped) a completed, disabled cycle is healthy.
+                const idle=dispatched&&dispatch.enabled===false&&dispatch.skipped==="autopilot_disabled";
+                if(idle){console.log("Post-deployment dispatch verified; agents are idle (no pairs selected or stopped), no orders placed.");process.exit(0);}
                 if(!fresh)process.exit(1);
                 const counts={};for(const o of last.outcomes)counts[o.status]=(counts[o.status]||0)+1;
                 console.log("Post-deployment autopilot dispatch and cycle verified:",JSON.stringify({dispatch:dispatch.status,dispatchedAt:dispatch.at,completedAt:dispatch.completedAt,at:last.at,evaluated:last.evaluated,submitted:last.submitted,outcomes:counts,reasons:last.outcomes.filter(o=>o.reason).map(o=>({symbol:o.symbol,reason:o.reason,analysisFailure:o.analysisFailure||null,councilDiagnostics:o.councilDiagnostics||null})).slice(0,8),mode:last.mode,liveOrdersAllowed:last.liveOrdersAllowed,skipped:last.skipped||null}));
