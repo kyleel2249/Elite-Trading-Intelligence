@@ -151,7 +151,7 @@ test("status endpoint: never_synced, fresh, degraded and stale, with real ages a
   assert.equal((await get(T0)).body.state, "never_synced");
   await runBitgetCatalogueSync({ ETI_PORTFOLIO_DB: db }, { fetchImpl, now: () => T0 });
   let s = await get(T0 + 30_000);
-  assert.deepEqual([s.status, s.body.state, s.body.totals, s.body.intervalSeconds], [200, "fresh", { spot: 3, futures: 5, margin: 1 }, 60]);
+  assert.deepEqual([s.status, s.body.state, s.body.totals, s.body.intervalSeconds], [200, "fresh", { spot: 3, futures: 5, margin: 1 }, 900]);
   assert.equal(s.body.categories.SPOT.confirmedSecondsAgo, 30);
   world.SPOT.push(inst("PEPEUSDT", "PEPE", "USDT")); ctl.down.add("MARGIN");
   await runBitgetCatalogueSync({ ETI_PORTFOLIO_DB: db }, { fetchImpl, now: () => T0 + 60_000 });
@@ -217,7 +217,7 @@ test("/api/market/symbols fills a failed futures product type from the snapshot 
   assert.deepEqual(body.sources.futures.partial, ["COIN-FUTURES"]);
 });
 
-test("the every-minute cron runs the Bitget catalogue sync (and ETI_BITGET_CATALOGUE_SYNC=false turns it off)", async () => {
+test("the minute dispatcher runs Bitget catalogue sync only on 15-minute boundaries (and the opt-out disables it)", async () => {
   const run = async (extra: Record<string, unknown>) => {
     const { db, raw } = realDb(), { fetchImpl } = setup();
     globalThis.fetch = fetchImpl;
