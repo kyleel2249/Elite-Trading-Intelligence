@@ -12,7 +12,7 @@ export class D1KvAdapter {
     await this.ensure();
     const row = await this.db.prepare("SELECT value, expires_at FROM eti_kv WHERE key = ?").bind(key).first<{ value: string; expires_at: number | null }>();
     if (!row) return null;
-    if (row.expires_at !== null && row.expires_at <= Date.now()) { await this.delete(key); return null; }
+    if (row.expires_at !== null && row.expires_at <= Date.now()) return null;
     return row.value;
   }
   async put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void> {
