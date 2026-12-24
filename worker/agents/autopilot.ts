@@ -357,14 +357,15 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         if (paperExpectedAction === "BUY" && account.unknownOpenRisk) { outcomes.push({ symbol, status: "blocked", reason: "existing_position_has_no_protective_stop", council: councilSummary, strategies: strategyResults }); continue; }
         if (paperExpectedAction === "BUY" && activePositions.length + pendingEntryCount + submitted >= maxPositions) { outcomes.push({ symbol, status: "skipped", reason: "max_open_positions", council: councilSummary, strategies: strategyResults }); continue; }
       }
-      const executeBody = { ...body, execution: liveMode ? {
+      const strategyPlan = { direction: pairStrategy.decision, setupType: pairStrategy.setupType, entry: pairStrategy.entry, stop: pairStrategy.stop, targets: pairStrategy.targets };
+      const executeBody = { ...body, strategyDirection: pairStrategy.decision, strategyPlan, execution: liveMode ? {
         broker: "bitget", bitgetMarket, leverage: envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 20),
         marginMode: env.ETI_AGENT_AUTOPILOT_MARGIN_MODE === "crossed" ? "crossed" : "isolated", tradeSide: "open", reduceOnly: false,
         clientOrderId, riskConfirmed: true,
-        executionSource: { actorType: "automation", actorId: "eti-multi-agent-autopilot", sourceName: "ETI Multi-Agent Autopilot", strategyId: style, signalId: clientOrderId, triggerReason: "Scheduled deterministic " + style + " consensus on Bitget perpetual futures" },
+        executionSource: { actorType: "automation", actorId: "eti-multi-agent-autopilot", sourceName: "ETI Multi-Agent Autopilot", strategyId: style, signalId: clientOrderId, triggerReason: "Scheduled deterministic " + style + " consensus; JP SIGMA " + pairStrategy.setupType + " setup" },
       } : {
         broker: "eti_paper", clientOrderId, riskConfirmed: true,
-        executionSource: { actorType: "automation", actorId: "eti-multi-agent-autopilot", sourceName: "ETI Multi-Agent Autopilot", strategyId: style, signalId: clientOrderId, triggerReason: "Scheduled multi-agent consensus; internal paper only" },
+        executionSource: { actorType: "automation", actorId: "eti-multi-agent-autopilot", sourceName: "ETI Multi-Agent Autopilot", strategyId: style, signalId: clientOrderId, triggerReason: "Scheduled multi-agent consensus; JP SIGMA " + pairStrategy.setupType + " setup; internal paper" },
       } };
       const response = await app.fetch(internalRequest("https://eti.internal/api/agents/execute", { method: "POST", headers, body: json(executeBody) }), env);
       const result: any = await response.json().catch(() => ({}));
@@ -372,7 +373,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       if (response.status >= 200 && response.status < 300 && result.ok) {
         submitted++;
         // Kept so the open position can show why it was entered and which agents agreed.
-        await env.ETI_EXECUTION_LOG.put("trade-reason:" + clientOrderId, json({ style, confidence, agreement, rationale: councilDiagnostics.rationale, strategies: alignedStrategies.map(x => x.strategy),
+        await env.ETI_EXECUTION_LOG.put("trade-reason:" + clientOrderId, json({ style, confidence, agreement, pairStrategy: strategyPlan, rationale: councilDiagnostics.rationale, strategies: alignedStrategies.map(x => x.strategy),
           agents: councilDiagnostics.reports.filter((r: any) => r.stance === "bullish" || r.stance === "bearish").map((r: any) => r.agent + ": " + r.stance).slice(0, 12) }), { expirationTtl: 60 * 60 * 24 * 90 }).catch(() => undefined);
         outcomes.push({ symbol, status: liveMode ? (result.broker?.outcome === "filled" ? "live_order_filled" : "live_order_accepted") : "paper_order_submitted", action: result.decision?.action, confidence, agreement, alignedStrategies: alignedStrategies.length, strategies: strategyResults, broker: liveMode ? "bitget" : "eti_paper", mode: liveMode ? "live" : "paper", simulated: !liveMode, exchangeOrderPlaced: liveMode, order: result.broker?.order ?? result.broker?.fill ?? null });
       } else {
