@@ -428,6 +428,21 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         const auditPersistence = await record(env, result, false).catch(() => "none" as const);
         return reply({ error: "blocked_by_agents", auditPersistence, vetoedBy: result.decision.vetoedBy, action: result.decision.action, reasons, accountNote, decision: result.decision, execution: result.execution, risk: result.risk }, 409);
       };
+      // The JP SIGMA pair plan is an execution constraint when supplied by autopilot.
+      // The independent council and Risk Manager still approve the actual broker ticket.
+      if (isExec && body.strategyDirection !== undefined) {
+        const direction = body.strategyDirection;
+        const plan: any = body.strategyPlan && typeof body.strategyPlan === "object" ? body.strategyPlan : null;
+        if (direction !== "BUY" && direction !== "SELL") return block(["invalid_jp_sigma_strategy_direction"]);
+        if (result.decision.action !== direction) return block(["jp_sigma_strategy_direction_mismatch"]);
+        const entry = Number(plan?.entry), stop = Number(plan?.stop);
+        const stopValid = entry > 0 && stop > 0 && (direction === "BUY" ? stop < entry : stop > entry);
+        const targetValid = Array.isArray(plan?.targets) && plan.targets.some((target: any) => {
+          const price = Number(target?.price), rr = Number(target?.rewardRisk);
+          return price > 0 && rr >= 2 && (direction === "BUY" ? price > entry : price < entry);
+        });
+        if (!plan || plan.direction !== direction || !stopValid || !targetValid) return block(["invalid_jp_sigma_strategy_plan"]);
+      }
       if (!result.decision.executionEligible || !result.execution.eligible || !result.execution.ticket)
         return block(result.decision.vetoedBy ? result.risk?.vetoes ?? [] : result.execution.blockers.length ? result.execution.blockers : result.decision.rationale);
       let ticket = result.execution.ticket; const adjustments: string[] = [];
