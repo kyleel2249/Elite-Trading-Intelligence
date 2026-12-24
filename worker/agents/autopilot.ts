@@ -11,6 +11,7 @@ import { bitgetCreds, getOpenOrders, getPositions } from "../bitget/api.ts";
 import type { BitgetMarket } from "../bitget/api.ts";
 import type { ExecutionEnv } from "../execution.ts";
 import { saveReports } from "../trade-desk/intelligence.ts";
+import { bitgetOnly } from "../trade-desk/instruments.ts";
 
 /** Agreement is signed by direction; strength is its absolute magnitude. */
 export function agreementMagnitudeMeetsThreshold(agreement: number, minimum: number): boolean {
@@ -219,7 +220,8 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
     try {
       const account = liveMode ? undefined : accountBySymbol(symbol);
       const clientOrderId = ("eti-" + symbol + "-" + slot).slice(0, 36);
-      const body: Record<string, unknown> = { symbol, interval, provider: "bybit", market: "futures" };
+      const marketDataProvider = bitgetOnly(symbol, "futures") ? "bitget" : "bybit";
+      const body: Record<string, unknown> = { symbol, interval, provider: marketDataProvider, market: "futures" };
       if (liveMode) body.execution = { broker: "bitget", marketDataProvider: "bybit", bitgetMarket, leverage: envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 20), marginMode: env.ETI_AGENT_AUTOPILOT_MARGIN_MODE === "crossed" ? "crossed" : "isolated", tradeSide: "open", reduceOnly: false };
       if (account) body.account = {
         equityUsd: account.equityUsd, availableUsd: account.availableUsd,
@@ -295,6 +297,20 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         && liquidityFvg?.autopilotEligible === true && liquidityFvg?.direction === tradeAction
         && liquidityFvg?.safety?.submitsOrder === false && liquidityFvg?.safety?.bypassesRiskManager === false;
 
+      // JP SIGMA pair-level confirmation: closed candles, HTF bias, London/NY,
+      // liquidity sweep + confirmed FVG retest, and venue tape/order-flow.
+      let pairStrategy: any = null, pairStrategyHttpStatus = 0;
+      try {
+        const pairUrl = "https://eti.internal/api/strategy/pair?symbol=" + encodeURIComponent(symbol)
+          + "&style=" + encodeURIComponent(style) + "&provider=" + encodeURIComponent(marketDataProvider) + "&market=futures";
+        const pairResponse = await app.fetch(new Request(pairUrl), env);
+        pairStrategyHttpStatus = pairResponse.status;
+        pairStrategy = await pairResponse.json().catch(() => null);
+      } catch { pairStrategy = null; }
+      const pairStrategyApproved = pairStrategyHttpStatus >= 200 && pairStrategyHttpStatus < 300
+        && pairStrategy?.tradeable === true && pairStrategy?.decision === tradeAction
+        && pairStrategy?.execution?.submitsOrder === false;
+
       const strategyResults: any[] = [];
       for (const strategy of strategies) {
         try {
@@ -312,9 +328,14 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         riskApproved: analysis.risk?.approved === true, security: analysis.security?.severity || "unknown",
         auditPersistence: analysis.auditPersistence || "unknown", councilDiagnostics,
         liquidityFvg: { eligible: liquidityFvgApproved, direction: liquidityFvg?.direction || "WAIT", score: Number(liquidityFvg?.score || 0), manipulationRisk: liquidityFvg?.manipulation?.level || "unavailable", blocks: liquidityFvg?.blocks || ["Liquidity-FVG analysis unavailable"], httpStatus: liquidityFvgHttpStatus },
+        pairStrategy: { eligible: pairStrategyApproved, decision: pairStrategy?.decision || "NO_TRADE", checks: pairStrategy?.checks || [], session: pairStrategy?.session || null, httpStatus: pairStrategyHttpStatus },
       };
       if (!liquidityFvgApproved) {
         outcomes.push({ symbol, status: "no_trade", action: "WAIT", reason: "liquidity_fvg_gate_not_met", council: councilSummary, liquidityFvg: liquidityFvg ? { direction: liquidityFvg.direction, score: liquidityFvg.score, manipulation: liquidityFvg.manipulation, blocks: liquidityFvg.blocks } : null, strategies: strategyResults });
+        continue;
+      }
+      if (!pairStrategyApproved) {
+        outcomes.push({ symbol, status: "no_trade", action: "WAIT", reason: "jp_sigma_pair_strategy_gate_not_met", council: councilSummary, pairStrategy: pairStrategy ? { decision: pairStrategy.decision, checks: pairStrategy.checks, session: pairStrategy.session, failures: pairStrategy.failures } : null, strategies: strategyResults });
         continue;
       }
       if (alignedStrategies.length < minStrategyAgreement) {
