@@ -76,7 +76,6 @@ fun AgentMotionScene(
             drawCircle(Color(0xFF22D3EE), 5.dp.toPx(), Offset(cx, cy))
             return@Canvas
         }
-        val cy = size.height / 2f
         val radius = minOf(size.width * 0.31f, size.height * 0.39f)
         val angle = phase.toDouble()
         val nodes = (0 until 14).map { index ->
