@@ -392,7 +392,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
                     title = { Text("Agents will trade REAL money") },
                     text = {
                         Column {
-                            Text("Pairs: " + pairs.joinToString(", ") + "\nUp to ${leverage}x $marginMode\nType LIVE to confirm.")
+                            Text("Pairs: " + pairs.joinToString(", ") + "\nStyles: " + styles.joinToString(", ") { it.label } + "\nSetups: " + setupFamilies.joinToString(", ") + "\nStrategies: " + strategies.joinToString(", ") + "\nUp to ${leverage}x $marginMode\nType LIVE to confirm.")
                             OutlinedTextField(typed, { typed = it }, singleLine = true)
                         }
                     },
