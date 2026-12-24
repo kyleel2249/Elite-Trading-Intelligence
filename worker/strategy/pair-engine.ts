@@ -90,8 +90,14 @@ export async function handlePairStrategy(request: Request, env: AgentsEnv): Prom
   const orderFlow = executionSource?.orderFlow;
   const tapeDeltaPct = Number(orderFlow?.tape?.deltaPct);
   const depthImbalance = Number(orderFlow?.depth?.imbalance);
+  const tradeAgeMs = Number(orderFlow?.dataQuality?.tradeAgeMs);
+  const tradeCount = Number(orderFlow?.dataQuality?.tradeCount);
+  const spreadBps = Number(orderFlow?.depth?.spreadBps);
   const orderFlowAvailable = executionSource?.orderFlowAvailable === true
-    && Number.isFinite(tapeDeltaPct) && Number.isFinite(depthImbalance);
+    && Number.isFinite(tapeDeltaPct) && Number.isFinite(depthImbalance)
+    && Number.isFinite(tradeAgeMs) && tradeAgeMs >= 0 && tradeAgeMs <= profile.maxTradeAgeMs
+    && Number.isFinite(tradeCount) && tradeCount >= profile.minTapeTrades
+    && Number.isFinite(spreadBps) && spreadBps >= 0 && spreadBps <= profile.maxSpreadBps;
   const candidateDirection = setupPlan?.direction;
   const tapeAligned = candidateDirection === "BUY" ? tapeDeltaPct > 0 : candidateDirection === "SELL" ? tapeDeltaPct < 0 : false;
   const depthNotStronglyOpposed = candidateDirection === "BUY" ? depthImbalance >= -0.15 : candidateDirection === "SELL" ? depthImbalance <= 0.15 : false;
@@ -102,7 +108,7 @@ export async function handlePairStrategy(request: Request, env: AgentsEnv): Prom
     { id: "closed_candle_history", passed: missing.length === 0, detail: missing.length ? "Insufficient completed candles: " + missing.join(", ") : "All required timeframes have at least 40 completed candles." },
     { id: "london_new_york_session", passed: sessionPass, detail: sessionPass ? "Active confirmation window: " + sessions.join(", ") : "Neither London nor New York is in its weekday 08:00–17:00 local window." },
     { id: "liquidity_sweep_fvg_or_breakout_retest", passed: structuralPass, detail: fvgPass ? "Confirmed first-retest FVG, same-direction liquidity sweep/reclaim, structure alignment and target threshold." : breakoutContextPass ? "Confirmed displacement breakout, successful retest, aligned higher-timeframe structure and measured-move target of at least 2R." : (analysis?.blocks || ["Neither the liquidity-sweep/FVG setup nor the breakout-retest setup is confirmed."]).join(" ") },
-    { id: "tape_and_orderflow", passed: orderFlowAligned, detail: !orderFlowAvailable ? "Execution-venue trade tape/order-book evidence is unavailable; no trade is authorised." : "Tape delta " + tapeDeltaPct.toFixed(2) + "%; depth imbalance " + depthImbalance.toFixed(3) + (orderFlowAligned ? " supports " + candidateDirection + "." : " does not confirm " + candidateDirection + ".") },
+    { id: "tape_and_orderflow", passed: orderFlowAligned, detail: !orderFlowAvailable ? "Execution-venue trade tape/order-book evidence is unavailable; no trade is authorised." : "Tape delta " + tapeDeltaPct.toFixed(2) + "%; depth imbalance " + depthImbalance.toFixed(3) + "; trade age " + tradeAgeMs + "ms; trades " + tradeCount + "; spread " + spreadBps.toFixed(2) + "bps" + (orderFlowAligned ? " supports " + candidateDirection + "." : " is stale, thin, costly or does not confirm " + candidateDirection + ".") },
     { id: "market_data_integrity", passed: Object.keys(failures).length === 0 && missing.length === 0, detail: Object.keys(failures).length ? JSON.stringify(failures) : "No timeframe fetch failures." },
   ];
   const tradeable = checks.every(x => x.passed) && !!setupPlan;
