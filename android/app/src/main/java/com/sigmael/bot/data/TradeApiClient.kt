@@ -32,7 +32,7 @@ data class LeverageRange(val min: Int, val max: Int)
  * Orders and agent control sent from the phone. Exchange keys stay on the Worker.
  * No sign-in or token is needed; the demo session cookie lives in memory only.
  */
-class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
+class TradeApiClient(baseUrl: String = BuildConfig.API_BASE_URL) {
     private val base = baseUrl.trimEnd('/')
     private val origin = URL(base).let { it.protocol + "://" + it.authority }
     private val random = SecureRandom()
