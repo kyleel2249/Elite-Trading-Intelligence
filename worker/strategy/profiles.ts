@@ -8,10 +8,13 @@ export interface PairProfile {
   minimumRewardRisk: 2;
   minimumSetupScore: 75;
   sessionConfirmation: "london_or_new_york";
+  maxTradeAgeMs: number;
+  minTapeTrades: number;
+  maxSpreadBps: number;
 }
 export const PAIR_PROFILES: Record<Style, PairProfile> = {
-  scalping: { style: "scalping", executionTimeframe: "1m", contextTimeframes: ["15m", "1h"], minimumRewardRisk: 2, minimumSetupScore: 75, sessionConfirmation: "london_or_new_york" },
-  day_trading: { style: "day_trading", executionTimeframe: "15m", contextTimeframes: ["1h", "4h"], minimumRewardRisk: 2, minimumSetupScore: 75, sessionConfirmation: "london_or_new_york" },
+  scalping: { style: "scalping", executionTimeframe: "1m", contextTimeframes: ["15m", "1h"], minimumRewardRisk: 2, minimumSetupScore: 75, sessionConfirmation: "london_or_new_york", maxTradeAgeMs: 15_000, minTapeTrades: 20, maxSpreadBps: 12 },
+  day_trading: { style: "day_trading", executionTimeframe: "15m", contextTimeframes: ["1h", "4h"], minimumRewardRisk: 2, minimumSetupScore: 75, sessionConfirmation: "london_or_new_york", maxTradeAgeMs: 60_000, minTapeTrades: 20, maxSpreadBps: 20 },
 };
 
 function localClock(now: number, timeZone: string) {
