@@ -26,6 +26,8 @@ export async function handlePairStrategy(request: Request, env: AgentsEnv): Prom
   const styleRaw = url.searchParams.get("style") || "day_trading";
   const style: Style = styleRaw === "scalping" ? "scalping" : "day_trading";
   const profile = PAIR_PROFILES[style];
+  const requestedSetups = (url.searchParams.get("setups") || "liquidity_sweep_fvg,breakout_retest").split(",").map(x => x.trim()).filter((x): x is "liquidity_sweep_fvg" | "breakout_retest" => x === "liquidity_sweep_fvg" || x === "breakout_retest");
+  if (!requestedSetups.length) return reply({ error: "no_selected_setup_families" }, 400);
   const providerRaw = url.searchParams.get("provider") || (symbol.includes("_") ? "oanda" : "bitget");
   if (!validSymbol(symbol) || !validProvider(providerRaw) || !["scalping", "day_trading"].includes(styleRaw)) {
     return reply({ error: "invalid_pair_strategy_request", acceptedStyles: Object.keys(PAIR_PROFILES), acceptedProviders: ["binance", "bybit", "bitget", "oanda"] }, 400);
@@ -84,10 +86,10 @@ export async function handlePairStrategy(request: Request, env: AgentsEnv): Prom
     const rows = loaded[tf] || [];
     return rows.length >= 40 ? marketStructure(rows).bias : "neutral";
   });
-  const breakoutContextPass = !!breakoutRetest && !!breakoutDirection
+  const breakoutContextPass = requestedSetups.includes("breakout_retest") && !!breakoutRetest && !!breakoutDirection
     && contextBiases.length === profile.contextTimeframes.length
     && contextBiases.every(bias => bias === breakoutDirection);
-  const fvgPass = analysis?.autopilotEligible === true;
+  const fvgPass = requestedSetups.includes("liquidity_sweep_fvg") && analysis?.autopilotEligible === true;
   const setupType = fvgPass ? "liquidity_sweep_fvg" : breakoutContextPass ? "breakout_retest" : null;
   const setupPlan = fvgPass ? analysis!.setup : breakoutContextPass && breakoutRetest ? {
     direction: breakoutRetest.direction, entry: breakoutRetest.entry, stopLoss: breakoutRetest.stopLoss,
@@ -115,7 +117,7 @@ export async function handlePairStrategy(request: Request, env: AgentsEnv): Prom
     { id: "closed_candle_history", passed: missing.length === 0, detail: missing.length ? "Insufficient completed candles: " + missing.join(", ") : "All required timeframes have at least 40 completed candles." },
     { id: "candle_freshness", passed: candlesFresh, detail: candlesFresh ? "All execution and context candles are fresh (no more than two timeframe intervals old)." : "At least one timeframe is stale or has an invalid close timestamp: " + JSON.stringify(freshness) },
     { id: "london_new_york_session", passed: sessionPass, detail: sessionPass ? "Active confirmation window: " + sessions.join(", ") : "Neither London nor New York is in its weekday 08:00–17:00 local window." },
-    { id: "liquidity_sweep_fvg_or_breakout_retest", passed: structuralPass, detail: fvgPass ? "Confirmed first-retest FVG, same-direction liquidity sweep/reclaim, structure alignment and target threshold." : breakoutContextPass ? "Confirmed displacement breakout, successful retest, aligned higher-timeframe structure and measured-move target of at least 2R." : (analysis?.blocks || ["Neither the liquidity-sweep/FVG setup nor the breakout-retest setup is confirmed."]).join(" ") },
+    { id: "selected_setup_family", passed: structuralPass, detail: fvgPass ? "Selected liquidity-sweep/FVG setup confirmed." : breakoutContextPass ? "Selected breakout-retest setup confirmed." : "No selected setup family is confirmed. Selected: " + requestedSetups.join(", ") + ". " + (analysis?.blocks || []).join(" ") },
     { id: "tape_and_orderflow", passed: orderFlowAligned, detail: !orderFlowAvailable ? "Execution-venue trade tape/order-book evidence is unavailable; no trade is authorised." : "Tape delta " + tapeDeltaPct.toFixed(2) + "%; depth imbalance " + depthImbalance.toFixed(3) + "; trade age " + tradeAgeMs + "ms; trades " + tradeCount + "; spread " + spreadBps.toFixed(2) + "bps" + (orderFlowAligned ? " supports " + candidateDirection + "." : " is stale, thin, costly or does not confirm " + candidateDirection + ".") },
     { id: "market_data_integrity", passed: Object.keys(failures).length === 0 && missing.length === 0, detail: Object.keys(failures).length ? JSON.stringify(failures) : "No timeframe fetch failures." },
   ];
@@ -124,7 +126,7 @@ export async function handlePairStrategy(request: Request, env: AgentsEnv): Prom
     schema: "sigmael.pair-strategy/1",
     engine: "JP SIGMA Market Structure + Liquidity Strategy",
     mode: "read_only_strategy_plan",
-    symbol, dataSymbol, provider: providerRaw, market, style, profile,
+    symbol, dataSymbol, provider: providerRaw, market, style, profile, selectedSetups: requestedSetups,
     asOf: new Date(now).toISOString(),
     session: { active: sessions, required: ["London", "New York"], passed: sessionPass, basis: "DST-correct local weekday 08:00–17:00 centre time" },
     timeframes: Object.fromEntries(intervals.map(tf => [tf, { completedCandles: loaded[tf]?.length || 0, lastClosedAt: loaded[tf]?.at(-1)?.[0] ?? null }])),
