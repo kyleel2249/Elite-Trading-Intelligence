@@ -60,12 +60,12 @@ fun CommandCentre(
 private fun NativeAssetsScreen(data: NativeDashboard?, failure: String?) {
     NativeHeading("ASSETS", "Markets & asset universe", "Native Kotlin market view · read-only public market data")
     val ticker = data?.ticker
-    NativeCard("BTC perpetual · \${ticker?.provider?.uppercase(Locale.US) ?: "NO FEED"}") {
+    NativeCard("BTC perpetual · ${ticker?.provider?.uppercase(Locale.US) ?: "NO FEED"}") {
         Text(ticker?.let { String.format(Locale.US, "%,.2f  %+.2f%%", it.lastPrice, it.priceChangePercent) } ?: failure ?: "Waiting for verified quote…",
             color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         if (ticker != null) {
-            Text("24h high \${String.format(Locale.US, "%,.2f", ticker.highPrice)}  ·  low \${String.format(Locale.US, "%,.2f", ticker.lowPrice)}", color = NativeMuted, fontSize = 12.sp)
-            Text("24h volume \${String.format(Locale.US, "%,.3f", ticker.volume)}", color = NativeMuted, fontSize = 12.sp)
+            Text("24h high ${String.format(Locale.US, "%,.2f", ticker.highPrice)}  ·  low ${String.format(Locale.US, "%,.2f", ticker.lowPrice)}", color = NativeMuted, fontSize = 12.sp)
+            Text("24h volume ${String.format(Locale.US, "%,.3f", ticker.volume)}", color = NativeMuted, fontSize = 12.sp)
         }
         if (!data?.candles.isNullOrEmpty()) MarketSparkline(data!!.candles)
     }
@@ -87,8 +87,8 @@ private fun NativeAssetsScreen(data: NativeDashboard?, failure: String?) {
 private fun NativeIntelScreen(data: NativeDashboard?, failure: String?) {
     NativeHeading("INTELLIGENCE", "Market intelligence", "Deterministic research and council output · no LLM dependency")
     val council = data?.council
-    NativeCard("Council decision · \${council?.action ?: "UNAVAILABLE"}") {
-        Text(council?.let { "Heuristic score \${(it.confidence * 100).toInt()}% · \${it.generatedAt ?: "latest response"}" }
+    NativeCard("Council decision · ${council?.action ?: "UNAVAILABLE"}") {
+        Text(council?.let { "Heuristic score ${(it.confidence * 100).toInt()}% · ${it.generatedAt ?: "latest response"}" }
             ?: failure ?: "Waiting for council response.", color = NativeAccent, fontWeight = FontWeight.Bold)
         council?.vetoedBy?.let { Text("Veto: $it", color = Color(0xFFF59E0B), fontSize = 12.sp) }
         council?.rationale?.forEach { Text("•  $it", color = Color.White, fontSize = 12.sp) }
@@ -98,13 +98,13 @@ private fun NativeIntelScreen(data: NativeDashboard?, failure: String?) {
     }
     NativeCard("Multi-timeframe market data") {
         Text("4H / 1H / 15M / 5M candle sets are retrieved through the typed Worker API. Strategy outputs are research only until the server execution gateway independently approves an order.", color = NativeMuted, fontSize = 12.sp)
-        Text("Loaded candles: \${data?.candles?.size ?: 0} · 4H: \${data?.timeframeCandles?.get("4h")?.size ?: 0} · 1H: \${data?.timeframeCandles?.get("1h")?.size ?: 0} · 5M: \${data?.timeframeCandles?.get("5m")?.size ?: 0}", color = NativeAccent, fontSize = 12.sp)
+        Text("Loaded candles: ${data?.candles?.size ?: 0} · 4H: ${data?.timeframeCandles?.get("4h")?.size ?: 0} · 1H: ${data?.timeframeCandles?.get("1h")?.size ?: 0} · 5M: ${data?.timeframeCandles?.get("5m")?.size ?: 0}", color = NativeAccent, fontSize = 12.sp)
     }
     val memory = data?.agentMemory
     NativeCard("Decision memory") {
         Text(memory?.let {
             if (!it.durable) "Durable memory is not configured; no persistent history is claimed."
-            else "Records \${it.total} · BUY \${it.buy} · SELL \${it.sell} · NO TRADE \${it.noTrade} · Executed paper \${it.executedPaper}"
+            else "Records ${it.total} · BUY ${it.buy} · SELL ${it.sell} · NO TRADE ${it.noTrade} · Executed paper ${it.executedPaper}"
         } ?: "Memory summary unavailable.", color = Color.White, fontSize = 12.sp)
     }
 }
@@ -112,7 +112,7 @@ private fun NativeIntelScreen(data: NativeDashboard?, failure: String?) {
 @Composable
 private fun NativeDeskModule(tab: String, data: NativeDashboard?, failure: String?) {
     val selected = tab.lowercase(Locale.US)
-    NativeHeading("TRADE · \${selected.uppercase(Locale.US)}", when (selected) {
+    NativeHeading("TRADE · ${selected.uppercase(Locale.US)}", when (selected) {
         "positions" -> "Open positions"
         "orders" -> "Orders & execution"
         "bots" -> "Agent control"
@@ -123,7 +123,7 @@ private fun NativeDeskModule(tab: String, data: NativeDashboard?, failure: Strin
             AgentMotionScene(active = true)
             NativeCard("Agent activity") {
                 Text("The agent council and autopilot execute on the Worker. Configure selected styles, setup families and signal strategies in Desk → Orders → New order → Auto-trade agents.", color = Color.White, fontSize = 12.sp)
-                Text("Roster: \${data?.agents?.size ?: 0} · \${failure ?: "Worker data is read-only on this screen"}", color = NativeMuted, fontSize = 11.sp)
+                Text("Roster: ${data?.agents?.size ?: 0} · ${failure ?: "Worker data is read-only on this screen"}", color = NativeMuted, fontSize = 11.sp)
             }
         }
         "positions" -> NativeCard("Account positions") {
