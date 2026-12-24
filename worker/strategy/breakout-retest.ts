@@ -36,7 +36,8 @@ export function detectBreakoutRetest(rows: Kline[], minimumRewardRisk = 2): Brea
     const breakoutAtr = lastAtr(rows.slice(0, i + 1));
     if (!(breakoutAtr > 0)) continue;
     const body = Math.abs(breakout[4] - breakout[1]);
-    const breakoutVolume = averageVolume > 0 ? breakout[5] / averageVolume : 0;
+    const priorAverageVolume = range.reduce((sum, r) => sum + Math.max(0, r[5]), 0) / range.length;
+    const breakoutVolume = priorAverageVolume > 0 ? breakout[5] / priorAverageVolume : 0;
     const bullishBreak = breakout[4] > rangeHigh && breakout[4] > breakout[1] && body >= breakoutAtr * 0.8 && breakoutVolume >= 1.2;
     const bearishBreak = breakout[4] < rangeLow && breakout[4] < breakout[1] && body >= breakoutAtr * 0.8 && breakoutVolume >= 1.2;
     if (bullishBreak && retest[3] <= rangeHigh + tolerance && retest[4] > rangeHigh && retest[4] > retest[1] && priorRetest[4] >= rangeHigh) {
