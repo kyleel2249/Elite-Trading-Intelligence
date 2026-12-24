@@ -8,12 +8,17 @@ test("JP SIGMA profiles use 1m execution with 15m/1h context for scalping", () =
   assert.deepEqual(PAIR_PROFILES.scalping.contextTimeframes, ["15m", "1h"]);
   assert.equal(PAIR_PROFILES.scalping.minimumRewardRisk, 2);
   assert.equal(PAIR_PROFILES.scalping.minimumSetupScore, 75);
+  assert.equal(PAIR_PROFILES.scalping.minTapeTrades, 20);
+  assert.equal(PAIR_PROFILES.scalping.maxTradeAgeMs, 15_000);
+  assert.equal(PAIR_PROFILES.scalping.maxSpreadBps, 12);
 });
 
 test("JP SIGMA profiles use 15m execution with 1h/4h context for day trading", () => {
   assert.equal(PAIR_PROFILES.day_trading.executionTimeframe, "15m");
   assert.deepEqual(PAIR_PROFILES.day_trading.contextTimeframes, ["1h", "4h"]);
   assert.equal(PAIR_PROFILES.day_trading.minimumRewardRisk, 2);
+  assert.equal(PAIR_PROFILES.day_trading.maxTradeAgeMs, 60_000);
+  assert.equal(PAIR_PROFILES.day_trading.maxSpreadBps, 20);
 });
 
 test("London and New York session checks respect daylight-saving local clocks", () => {
