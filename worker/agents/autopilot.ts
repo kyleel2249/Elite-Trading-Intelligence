@@ -189,6 +189,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   const minStrategyAgreement = selectedControl ? strategies.length : profile.minStrategyAgreement;
   const selectedSetups = selectedControl?.setupFamilies ?? ["liquidity_sweep_fvg", "breakout_retest"];
   const minOmniConfidence = config.minOmniConfidence;
+  if (!selectedSetups.length) return skippedResult(env, disabled, "no_selected_setup_families", now);
   if (!symbols.length) return skippedResult(env, disabled, "no_valid_symbols", now);
   const bitgetMarket = (env.ETI_AGENT_AUTOPILOT_BITGET_MARKET || "usdt-futures") as BitgetMarket;
   if (liveMode && !["usdt-futures", "usdc-futures", "coin-futures"].includes(bitgetMarket)) return skippedResult(env, disabled, "autopilot_requires_bitget_futures", now);
