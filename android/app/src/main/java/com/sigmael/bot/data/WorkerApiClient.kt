@@ -88,7 +88,7 @@ data class NativeDashboard(
  * is implemented here. Order entry and agent control live in [TradeApiClient].
  */
 class WorkerApiClient(
-    private val baseUrl: String = BuildConfig.WEB_APP_URL
+    private val baseUrl: String = BuildConfig.API_BASE_URL
 ) {
     suspend fun checkProviders(): ApiConnectivity = withContext(Dispatchers.IO) {
         val response = request("/api/market/providers")
