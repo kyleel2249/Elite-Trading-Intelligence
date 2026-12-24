@@ -133,6 +133,21 @@ export class PaperEngine {
     return out;
   }
 
+  /** Close part or all of a position by hand at `price`, with the usual fee and slippage. Remaining stop and targets are untouched. */
+  async closeManual(clientOrderId: string, price: number, fraction: number, now = Date.now()): Promise<boolean> {
+    const s = this.state, p = s.positions.find(x => x.clientOrderId === clientOrderId);
+    if (!p || !(price > 0) || !(fraction > 0 && fraction <= 1)) return false;
+    const d = p.direction, qty = fraction >= 1 ? p.remainingQty : p.remainingQty * fraction, exit = price * (1 - d * this.cfg.slippageBps / 1e4), gross = (exit - p.entry) * qty * d, fee = qty * exit * this.cfg.feeRate;
+    p.remainingQty -= qty; p.realizedPnl += gross - fee; p.fees += fee; p.slippage += Math.abs(exit - price) * qty; s.equity += gross - fee;
+    this.queue({ ts: now, type: "MANUAL_CLOSE", symbol: p.symbol, clientOrderId, detail: { price: exit, qty, gross, fee, remaining: p.remainingQty } });
+    if (p.remainingQty <= 1e-12) {
+      s.closed.push({ id: p.clientOrderId, engine: p.engine, symbol: p.symbol, regime: p.regime, openedAt: p.openedAt, closedAt: now, pnl: p.realizedPnl, riskAmount: p.riskAmount, fees: p.fees, slippage: p.slippage, confidence: p.confidence } as ClosedTrade);
+      s.positions = s.positions.filter(x => x !== p);
+    }
+    await this.persist();
+    return true;
+  }
+
   /** Advance a position with one completed or in-progress candle. Stop-first when stop and target are both touched in a bar. */
   async onBar(symbol: string, bar: { ts: number; high: number; low: number; close: number }): Promise<PaperEvent[]> {
     const ev: PaperEvent[] = [], s = this.state, p = s.positions.find(x => x.symbol === symbol);

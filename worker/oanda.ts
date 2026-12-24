@@ -53,6 +53,28 @@ export async function loadOandaMarket(env:OandaEnv,symbol:string,interval:string
  const lastPrice=(bids[0][0]+asks[0][0])/2;
  return {symbol,interval,candles,depth,provider:"oanda",fetchedAt:quoteTime,lastPrice,crossCheck:null,benchmark:null,failures:{}};
 }
+export const oandaConfigured=(env:OandaEnv)=>!!(env.OANDA_API_TOKEN&&env.OANDA_ACCOUNT_ID);
+/** Every open trade with its attached take-profit, stop-loss and trailing orders, plus a mid price per instrument. */
+export async function oandaOpenTrades(env:OandaEnv,deps:OandaDeps={}):Promise<{trades:any[];prices:Record<string,number>}>{
+ const id=encodeURIComponent(env.OANDA_ACCOUNT_ID??""),trades:any[]=(await request(env,`/v3/accounts/${id}/openTrades`,{},deps)).trades??[],prices:Record<string,number>={};
+ if(trades.length){
+  const names=[...new Set(trades.map((t:any)=>String(t.instrument)))].join(",");
+  const quoted=await request(env,`/v3/accounts/${id}/pricing?instruments=${encodeURIComponent(names)}`,{},deps).catch(()=>({prices:[]}));
+  for(const p of quoted.prices??[]){const mid=(num(p.bids?.[0]?.price)+num(p.asks?.[0]?.price))/2;if(mid>0)prices[p.instrument]=mid;}
+ }
+ return {trades,prices};
+}
+/** Reduce or close one trade. Its take-profit and stop-loss orders stay attached to what remains. */
+export async function closeOandaTrade(env:OandaEnv,tradeId:string,fraction:number,deps:OandaDeps={}){
+ const id=encodeURIComponent(env.OANDA_ACCOUNT_ID??""),path=`/v3/accounts/${id}/trades/${encodeURIComponent(tradeId)}`;
+ let units="ALL";
+ if(fraction<1){
+  const held=Math.abs(num((await request(env,path,{},deps)).trade?.currentUnits)),part=Math.floor(held*fraction);
+  if(!(part>0))throw new Error("oanda_partial_size_below_one_unit");
+  units=String(part);
+ }
+ await request(env,path+"/close",{method:"PUT",body:json({units})},deps);
+}
 export async function loadOandaAccount(env:OandaEnv,symbol?:string,deps:OandaDeps={}){
  const id=encodeURIComponent(env.OANDA_ACCOUNT_ID??"");
  const [body,positions]=await Promise.all([
