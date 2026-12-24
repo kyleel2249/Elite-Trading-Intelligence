@@ -246,6 +246,9 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
             if (control != null) {
                 val symbols = control.optJSONArray("symbols") ?: JSONArray()
                 append("\nPairs: ").append((0 until symbols.length()).joinToString(", ") { symbols.optString(it) })
+                append("\nStyles: ").append((control.optJSONArray("styles") ?: JSONArray()).let { a -> (0 until a.length()).joinToString(", ") { a.optString(it) } })
+                append("\nSetups: ").append((control.optJSONArray("setupFamilies") ?: JSONArray()).let { a -> (0 until a.length()).joinToString(", ") { a.optString(it) } })
+                append("\nStrategies: ").append((control.optJSONArray("strategies") ?: JSONArray()).let { a -> (0 until a.length()).joinToString(", ") { a.optString(it) } })
                 append("\n").append(control.optInt("leverage", 1)).append("x ").append(control.optString("marginMode", "isolated"))
             } else append("\nNo pairs sent yet; press Start.")
             if (blockers.length() > 0) append("\nLive blocked: ").append((0 until blockers.length()).joinToString(", ") { blockers.optString(it) })
