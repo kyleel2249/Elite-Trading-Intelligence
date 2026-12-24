@@ -1,4 +1,5 @@
 /** Trade page command centre: one snapshot of agents, positions, orders, executions and PnL, plus position close / order cancel. */
+import { collect, listNotes, subscribe, vapid } from "./notifications.ts";
 import { engineHealth, listReports } from "./intelligence.ts";
 import { authenticate, isOperator, rateLimit } from "../auth/session.ts";
 import { bitgetCreds, bitgetGetSigned, bitgetSign, getAssets, getOpenOrders, getPositions, signedNow } from "../bitget/api.ts";
@@ -28,7 +29,7 @@ async function mark(symbol: string): Promise<number> {
   } catch { return 0; }
 }
 
-async function demoBook(env: any) {
+export async function demoBook(env: any) {
   const store = openStore(env, "internal_paper");
   if (!store) return { error: "Demo portfolio storage is not configured." };
   const now = Date.now();
@@ -60,7 +61,7 @@ async function demoBook(env: any) {
   };
 }
 
-async function liveBook(env: any) {
+export async function liveBook(env: any) {
   if (!bitgetCreds(env).complete) {
     if (!oandaConfigured(env)) return { error: "Bitget API credentials are missing on the Worker." };
     const only = await oandaPositions(env);
@@ -163,6 +164,37 @@ export async function tradeIntelligence(request: Request, env: any): Promise<Res
   if (!kv?.list) return reply({ error: "audit_log_not_configured", message: "The audit log is not configured." }, 503);
   const [page, health] = await Promise.all([listReports(kv, live ? "live" : "demo", { symbol: q.get("symbol")?.toUpperCase() || undefined, verdict: q.get("verdict") || undefined, cursor: q.get("cursor") || undefined }), engineHealth(kv)]);
   return reply({ ...page, health });
+}
+
+const loadFor = (env: any, mode: "demo" | "live") => async () => {
+  const book: any = await (mode === "live" ? liveBook(env) : demoBook(env)).catch((e) => ({ error: e instanceof Error ? e.message : "Account unavailable." }));
+  const [feed, pending]: any[] = await Promise.all([activityFeed(env, mode, [], []).catch(() => null), pendingOrders(env, mode).catch(() => null)]);
+  return { book, events: feed?.events ?? [], pending: Array.isArray(pending) ? pending : pending?.orders ?? [] };
+};
+
+/** Cron entry: alerts are produced and pushed even when nobody has the app open. */
+export async function collectAlerts(env: any): Promise<void> {
+  if (!env.ETI_EXECUTION_LOG) return;
+  for (const mode of ["demo", "live"] as const) {
+    if (mode === "live" && !bitgetCreds(env).complete) continue;
+    await collect(env.ETI_EXECUTION_LOG, mode, loadFor(env, mode)).catch((e) => console.error("alerts " + mode, e instanceof Error ? e.message : e));
+  }
+}
+
+export async function tradeNotifications(request: Request, env: any): Promise<Response> {
+  const auth = await authenticate(request, env), live = new URL(request.url).searchParams.get("mode") === "live", mode = live ? "live" : "demo", kv = env.ETI_EXECUTION_LOG;
+  if (!isOperator(auth) && (live ? !auth.open : !auth.open && !auth.scopes.has("paper"))) return reply({ error: "unauthorized", message: live ? "Sign in on the trade page to see live alerts." : "Start a demo session to see demo alerts." }, 401);
+  if (!kv) return reply({ error: "audit_log_not_configured", message: "The audit log is not configured." }, 503);
+  if (request.method === "POST") {
+    if (request.headers.get("sec-fetch-site") === "cross-site") return reply({ error: "cross_site_refused" }, 403);
+    const body: any = await request.json().catch(() => null);
+    return (await subscribe(kv, mode, String(body?.endpoint ?? ""), body?.on !== false)) ? reply({ ok: true }) : reply({ error: "invalid_subscription" }, 400);
+  }
+  if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
+  const state = JSON.parse((await kv.get("notify:state:" + mode)) || "null");
+  if (!state || Date.now() - state.at > 60_000) await collect(kv, mode, loadFor(env, mode)).catch(() => undefined);
+  const [items, keys] = await Promise.all([listNotes(kv, mode), vapid(kv)]);
+  return reply({ items, publicKey: keys.publicKey });
 }
 
 export async function commandCentre(request: Request, env: any): Promise<Response> {

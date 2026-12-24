@@ -37,6 +37,7 @@ class AgentService : Service() {
         if (poll?.isActive != true) poll = scope.launch {
             val api = TradeApiClient()
             while (isActive) {
+                runCatching { TradeAlerts.check(applicationContext) }
                 try {
                     val status = api.agentStatus()
                     if (!status.enabled) {

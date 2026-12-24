@@ -7,7 +7,8 @@ import { bitgetLimits } from "./bitget/limits.ts";
 import { withDefaultVars } from "./config/defaults.ts";
 import { withD1KvCompatibility } from "./storage/d1-kv.ts";
 import { INTELLIGENCE_CSS, INTELLIGENCE_HTML, INTELLIGENCE_JS } from "./trade-desk/intelligence-ui.ts";
-import { commandCentre, tradeIntelligence } from "./trade-desk/command.ts";
+import { NOTIFY_JS } from "./trade-desk/notifications-ui.ts";
+import { collectAlerts, commandCentre, tradeIntelligence, tradeNotifications } from "./trade-desk/command.ts";
 import { COMMAND_CSS, COMMAND_JS } from "./trade-desk/command-ui.ts";
 import { blockedSymbols, marketStatus } from "./trade-desk/market-status.ts";
 import { CONTROL_KEY, liveBlockers, overrides, parseControl, readControl, styleForCron } from "./trade-desk/control.ts";
@@ -92,6 +93,8 @@ export default {
   async fetch(request: Request, env: any): Promise<Response> {
     const url = new URL(request.url), path = url.pathname;
     if (path === "/api/autotrade") return autotrade(request, env);
+    if (path === "/api/trade-desk/notifications") return tradeNotifications(request, full(env));
+    if (path === "/notifications.js") return asset(NOTIFY_JS, "application/javascript");
     if (path === "/api/command") return commandCentre(request, full(env));
     if (path === "/api/trade-desk/intelligence") return tradeIntelligence(request, full(env));
     if (path === "/trade-intelligence") return asset(INTELLIGENCE_HTML, "text/html");
@@ -114,7 +117,7 @@ export default {
     const desk = path === "/terminal", floor = desk || ["/", "/pro", "/agents", "/agents/"].includes(path);
     if (!floor || !/^text\/html/i.test(response.headers.get("content-type") || "")) return response;
     const styles = '<link rel="stylesheet" href="/agent-floor.css">' + (desk ? '<link rel="stylesheet" href="/trade-desk.css"><link rel="stylesheet" href="/command.css">' : "");
-    const scripts = '<script src="/agent-floor.js" defer></script>' + (desk ? '<script src="/trade-desk.js"></script><script src="/command.js"></script>' : "");
+    const scripts = '<script src="/agent-floor.js" defer></script>' + (desk ? '<script src="/trade-desk.js"></script><script src="/command.js"></script><script src="/notifications.js"></script>' : "");
     // The last </body> is the page's own: inline scripts may contain the same text earlier.
     let html = (await response.text()).replace("</head>", styles + "</head>");
     const end = html.lastIndexOf("</body>");
@@ -125,6 +128,7 @@ export default {
   async scheduled(event: { cron?: string }, env: any, ctx: { waitUntil(p: Promise<unknown>): void }) {
     const style = styleForCron(event.cron), kv = full(env).ETI_EXECUTION_LOG;
     if (!style || !kv) return main.scheduled(event, env, ctx);
+    if (event.cron === "* * * * *") ctx.waitUntil(collectAlerts(full(env)));
     const off = { ...env, ETI_AGENT_AUTOPILOT_ENABLED: "false" };
     let control = null;
     try { control = await readControl(kv, true); }

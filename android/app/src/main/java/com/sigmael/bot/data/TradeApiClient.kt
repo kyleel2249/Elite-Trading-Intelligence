@@ -21,6 +21,8 @@ class UnreachableException : TradeException("Network unavailable.")
 
 private const val BITGET = "https://api.bitget.com/api/v2/mix/market/"
 
+data class TradeNote(val id: String, val at: Long, val title: String, val body: String)
+
 data class AgentStatus(val text: String, val enabled: Boolean, val live: Boolean)
 
 /** Bitget's own leverage range for one contract. */
@@ -222,6 +224,13 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
             if (!reply.ok) throw TradeException(reply.error())
             "Bitget accepted the live order (ID " + reply.json.optString("brokerOrderId", "unknown") + "). Confirm the fill in Bitget."
         }
+    }
+
+    suspend fun notifications(mode: String): List<TradeNote> = io("Alerts unavailable.") {
+        val reply = request("/api/trade-desk/notifications?mode=$mode", cookie = if (mode == "demo") session() else null)
+        if (reply.code !in 200..299) throw TradeException(reply.error())
+        val rows = reply.json.getJSONArray("items")
+        (0 until rows.length()).map { rows.getJSONObject(it) }.map { TradeNote(it.getString("id"), it.getLong("at"), it.getString("title"), it.getString("body")) }
     }
 
     suspend fun agentStatus(): AgentStatus = io("Agent status unavailable.") {

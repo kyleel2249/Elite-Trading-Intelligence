@@ -122,7 +122,11 @@ self.addEventListener("fetch",event=>{
 self.addEventListener("push",event=>{
  let payload={title:"Sigmael market alert",body:"A new trading intelligence alert is available.",url:"/"};
  if(event.data){try{payload=Object.assign(payload,event.data.json());}catch(_){payload.body=event.data.text()||payload.body;}}
- event.waitUntil(self.registration.showNotification(payload.title||"Sigmael alert",{body:payload.body||"Open ETI to review this alert.",icon:"/app-icon.svg",badge:"/app-icon.svg",tag:payload.tag||"eti-market-alert",data:{url:payload.url||"/"}}));
+ const show=async()=>{
+  if(!event.data){for(const mode of ["live","demo"]){try{const r=await fetch("/api/trade-desk/notifications?mode="+mode,{cache:"no-store"});if(!r.ok)continue;const n=(await r.json()).items[0];if(n&&Date.now()-n.at<300000&&!(payload.at>n.at))payload={title:n.title,body:n.body,url:"/terminal",tag:n.id,at:n.at};}catch(_){}}}
+  return self.registration.showNotification(payload.title||"Sigmael alert",{body:payload.body||"Open ETI to review this alert.",icon:"/app-icon.svg",badge:"/app-icon.svg",tag:payload.tag||"eti-market-alert",data:{url:payload.url||"/"}});
+ };
+ event.waitUntil(show());
 });
 self.addEventListener("notificationclick",event=>{
  event.notification.close();

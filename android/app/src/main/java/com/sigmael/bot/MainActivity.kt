@@ -129,11 +129,16 @@ private fun SigmaelApp() {
             checking = false
         }
     }
+    LaunchedEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= 33) (context as? android.app.Activity)?.requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 7)
+        TradeAlerts.schedule(context.applicationContext)
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
                 refresh()
+                runCatching { TradeAlerts.check(context.applicationContext) }
                 delay(30_000)
             }
         }
