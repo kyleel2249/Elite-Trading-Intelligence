@@ -40,9 +40,7 @@ test("terminal exposes adjustable 1–300px candle width, chart/volume sizing an
 test("terminal exposes recent trades, chart presentation and manual level tools", () => {
   assert.match(TRADING_TERMINAL_HTML, /Recent trades/);
   assert.doesNotMatch(TRADING_TERMINAL_HTML, /Order book|tt-book|tt-spread|tt-bids|tt-asks/);
-  assert.match(TRADING_TERMINAL_HTML, /CANDLESTICKS/);
-  assert.doesNotMatch(TRADING_TERMINAL_HTML, /tt-chart-style|value="line"|value="area"/);
-  assert.doesNotMatch(TRADING_TERMINAL_JS, /addAreaSeries/);
+  assert.match(TRADING_TERMINAL_HTML, /tt-chart-style/);
   assert.match(TRADING_TERMINAL_HTML, /Chart Signal Interpretation/);
   assert.match(TRADING_TERMINAL_HTML, /tt-chart-glossary/);
   assert.match(TRADING_TERMINAL_JS, /function renderChartInterpretation\(/);

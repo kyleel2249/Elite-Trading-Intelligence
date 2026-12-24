@@ -93,10 +93,6 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
         private set
     var chartStyle by mutableStateOf(styles.firstOrNull() ?: DeskStyle.DAY_TRADING)
         private set
-    var setupFamilies by mutableStateOf(prefs.getStringSet("setupFamilies", null)?.toSet() ?: setOf("liquidity_sweep_fvg", "breakout_retest"))
-        private set
-    var strategies by mutableStateOf(prefs.getStringSet("strategies", null)?.toSet() ?: setOf("scalp", "intraday"))
-        private set
     var leverage by mutableStateOf(prefs.getInt("leverage", 1).coerceAtLeast(1))
         private set
     var marginMode by mutableStateOf(prefs.getString("marginMode", null) ?: "isolated")
@@ -158,17 +154,15 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
     private fun save() {
         prefs.edit().putString("pairs", pairs.joinToString(",")).putString("active", active)
             .putStringSet("styles", styles.map { it.wire }.toSet())
-            .putStringSet("setupFamilies", setupFamilies)
-            .putStringSet("strategies", strategies)
             .putInt("leverage", leverage).putString("marginMode", marginMode).apply()
     }
 
     /** Running agents follow the selection straight away. */
     private fun sync() {
-        if (agents?.enabled != true) return
+        if (agents?.enabled != true || styles.isEmpty()) return
         scope.launch {
             try {
-                api.sync(pairs.toList(), styles, setupFamilies, strategies)
+                api.sync(pairs.toList(), styles)
                 refreshAgents()
             } catch (e: CancellationException) {
                 throw e
@@ -225,18 +219,6 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
         limitPrice = ""; stopLoss = ""; takeProfit = ""; quantity = ""
         clearMarket()
         save()
-    }
-
-    fun toggleSetup(family: String) {
-        setupFamilies = if (family in setupFamilies) setupFamilies - family else setupFamilies + family
-        save()
-        sync()
-    }
-
-    fun toggleStrategy(strategy: String) {
-        strategies = if (strategy in strategies) strategies - strategy else strategies + strategy
-        save()
-        sync()
     }
 
     fun toggleStyle(style: DeskStyle) {
@@ -326,15 +308,13 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
         if (busy) return
         when {
             action != "stop" && styles.isEmpty() -> message = "Choose scalping, day trading or both."
-            action != "stop" && setupFamilies.isEmpty() -> message = "Choose at least one setup family."
-            action != "stop" && strategies.isEmpty() -> message = "Choose at least one signal strategy."
             action != "stop" && mode == DeskMode.LIVE -> pending = Pending.LiveAgents(action)
             else -> sendAgents(action, mode)
         }
     }
 
     private fun sendAgents(action: String, sendMode: DeskMode) = perform {
-        val result = api.autoTrade(action, sendMode, pairs.toList(), styles, setupFamilies, strategies)
+        val result = api.autoTrade(action, sendMode, pairs.toList(), styles)
         refreshAgents()
         result
     }
@@ -392,7 +372,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
                     title = { Text("Agents will trade REAL money") },
                     text = {
                         Column {
-                            Text("Pairs: " + pairs.joinToString(", ") + "\nStyles: " + styles.joinToString(", ") { it.label } + "\nSetups: " + setupFamilies.joinToString(", ") + "\nStrategies: " + strategies.joinToString(", ") + "\nUp to ${leverage}x $marginMode\nType LIVE to confirm.")
+                            Text("Pairs: " + pairs.joinToString(", ") + "\nUp to ${leverage}x $marginMode\nType LIVE to confirm.")
                             OutlinedTextField(typed, { typed = it }, singleLine = true)
                         }
                     },
@@ -476,18 +456,6 @@ fun TradeDesk(state: TradeDeskState) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DeskStyle.entries.forEach { style -> Toggle(style.label, style in state.styles, Modifier.weight(1f)) { state.toggleStyle(style) } }
             }
-            Text("SETUP FAMILIES · agents may execute only checked setups", fontSize = 11.sp, color = Muted, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Toggle("Liquidity sweep + FVG", "liquidity_sweep_fvg" in state.setupFamilies, Modifier.weight(1f)) { state.toggleSetup("liquidity_sweep_fvg") }
-                Toggle("Breakout + retest", "breakout_retest" in state.setupFamilies, Modifier.weight(1f)) { state.toggleSetup("breakout_retest") }
-            }
-            Text("SIGNAL STRATEGIES · every checked strategy must confirm", fontSize = 11.sp, color = Muted, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("scalp" to "Scalp", "intraday" to "Intraday", "swing" to "Swing", "position" to "Position").forEach { (key, label) ->
-                    Toggle(label, key in state.strategies, Modifier.weight(1f)) { state.toggleStrategy(key) }
-                }
-            }
-            Text("Selections are saved on this device and synchronized to the server. Unchecked setups and strategies cannot authorize agent execution.", fontSize = 11.sp, color = Muted)
             Text(state.active + " · " + (state.price?.let { it.toBigDecimal().toPlainString() } ?: "price unavailable"), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Text("Bitget USDT futures · " + state.chartStyle.interval + " candles", fontSize = 11.sp, color = Muted)
             if (state.candles.isNotEmpty()) MarketSparkline(state.candles)

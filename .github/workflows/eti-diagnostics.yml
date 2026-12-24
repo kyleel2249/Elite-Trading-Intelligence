@@ -126,13 +126,7 @@ jobs:
           probe bybit-symbols "$ETI_BASE_URL/api/market/symbols?market=all" || failed=1
           probe bybit-spot-ticker "$ETI_BASE_URL/api/market/ticker?symbol=BTCUSDT" || failed=1
           probe bybit-futures-ticker "$ETI_BASE_URL/api/market/ticker?symbol=BTCUSDT&market=futures" || failed=1
-          dashboard_code="$(curl --location --silent --show-error --connect-timeout 10 --max-time 25 -o diagnostics/dashboard.json -w '%{http_code}' "$ETI_BASE_URL/" || true)"
-          if [ "$dashboard_code" = "404" ] && node -e 'const x=JSON.parse(require("node:fs").readFileSync("diagnostics/dashboard.json","utf8"));process.exit(x.error==="MOBILE_APP_ONLY"?0:1)'; then
-            echo "PASS: browser dashboard is disabled by the native Android-only deployment."
-          else
-            echo "::error::Expected the browser dashboard to return HTTP 404 with MOBILE_APP_ONLY; received HTTP $dashboard_code."
-            failed=1
-          fi
+          probe dashboard "$ETI_BASE_URL/" || failed=1
           probe bitget-adapter "$ETI_BASE_URL/bitget-client.js" || failed=1
           node --input-type=module <<'NODE'
           import fs from 'node:fs';

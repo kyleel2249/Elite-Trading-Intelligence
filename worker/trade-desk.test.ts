@@ -9,10 +9,9 @@ const kv = () => { const m = new Map<string, string>(); return { m, get: async (
 const post = (body: unknown, auth = token) => new Request("https://x.test/api/autotrade", { method: "POST", headers: { authorization: "Bearer " + auth, "content-type": "application/json" }, body: JSON.stringify(body) });
 const start = { action: "start", mode: "demo", symbols: ["btcusdt"], styles: ["scalping"] };
 
-test("native Android deployment disables the browser trade desk while preserving its API logic", async () => {
+test("terminal gets the trade desk and its script is valid", async () => {
   const page = await entry.fetch(new Request("https://x.test/terminal"), {});
-  assert.equal(page.status, 404);
-  assert.equal((await page.json() as any).error, "MOBILE_APP_ONLY");
+  assert.match(await page.text(), /\/trade-desk\.js/);
   assert.doesNotThrow(() => new Function(TRADE_DESK_JS));
   assert.match(TRADE_DESK_JS, /id="td-buy" class="buy" disabled/);
   assert.match(TRADE_DESK_JS, /if\(busy\|\|!armed\)return/);

@@ -65,7 +65,10 @@ Profiles & methods: `GET /api/intelligence/traders`
 ## Deterministic Agents
 
 `/agents` lists twelve deterministic statistical/rule-based agents. No LLM SDK,
-hosted model provider, prompt runtime or external model inference is used. The scheduled agent autopilot runs the deterministic council, JP SIGMA pair strategy, independent strategy quorum and Risk Manager before execution. ETI internal-paper execution is supported; a guarded Bitget perpetual live path is available only when the operator explicitly selects live mode and all private-egress, account, audit and kill-switch checks pass. A live mode label alone never authorises an order.
+hosted model provider, prompt runtime or external model inference is used. The
+scheduled agent autopilot runs the council and can submit internal-paper orders
+only. It cannot place real-money orders. The separate Bitget gateway is not yet
+wired to the agent council; live autonomous agent execution is not enabled.
 
 ## Key APIs
 
@@ -305,7 +308,7 @@ See [docs/PREDICTION_LEDGER.md](docs/PREDICTION_LEDGER.md).
 
 ## Documentation
 
-See [JP SIGMA pair strategy](docs/JP_SIGMA_PAIR_STRATEGY.md), [Cloudflare deployment guide](docs/CLOUDFLARE.md), [multi-market guide](docs/MARKETS.md),
+See [Cloudflare deployment guide](docs/CLOUDFLARE.md), [multi-market guide](docs/MARKETS.md),
 [prediction ledger guide](docs/PREDICTION_LEDGER.md), [Precision signal engine](docs/PRECISION_ENGINE.md)
 and [Daily intelligence report](docs/DAILY_REPORT.md).
 

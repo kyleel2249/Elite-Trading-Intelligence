@@ -65,11 +65,11 @@ test("dashboard uses a static, contained 1920x1080 chart layout with no 3D anima
   assert.match(html, /lightweight-charts@4\.1\.3/);
 });
 
-test("browser-only Elite dashboard is disabled in the native Android deployment", async () => {
-  const { default: app } = await import("./main.ts");
-  const response = await app.fetch(new Request("https://x.test/elite"), {} as any);
-  assert.equal(response.status, 404);
-  assert.equal((await response.json() as any).error, "MOBILE_APP_ONLY");
+test("/elite is served, loads no external script, and carries none of the reference image's sample figures", async () => {
+  const { default: app } = await import("./main.ts"), r = await app.fetch(new Request("https://x.test/elite"), {} as any), html = await r.text();
+  assert.equal(r.status, 200); assert.match(html, /ETI Elite Trader Intelligence/); assert.doesNotMatch(html, /<script[^>]+src=/i);
+  for (const sample of ["2,450", "68.0%", "24,580", "102,500", "92%", "99.9%"]) assert.equal(html.includes(sample), false, "demo figure present: " + sample);
+  assert.doesNotMatch(html, /risk[-_ ]?gateway/i);
 });
 
 // Regression: the dashboard explicitly loads Bybit and Bitget catalogs and routes chart requests to the selected venue/product.

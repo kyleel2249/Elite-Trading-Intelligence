@@ -73,7 +73,6 @@ import com.sigmael.bot.domain.TechnicalSignalEngine
 import com.sigmael.bot.ui.AlertsState
 import com.sigmael.bot.ui.MarketSparkline
 import com.sigmael.bot.ui.CommandCentre
-import com.sigmael.bot.ui.AgentMotionScene
 import com.sigmael.bot.ui.TradeDesk
 import com.sigmael.bot.ui.TradeDeskState
 import kotlinx.coroutines.launch
@@ -110,12 +109,12 @@ private enum class TradeTab(val label: String) {
 }
 
 private enum class Destination(val label: String, val glyph: String) {
-    DESK("Desk", "▦"), ASSETS("Assets", "◈"), INTEL("Intel", "⌁"), AGENTS("Agents", "◎")
+    HOME("Home", "⌂"), TRADE("Trade", "↗"), AGENTS("Agents", "◎"), REPORTS("Reports", "▤")
 }
 
 @Composable
 private fun SigmaelApp() {
-    var selected by rememberSaveable { mutableStateOf(Destination.DESK) }
+    var selected by remember { mutableStateOf(Destination.HOME) }
     var connection by remember { mutableStateOf(ApiConnectivity(false, "Checking Worker API…")) }
     var dashboard by remember { mutableStateOf<NativeDashboard?>(null) }
     var checking by remember { mutableStateOf(false) }
@@ -193,38 +192,35 @@ private fun SigmaelApp() {
             }
         ) { padding ->
             if (showAlerts) alerts.Dialog { showAlerts = false }
-            when (selected) {
-                Destination.DESK -> {
-                    Column(Modifier.fillMaxSize().padding(padding)) {
-                        TradeTabs(tradeTab) { tradeTab = it }
-                        if (tradeTab == TradeTab.ORDERS) OrdersSwitch(newOrder) { newOrder = it }
-                        if (tradeTab == TradeTab.ORDERS && newOrder) {
-                            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) {
-                                TradeDesk(tradeDesk)
-                            }
-                        } else {
-                            CommandCentre(
-                                Modifier.fillMaxWidth().weight(1f),
-                                path = "/terminal?view=command",
-                                tab = tradeTab.wire
-                            ) { shown ->
-                                TradeTab.entries.firstOrNull { it.wire == shown }?.let { tradeTab = it }
-                            }
+            if (selected == Destination.TRADE) {
+                Column(Modifier.fillMaxSize().padding(padding)) {
+                    TradeTabs(tradeTab) { tradeTab = it }
+                    if (tradeTab == TradeTab.ORDERS) OrdersSwitch(newOrder) { newOrder = it }
+                    if (tradeTab == TradeTab.ORDERS && newOrder) {
+                        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) {
+                            TradeDesk(tradeDesk)
+                        }
+                    } else {
+                        CommandCentre(Modifier.fillMaxWidth().weight(1f), tab = tradeTab.wire) { shown ->
+                            TradeTab.entries.firstOrNull { it.wire == shown }?.let { tradeTab = it }
                         }
                     }
                 }
-                Destination.ASSETS -> CommandCentre(
-                    Modifier.fillMaxSize().padding(padding),
-                    path = "/"
-                )
-                Destination.INTEL -> CommandCentre(
-                    Modifier.fillMaxSize().padding(padding),
-                    path = "/trading-coach/advanced"
-                )
-                Destination.AGENTS -> Column(
-                    Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp)
-                ) {
-                    AgentsScreen(connection, dashboard)
+            } else if (selected == Destination.REPORTS && showIntelligence) {
+                Column(Modifier.fillMaxSize().padding(padding)) {
+                    Row {
+                        TextButton(onClick = { pdfReports = false }) { Text("Intelligence", color = if (pdfReports) Muted else Accent) }
+                        TextButton(onClick = { pdfReports = true }) { Text("Session PDFs", color = if (pdfReports) Accent else Muted) }
+                        TextButton(onClick = { showIntelligence = false }) { Text("Data quality", color = Muted) }
+                    }
+                    androidx.compose.runtime.key(pdfReports) { CommandCentre(Modifier.fillMaxWidth().weight(1f), if (pdfReports) "/trade-reports" else "/trade-intelligence") }
+                }
+            } else Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp)) {
+                when (selected) {
+                    Destination.HOME -> HomeScreen(connection, checking, dashboard) { refresh() }
+                    Destination.TRADE -> Unit // drawn above with its own tabs
+                    Destination.AGENTS -> AgentsScreen(connection, dashboard)
+                    Destination.REPORTS -> { TextButton(onClick = { showIntelligence = true }) { Text("Trade intelligence and session PDF reports", color = Accent) }; ReportsScreen(dashboard) }
                 }
             }
         }
@@ -311,9 +307,7 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
     Text("Agent council", fontSize = 25.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(8.dp))
     Text("Live server roster · start or stop auto-trade from Trade → Bots", color = Muted, fontSize = 13.sp)
-    Spacer(Modifier.height(10.dp))
-    AgentMotionScene(active = connection.connected)
-    Spacer(Modifier.height(6.dp))
+    Spacer(Modifier.height(16.dp))
     val council = dashboard?.council
     if (council == null) {
         InfoCard("Live council analysis unavailable", dashboard?.warnings?.firstOrNull { it.contains("council", true) } ?: connection.detail)
@@ -355,9 +349,7 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
         }
     }
     Spacer(Modifier.height(9.dp))
-    InfoCard("Autopilot strategy profiles · Scalping & Day trading", "Scalping: 1m execution with 15m and 1h context. Day trading: 15m execution with 1h and 4h context. Both require London or New York session confirmation. Approved setup families are liquidity sweep + fair-value-gap confirmation, or a completed-candle 20-bar breakout followed by a confirmed retest. The Worker requires fresh candles, aligned higher-timeframe direction, tape delta/CVD, order-book support, minimum setup score 75 and at least 2R planned reward-to-risk. Missing or stale evidence returns NO_TRADE; the validated direction, entry, stop and target plan must pass the execution gateway before an order is accepted.")
-    Spacer(Modifier.height(9.dp))
-    InfoCard("Decision governance", "The Cloudflare Worker runs the deterministic agent council and autopilot. This screen shows its public analysis. Auto-trade is controlled from Desk → Bots. The phone does not bypass server-side risk and execution checks.")
+    InfoCard("Decision governance", "The Cloudflare Worker runs the twelve-agent deterministic council. This screen shows its public analysis. Auto-trade is controlled from Trade → Bots.")
 }
 
 @Composable

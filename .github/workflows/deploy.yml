@@ -289,13 +289,12 @@ jobs:
                 console.error("Derivatives verification failed:",JSON.stringify({venue,httpStatus:code,error:x.error}));process.exit(1);
               }catch(e){console.error("Invalid derivatives response:",e.message);process.exit(1);}});' || failed=1
           done
-          terminal_code="$(curl --silent --show-error --max-time 20 -o /tmp/eti-terminal.json -w '%{http_code}' "$base/terminal" || true)"
-          if [ "$terminal_code" = "404" ] && node -e 'const x=JSON.parse(require("node:fs").readFileSync("/tmp/eti-terminal.json","utf8"));process.exit(x.error==="MOBILE_APP_ONLY"?0:1)'; then
-            echo "Native Android-only surface verified: browser terminal is disabled; market and derivatives APIs remain independently checked above."
-          else
-            echo "::error::Expected browser terminal to return HTTP 404 with MOBILE_APP_ONLY; received HTTP $terminal_code."
-            failed=1
-          fi
+          curl --silent --show-error --fail "$base/terminal" -o /tmp/eti-terminal.html || { echo "::error::Pro Trading Terminal HTML is unavailable"; failed=1; }
+          grep -q 'src="/terminal.js"' /tmp/eti-terminal.html || { echo "::error::Pro Trading Terminal script reference is missing"; failed=1; }
+          curl --silent --show-error --fail "$base/terminal.js" -o /tmp/eti-terminal.js || { echo "::error::Pro Trading Terminal JavaScript is unavailable"; failed=1; }
+          grep -q '/api/market/derivatives' /tmp/eti-terminal.js || { echo "::error::Terminal JavaScript is missing unified derivatives feed integration"; failed=1; }
+          grep -q '/api/market/klines' /tmp/eti-terminal.js || { echo "::error::Terminal JavaScript is missing unified candle feed integration"; failed=1; }
+          grep -q '/api/market/depth' /tmp/eti-terminal.js || { echo "::error::Terminal JavaScript is missing unified order-book feed integration"; failed=1; }
           bitget_probe_response="$(curl --silent --show-error --max-time 30 -w '__HTTP_CODE__%{http_code}' -H 'content-type: application/json' -d '{"symbol":"BTCUSDT","strategy":"intraday","engines":["swift","gainz"],"venue":"bitget","market":"futures","category":"USDT-FUTURES"}' "$base/api/omnisignal")" || { echo "::error::Could not contact the Bitget Omnisignal route"; failed=1; bitget_probe_response='{}__HTTP_CODE__000'; }
           bitget_probe_code="${bitget_probe_response##*__HTTP_CODE__}"
           bitget_probe_body="${bitget_probe_response%__HTTP_CODE__*}"
@@ -318,6 +317,27 @@ jobs:
           status="$(curl --silent --show-error --fail "$base/api/execution/status")" || { echo "::error::Could not read ETI execution safeguards"; failed=1; status='{}'; }
           printf '%s' "$status" | node -e 'let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{try{const x=JSON.parse(s);if(x.audit_log_configured!==true){console.error("ETI execution safeguards:",JSON.stringify({auditLog:x.audit_log_configured}));process.exit(1);}console.log("ETI audit storage verified; no live order submitted.");}catch(e){console.error(e.message);process.exit(1);}});' || failed=1
           exit "$failed"
+      - name: Install Chromium for production chart verification
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          # GitHub-hosted Ubuntu images already include Chromium runtime libraries.
+          # Avoid --with-deps: Playwright's OS detector can select an unsupported distro
+          # package map even when the runner image itself is supported.
+          npx playwright install chromium
+
+      - name: Verify live charts in desktop and mobile Chromium
+        env:
+          ETI_BROWSER_BASE_URL: https://sigmael-auto-trade.cintexatechnologies.workers.dev
+        run: node scripts/eti-browser-smoke.mjs
+
+      - name: Upload desktop and mobile chart screenshots
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: eti-live-chart-browser-screenshots
+          path: /tmp/eti-terminal-*.png
+          if-no-files-found: ignore
+
       - name: Verify live GainzAlgo service, webhook and D1 readiness
         shell: bash
         env:

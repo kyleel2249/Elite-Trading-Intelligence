@@ -11,8 +11,6 @@ import { bitgetCreds, getOpenOrders, getPositions } from "../bitget/api.ts";
 import type { BitgetMarket } from "../bitget/api.ts";
 import type { ExecutionEnv } from "../execution.ts";
 import { saveReports } from "../trade-desk/intelligence.ts";
-import { bitgetOnly } from "../trade-desk/instruments.ts";
-import { overrides, readControl } from "../trade-desk/control.ts";
 
 /** Agreement is signed by direction; strength is its absolute magnitude. */
 export function agreementMagnitudeMeetsThreshold(agreement: number, minimum: number): boolean {
@@ -162,8 +160,6 @@ export function scheduleAgentAutopilot(cron: string | undefined, env: AgentAutop
 
 /** Runs one bounded batch. A run is a no-op unless explicitly enabled in Worker configuration. */
 export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, now = Date.now(), style: "scalping" | "day_trading" = "day_trading", deps: AutopilotDeps = {}) {
-  const selectedControl = await readControl(env.ETI_EXECUTION_LOG as any).catch(() => null);
-  if (selectedControl) env = { ...env, ...overrides(selectedControl) };
   const mode = autopilotMode(env);
   const liveMode = mode.mode === "bitget_live";
   const disabled = { enabled: env.ETI_AGENT_AUTOPILOT_ENABLED === "true", ...mode, tradingStyle: style };
@@ -175,21 +171,16 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   if (!env.ETI_PORTFOLIO_DB && !env.ETI_EXECUTION_LOG) return skippedResult(env, disabled, "portfolio_storage_missing", now);
 
   const config = readAutopilotConfig(env);
-  if (selectedControl && !selectedControl.enabled) return skippedResult(env, disabled, "trade_page_agents_disabled", now);
-  if (selectedControl && !selectedControl.styles.includes(style)) return skippedResult(env, disabled, "trading_style_not_selected", now);
-  const symbolsSource = selectedControl?.symbols.join(",") || config.symbols;
-  const symbols = [...new Set(symbolsSource.split(",").map(s => s.trim().toUpperCase()).filter(s => /^[A-Z0-9]{5,20}$/.test(s)))].slice(0, 30);
+  const symbols = [...new Set(config.symbols.split(",").map(s => s.trim().toUpperCase()).filter(s => /^[A-Z0-9]{5,20}$/.test(s)))].slice(0, 30);
   const profile = autopilotTradingProfile(style, env);
   const interval = style === "day_trading" && !env.ETI_AGENT_AUTOPILOT_DAY_INTERVAL ? config.interval : profile.interval;
   if (!ALLOWED_INTERVALS.has(interval)) return skippedResult(env, disabled, "invalid_interval", now);
   const maxPerCycle = Math.floor(config.maxPerCycle);
   const minConfidence = config.minConfidence, minAgreement = config.minAgreement;
   const maxPositions = Math.floor(config.maxPositions);
-  const strategies = selectedControl ? [...selectedControl.strategies] : [...profile.strategies];
-  const minStrategyAgreement = selectedControl ? strategies.length : profile.minStrategyAgreement;
-  const selectedSetups = selectedControl?.setupFamilies ?? ["liquidity_sweep_fvg", "breakout_retest"];
+  const strategies = [...profile.strategies];
+  const minStrategyAgreement = profile.minStrategyAgreement;
   const minOmniConfidence = config.minOmniConfidence;
-  if (!selectedSetups.length) return skippedResult(env, disabled, "no_selected_setup_families", now);
   if (!symbols.length) return skippedResult(env, disabled, "no_valid_symbols", now);
   const bitgetMarket = (env.ETI_AGENT_AUTOPILOT_BITGET_MARKET || "usdt-futures") as BitgetMarket;
   if (liveMode && !["usdt-futures", "usdc-futures", "coin-futures"].includes(bitgetMarket)) return skippedResult(env, disabled, "autopilot_requires_bitget_futures", now);
@@ -228,9 +219,8 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
     try {
       const account = liveMode ? undefined : accountBySymbol(symbol);
       const clientOrderId = ("eti-" + symbol + "-" + slot).slice(0, 36);
-      const marketDataProvider = bitgetOnly(symbol, "futures") ? "bitget" : "bybit";
-      const body: Record<string, unknown> = { symbol, interval, provider: marketDataProvider, market: "futures" };
-      if (liveMode) body.execution = { broker: "bitget", marketDataProvider, bitgetMarket, leverage: envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 20), marginMode: env.ETI_AGENT_AUTOPILOT_MARGIN_MODE === "crossed" ? "crossed" : "isolated", tradeSide: "open", reduceOnly: false };
+      const body: Record<string, unknown> = { symbol, interval, provider: "bybit", market: "futures" };
+      if (liveMode) body.execution = { broker: "bitget", marketDataProvider: "bybit", bitgetMarket, leverage: envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 20), marginMode: env.ETI_AGENT_AUTOPILOT_MARGIN_MODE === "crossed" ? "crossed" : "isolated", tradeSide: "open", reduceOnly: false };
       if (account) body.account = {
         equityUsd: account.equityUsd, availableUsd: account.availableUsd,
         positionQuantity: account.positionQuantity, dailyPnlPct: account.dailyPnlPct,
@@ -295,7 +285,6 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       // These checks can veto a candidate but can never revive a rejected council decision.
       let liquidityFvg: any = null, liquidityFvgHttpStatus = 0;
       try {
-        if (!selectedSetups.includes("liquidity_sweep_fvg" as any)) throw new Error("setup_not_selected");
         const lfUrl = "https://eti.internal/api/analysis/liquidity-fvg?symbol=" + encodeURIComponent(symbol) + "&timeframe=" + encodeURIComponent(interval) + "&venue=bitget&market=futures";
         const lfResponse = await app.fetch(new Request(lfUrl), env);
         liquidityFvgHttpStatus = lfResponse.status;
@@ -305,20 +294,6 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       const liquidityFvgApproved = liquidityFvgHttpStatus >= 200 && liquidityFvgHttpStatus < 300
         && liquidityFvg?.autopilotEligible === true && liquidityFvg?.direction === tradeAction
         && liquidityFvg?.safety?.submitsOrder === false && liquidityFvg?.safety?.bypassesRiskManager === false;
-
-      // JP SIGMA pair-level confirmation: closed candles, HTF bias, London/NY,
-      // liquidity sweep + confirmed FVG retest, and venue tape/order-flow.
-      let pairStrategy: any = null, pairStrategyHttpStatus = 0;
-      try {
-        const pairUrl = "https://eti.internal/api/strategy/pair?symbol=" + encodeURIComponent(symbol)
-          + "&style=" + encodeURIComponent(style) + "&provider=" + encodeURIComponent(marketDataProvider) + "&market=futures&setups=" + encodeURIComponent(selectedSetups.join(","));
-        const pairResponse = await app.fetch(new Request(pairUrl), env);
-        pairStrategyHttpStatus = pairResponse.status;
-        pairStrategy = await pairResponse.json().catch(() => null);
-      } catch { pairStrategy = null; }
-      const pairStrategyApproved = pairStrategyHttpStatus >= 200 && pairStrategyHttpStatus < 300
-        && pairStrategy?.tradeable === true && pairStrategy?.decision === tradeAction
-        && pairStrategy?.execution?.submitsOrder === false;
 
       const strategyResults: any[] = [];
       for (const strategy of strategies) {
@@ -337,15 +312,9 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         riskApproved: analysis.risk?.approved === true, security: analysis.security?.severity || "unknown",
         auditPersistence: analysis.auditPersistence || "unknown", councilDiagnostics,
         liquidityFvg: { eligible: liquidityFvgApproved, direction: liquidityFvg?.direction || "WAIT", score: Number(liquidityFvg?.score || 0), manipulationRisk: liquidityFvg?.manipulation?.level || "unavailable", blocks: liquidityFvg?.blocks || ["Liquidity-FVG analysis unavailable"], httpStatus: liquidityFvgHttpStatus },
-        pairStrategy: { eligible: pairStrategyApproved, setupType: pairStrategy?.setupType || null, decision: pairStrategy?.decision || "NO_TRADE", checks: pairStrategy?.checks || [], session: pairStrategy?.session || null, httpStatus: pairStrategyHttpStatus },
       };
-      const alternateBreakoutRetest = selectedSetups.includes("breakout_retest" as any) && pairStrategyApproved && pairStrategy?.setupType === "breakout_retest";
-      if (!liquidityFvgApproved && !alternateBreakoutRetest) {
-        outcomes.push({ symbol, status: "no_trade", action: "WAIT", reason: "liquidity_fvg_or_breakout_retest_gate_not_met", council: councilSummary, liquidityFvg: liquidityFvg ? { direction: liquidityFvg.direction, score: liquidityFvg.score, manipulation: liquidityFvg.manipulation, blocks: liquidityFvg.blocks } : null, strategies: strategyResults });
-        continue;
-      }
-      if (!pairStrategyApproved) {
-        outcomes.push({ symbol, status: "no_trade", action: "WAIT", reason: "jp_sigma_pair_strategy_gate_not_met", council: councilSummary, pairStrategy: pairStrategy ? { decision: pairStrategy.decision, checks: pairStrategy.checks, session: pairStrategy.session, failures: pairStrategy.failures } : null, strategies: strategyResults });
+      if (!liquidityFvgApproved) {
+        outcomes.push({ symbol, status: "no_trade", action: "WAIT", reason: "liquidity_fvg_gate_not_met", council: councilSummary, liquidityFvg: liquidityFvg ? { direction: liquidityFvg.direction, score: liquidityFvg.score, manipulation: liquidityFvg.manipulation, blocks: liquidityFvg.blocks } : null, strategies: strategyResults });
         continue;
       }
       if (alignedStrategies.length < minStrategyAgreement) {
@@ -366,15 +335,14 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         if (paperExpectedAction === "BUY" && account.unknownOpenRisk) { outcomes.push({ symbol, status: "blocked", reason: "existing_position_has_no_protective_stop", council: councilSummary, strategies: strategyResults }); continue; }
         if (paperExpectedAction === "BUY" && activePositions.length + pendingEntryCount + submitted >= maxPositions) { outcomes.push({ symbol, status: "skipped", reason: "max_open_positions", council: councilSummary, strategies: strategyResults }); continue; }
       }
-      const strategyPlan = { direction: pairStrategy.decision, setupType: pairStrategy.setupType, entry: pairStrategy.entry, stop: pairStrategy.stop, targets: pairStrategy.targets };
-      const executeBody = { ...body, strategyDirection: pairStrategy.decision, strategyPlan, execution: liveMode ? {
+      const executeBody = { ...body, execution: liveMode ? {
         broker: "bitget", bitgetMarket, leverage: envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 20),
         marginMode: env.ETI_AGENT_AUTOPILOT_MARGIN_MODE === "crossed" ? "crossed" : "isolated", tradeSide: "open", reduceOnly: false,
         clientOrderId, riskConfirmed: true,
-        executionSource: { actorType: "automation", actorId: "eti-multi-agent-autopilot", sourceName: "ETI Multi-Agent Autopilot", strategyId: style, signalId: clientOrderId, triggerReason: "Scheduled deterministic " + style + " consensus; JP SIGMA " + pairStrategy.setupType + " setup" },
+        executionSource: { actorType: "automation", actorId: "eti-multi-agent-autopilot", sourceName: "ETI Multi-Agent Autopilot", strategyId: style, signalId: clientOrderId, triggerReason: "Scheduled deterministic " + style + " consensus on Bitget perpetual futures" },
       } : {
         broker: "eti_paper", clientOrderId, riskConfirmed: true,
-        executionSource: { actorType: "automation", actorId: "eti-multi-agent-autopilot", sourceName: "ETI Multi-Agent Autopilot", strategyId: style, signalId: clientOrderId, triggerReason: "Scheduled multi-agent consensus; JP SIGMA " + pairStrategy.setupType + " setup; internal paper" },
+        executionSource: { actorType: "automation", actorId: "eti-multi-agent-autopilot", sourceName: "ETI Multi-Agent Autopilot", strategyId: style, signalId: clientOrderId, triggerReason: "Scheduled multi-agent consensus; internal paper only" },
       } };
       const response = await app.fetch(internalRequest("https://eti.internal/api/agents/execute", { method: "POST", headers, body: json(executeBody) }), env);
       const result: any = await response.json().catch(() => ({}));
@@ -382,7 +350,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       if (response.status >= 200 && response.status < 300 && result.ok) {
         submitted++;
         // Kept so the open position can show why it was entered and which agents agreed.
-        await env.ETI_EXECUTION_LOG.put("trade-reason:" + clientOrderId, json({ style, confidence, agreement, pairStrategy: strategyPlan, rationale: councilDiagnostics.rationale, strategies: alignedStrategies.map(x => x.strategy),
+        await env.ETI_EXECUTION_LOG.put("trade-reason:" + clientOrderId, json({ style, confidence, agreement, rationale: councilDiagnostics.rationale, strategies: alignedStrategies.map(x => x.strategy),
           agents: councilDiagnostics.reports.filter((r: any) => r.stance === "bullish" || r.stance === "bearish").map((r: any) => r.agent + ": " + r.stance).slice(0, 12) }), { expirationTtl: 60 * 60 * 24 * 90 }).catch(() => undefined);
         outcomes.push({ symbol, status: liveMode ? (result.broker?.outcome === "filled" ? "live_order_filled" : "live_order_accepted") : "paper_order_submitted", action: result.decision?.action, confidence, agreement, alignedStrategies: alignedStrategies.length, strategies: strategyResults, broker: liveMode ? "bitget" : "eti_paper", mode: liveMode ? "live" : "paper", simulated: !liveMode, exchangeOrderPlaced: liveMode, order: result.broker?.order ?? result.broker?.fill ?? null });
       } else {
@@ -394,7 +362,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       await env.ETI_EXECUTION_LOG.put(claim, "complete", { expirationTtl: 60 * 60 * 24 * 3 }).catch(() => undefined);
     }
   }
-  const summary = { ...disabled, at: new Date(now).toISOString(), interval, tradingStyle: style, symbols, selectedSetups, selectedStrategies: strategies, submitted, evaluated: outcomes.length, outcomes, policy: { minConfidence, minAgreement, minOmniConfidence, strategies, minStrategyAgreement, selectedSetups, maxPositions, maxPerCycle, market: "bitget_perpetual_futures", noPyramiding: true, noDuplicateLiveOrders: true, riskManagerVetoBinding: true } };
+  const summary = { ...disabled, at: new Date(now).toISOString(), interval, tradingStyle: style, symbols, submitted, evaluated: outcomes.length, outcomes, policy: { minConfidence, minAgreement, minOmniConfidence, strategies, minStrategyAgreement, maxPositions, maxPerCycle, market: "bitget_perpetual_futures", noPyramiding: true, noDuplicateLiveOrders: true, riskManagerVetoBinding: true } };
   await env.ETI_EXECUTION_LOG.put("agent-autopilot:last", json(summary), { expirationTtl: 60 * 60 * 24 * 30 });
   await env.ETI_EXECUTION_LOG.put("agent-autopilot:last:" + style, json(summary), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => undefined);
   if (outcomes.length) await env.ETI_EXECUTION_LOG.put("feed:cycle:" + summary.at + ":" + style, json(summary), { expirationTtl: 60 * 60 * 24 * 3 }).catch(() => undefined);

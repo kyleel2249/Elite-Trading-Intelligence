@@ -121,7 +121,7 @@ export const loadMarket: MarketLoader = async (env, symbol, interval, opts) => {
     try {
       const trades = normalizeTrades(t.data), depth = normalizeDepth(d.data);
       if (trades && depth) {
-        const analysis = buildOrderFlow({ symbol, venue: k.provider.startsWith("bitget") ? "bitget" : k.provider.startsWith("binance") ? "binance" : "bybit", market: opts.market ?? (k.provider === "bitget_mix" || k.provider === "binance_usdm" ? "futures" : "spot"), provider: k.provider, trades, depth, candles: k.data as MarketInput["candles"], now: Date.now() });
+        const analysis = buildOrderFlow({ symbol, venue: k.provider.startsWith("bitget") ? "bitget" : "bybit", market: opts.market ?? (k.provider === "bitget_mix" || k.provider === "binance_usdm" ? "futures" : "spot"), provider: k.provider, trades, depth, candles: k.data as MarketInput["candles"], now: Date.now() });
         orderFlow = { provider: analysis.provider, generatedAt: analysis.generatedAt, tape: analysis.tape, depth: { spreadBps: analysis.depth.spreadBps, imbalance: analysis.depth.imbalance, microprice: analysis.depth.microprice, bidNotional: analysis.depth.bidNotional, askNotional: analysis.depth.askNotional }, dataQuality: { tradeAgeMs: analysis.dataQuality.tradeAgeMs, tradeCount: analysis.dataQuality.tradeCount, notes: analysis.dataQuality.notes } };
       } else failures.orderflow = "trade_or_depth_validation_failed";
     } catch (e) { failures.orderflow = name(e); }
@@ -428,21 +428,6 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         const auditPersistence = await record(env, result, false).catch(() => "none" as const);
         return reply({ error: "blocked_by_agents", auditPersistence, vetoedBy: result.decision.vetoedBy, action: result.decision.action, reasons, accountNote, decision: result.decision, execution: result.execution, risk: result.risk }, 409);
       };
-      // The JP SIGMA pair plan is an execution constraint when supplied by autopilot.
-      // The independent council and Risk Manager still approve the actual broker ticket.
-      if (isExec && body.strategyDirection !== undefined) {
-        const direction = body.strategyDirection;
-        const plan: any = body.strategyPlan && typeof body.strategyPlan === "object" ? body.strategyPlan : null;
-        if (direction !== "BUY" && direction !== "SELL") return block(["invalid_jp_sigma_strategy_direction"]);
-        if (result.decision.action !== direction) return block(["jp_sigma_strategy_direction_mismatch"]);
-        const entry = Number(plan?.entry), stop = Number(plan?.stop);
-        const stopValid = entry > 0 && stop > 0 && (direction === "BUY" ? stop < entry : stop > entry);
-        const targetValid = Array.isArray(plan?.targets) && plan.targets.some((target: any) => {
-          const price = Number(target?.price), rr = Number(target?.rewardRisk);
-          return price > 0 && rr >= 2 && (direction === "BUY" ? price > entry : price < entry);
-        });
-        if (!plan || plan.direction !== direction || !stopValid || !targetValid) return block(["invalid_jp_sigma_strategy_plan"]);
-      }
       if (!result.decision.executionEligible || !result.execution.eligible || !result.execution.ticket)
         return block(result.decision.vetoedBy ? result.risk?.vetoes ?? [] : result.execution.blockers.length ? result.execution.blockers : result.decision.rationale);
       let ticket = result.execution.ticket; const adjustments: string[] = [];

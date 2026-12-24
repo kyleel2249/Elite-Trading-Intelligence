@@ -22,11 +22,8 @@
  */
 import base from "./index.ts";
 import { withD1KvCompatibility } from "./storage/d1-kv.ts";
-import { enforceMobileOnly } from "./mobile-only.ts";
 import { withDefaultVars } from "./config/defaults.ts";
 import { withAlgo } from "./algo/route.ts";
-import { withPairStrategy } from "./strategy/pair-engine.ts";
-import { withAutoTradeControl } from "./trade-desk/autotrade.ts";
 import { runV3AlphaTrackingCycle } from "./algo/v3-alpha-ledger.ts";
 import { withAgents } from "./agents/route.ts";
 import { scheduleAgentAutopilot } from "./agents/autopilot.ts";
@@ -92,7 +89,6 @@ const withMarkets = (next: any) => ({ fetch: (request: Request, env: any) => han
 // Written as a sequential chain (instead of one deeply nested expression) so that bracket balance can never break the build again.
 const coreLayers: Array<(next: any) => any> = [
   withAgents,
-  withPairStrategy,
   withFutures,
   withAlgo,
   withMarkets,
@@ -109,7 +105,6 @@ const coreLayers: Array<(next: any) => any> = [
   withTreasury,
   withProfit,
   withElite,
-  withAutoTradeControl,
 ];
 const core: any = coreLayers.reduce((next: any, layer) => layer(next), base as any);
 
@@ -136,7 +131,7 @@ function withSmcIntelligence(request: Request, response: Response): Promise<Resp
 }
 
 export default {
-  fetch: async (request: Request, env: any) => enforceMobileOnly(await app.fetch(request, withD1KvCompatibility(withDefaultVars(env)))),
+  fetch: async (request: Request, env: any) => app.fetch(request, withD1KvCompatibility(withDefaultVars(env))),
   async scheduled(event: { cron?: string }, env: any, ctx: { waitUntil(p: Promise<unknown>): void }) {
     env = withD1KvCompatibility(withDefaultVars(env));
     if (event.cron === "*/15 * * * *" && env.ETI_PORTFOLIO_DB) ctx.waitUntil(runV3AlphaTrackingCycle(env).then(r => { if ("resolved" in r && r.resolved) console.log("V3 Alpha forward outcomes resolved", r.resolved); }, e => console.error("V3 Alpha tracking failed", e instanceof Error ? e.message : e)));
