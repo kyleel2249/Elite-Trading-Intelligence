@@ -69,12 +69,12 @@ test("public live orders are limited using the Worker's own price", async () => 
   assert.equal(!daily.ok && daily.error, "public_daily_limit");
 });
 
-test("the agent pages allow the floor's own files", async () => {
-  const res = await entry.fetch(new Request("https://x.test/agents"), env());
-  const csp = res.headers.get("content-security-policy") ?? "";
-  assert.match(csp, /script-src 'self'/);
-  assert.match(csp, /style-src 'self'/);
-  for (const path of ["/", "/agents", "/terminal", "/pro"]) assert.match(await (await entry.fetch(new Request("https://x.test" + path), env())).text(), /agent-floor\.js/);
+test("browser page routes are disabled in the mobile-only deployment", async () => {
+  for (const path of ["/", "/agents", "/terminal", "/pro"]) {
+    const response = await entry.fetch(new Request("https://x.test" + path), env());
+    assert.equal(response.status, 404, path);
+    assert.equal((await response.json() as any).error, "MOBILE_APP_ONLY");
+  }
 });
 
 test("the agent floor script parses and is served", async () => {
