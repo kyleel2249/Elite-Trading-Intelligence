@@ -10,6 +10,7 @@ import { openStore } from "../portfolio/store.ts";
 import { bitgetCreds, getOpenOrders, getPositions } from "../bitget/api.ts";
 import type { BitgetMarket } from "../bitget/api.ts";
 import type { ExecutionEnv } from "../execution.ts";
+import { saveReports } from "../trade-desk/intelligence.ts";
 
 /** Agreement is signed by direction; strength is its absolute magnitude. */
 export function agreementMagnitudeMeetsThreshold(agreement: number, minimum: number): boolean {
@@ -206,6 +207,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   const slot = autopilotSlot(style, now);
   const outcomes: any[] = [];
   let submitted = 0;
+  const evidence = new Map<string, { analysis?: any; liquidity?: any; execution?: any }>();
   const startIndex = (slot * maxPerCycle) % symbols.length;
   const scheduledSymbols = symbols.map((_, i) => symbols[(startIndex + i) % symbols.length]).slice(0, maxPerCycle);
   for (const symbol of scheduledSymbols) {
@@ -234,6 +236,8 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       const preflightBody = { ...body, record: true };
       const preflight = await app.fetch(internalRequest("https://eti.internal/api/agents/analyze", { method: "POST", headers, body: json(preflightBody) }), env);
       const analysis: any = await preflight.json().catch(() => ({}));
+      const seen: { analysis?: any; liquidity?: any; execution?: any } = { analysis };
+      evidence.set(symbol, seen);
       const decision = analysis.decision, confidence = Number(decision?.confidence || 0), agreement = Number(decision?.consensus?.agreement || 0);
       const tradeAction = liveMode ? decision?.action : paperExpectedAction;
       const actionAllowed = liveMode ? decision?.action === "BUY" || decision?.action === "SELL" : decision?.action === paperExpectedAction;
@@ -286,6 +290,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         liquidityFvgHttpStatus = lfResponse.status;
         liquidityFvg = await lfResponse.json().catch(() => null);
       } catch { liquidityFvg = null; }
+      seen.liquidity = liquidityFvg;
       const liquidityFvgApproved = liquidityFvgHttpStatus >= 200 && liquidityFvgHttpStatus < 300
         && liquidityFvg?.autopilotEligible === true && liquidityFvg?.direction === tradeAction
         && liquidityFvg?.safety?.submitsOrder === false && liquidityFvg?.safety?.bypassesRiskManager === false;
@@ -341,6 +346,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       } };
       const response = await app.fetch(internalRequest("https://eti.internal/api/agents/execute", { method: "POST", headers, body: json(executeBody) }), env);
       const result: any = await response.json().catch(() => ({}));
+      seen.execution = result;
       if (response.status >= 200 && response.status < 300 && result.ok) {
         submitted++;
         // Kept so the open position can show why it was entered and which agents agreed.
@@ -360,6 +366,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   await env.ETI_EXECUTION_LOG.put("agent-autopilot:last", json(summary), { expirationTtl: 60 * 60 * 24 * 30 });
   await env.ETI_EXECUTION_LOG.put("agent-autopilot:last:" + style, json(summary), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => undefined);
   if (outcomes.length) await env.ETI_EXECUTION_LOG.put("feed:cycle:" + summary.at + ":" + style, json(summary), { expirationTtl: 60 * 60 * 24 * 3 }).catch(() => undefined);
+  await saveReports(env.ETI_EXECUTION_LOG, summary, evidence).catch((e) => console.error("trade intelligence not saved", e instanceof Error ? e.message : e));
   // A scan succeeded only if at least one pair was actually analysed.
   const scanned = outcomes.filter((o) => o.status !== "error" && o.status !== "skipped" && o.reason !== "agent_analysis_unavailable").length;
   if (scanned) await env.ETI_EXECUTION_LOG.put("agent-autopilot:last-success", json({ at: summary.at, scanned, tradingStyle: style }), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => undefined);

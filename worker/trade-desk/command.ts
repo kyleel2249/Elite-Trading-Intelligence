@@ -1,4 +1,5 @@
 /** Trade page command centre: one snapshot of agents, positions, orders, executions and PnL, plus position close / order cancel. */
+import { engineHealth, listReports } from "./intelligence.ts";
 import { authenticate, isOperator, rateLimit } from "../auth/session.ts";
 import { bitgetCreds, bitgetGetSigned, bitgetSign, getAssets, getOpenOrders, getPositions, signedNow } from "../bitget/api.ts";
 import { getMarketData, type Ticker } from "../market.ts";
@@ -155,6 +156,15 @@ async function partialClose(env: any, symbol: string, productType: string, holdS
 }
 
 /** `env` must already carry defaults and the KV compatibility layer. Live account data and actions need an operator or the API token. */
+export async function tradeIntelligence(request: Request, env: any): Promise<Response> {
+  if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
+  const auth = await authenticate(request, env), q = new URL(request.url).searchParams, live = q.get("mode") === "live", kv = env.ETI_EXECUTION_LOG;
+  if (!isOperator(auth) && (live || (!auth.open && !auth.scopes.has("paper")))) return reply({ error: "unauthorized", message: live ? "Sign in on the trade page to see live reports." : "Start a demo session to see demo reports." }, 401);
+  if (!kv?.list) return reply({ error: "audit_log_not_configured", message: "The audit log is not configured." }, 503);
+  const [page, health] = await Promise.all([listReports(kv, live ? "live" : "demo", { symbol: q.get("symbol")?.toUpperCase() || undefined, verdict: q.get("verdict") || undefined, cursor: q.get("cursor") || undefined }), engineHealth(kv)]);
+  return reply({ ...page, health });
+}
+
 export async function commandCentre(request: Request, env: any): Promise<Response> {
   const auth = await authenticate(request, env), operator = isOperator(auth), kv = env.ETI_EXECUTION_LOG;
   if (request.method === "GET") {

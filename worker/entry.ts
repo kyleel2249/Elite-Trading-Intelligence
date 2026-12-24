@@ -6,7 +6,8 @@ import { AGENT_FLOOR_CSS, AGENT_FLOOR_JS } from "./agents/floor.ts";
 import { bitgetLimits } from "./bitget/limits.ts";
 import { withDefaultVars } from "./config/defaults.ts";
 import { withD1KvCompatibility } from "./storage/d1-kv.ts";
-import { commandCentre } from "./trade-desk/command.ts";
+import { INTELLIGENCE_CSS, INTELLIGENCE_HTML, INTELLIGENCE_JS } from "./trade-desk/intelligence-ui.ts";
+import { commandCentre, tradeIntelligence } from "./trade-desk/command.ts";
 import { COMMAND_CSS, COMMAND_JS } from "./trade-desk/command-ui.ts";
 import { blockedSymbols, marketStatus } from "./trade-desk/market-status.ts";
 import { CONTROL_KEY, liveBlockers, overrides, parseControl, readControl, styleForCron } from "./trade-desk/control.ts";
@@ -92,6 +93,10 @@ export default {
     const url = new URL(request.url), path = url.pathname;
     if (path === "/api/autotrade") return autotrade(request, env);
     if (path === "/api/command") return commandCentre(request, full(env));
+    if (path === "/api/trade-desk/intelligence") return tradeIntelligence(request, full(env));
+    if (path === "/trade-intelligence") return asset(INTELLIGENCE_HTML, "text/html");
+    if (path === "/trade-intelligence.js") return asset(INTELLIGENCE_JS, "application/javascript");
+    if (path === "/trade-intelligence.css") return asset(INTELLIGENCE_CSS, "text/css");
     if (path === "/api/trade-desk/market") return reply(await marketStatus(url));
     if (path === "/api/trade-desk/limits") {
       const symbol = String(url.searchParams.get("symbol") ?? "").toUpperCase();

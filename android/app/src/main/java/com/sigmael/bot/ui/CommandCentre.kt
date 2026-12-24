@@ -15,8 +15,8 @@ import com.sigmael.bot.BuildConfig
 /** Live web command centre, so the app shows the same positions, orders, agents and PnL as the site. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun CommandCentre(modifier: Modifier = Modifier) {
-    val url = BuildConfig.WEB_APP_URL.trimEnd('/') + "/terminal?view=command"
+fun CommandCentre(modifier: Modifier = Modifier, path: String = "/terminal?view=command") {
+    val url = BuildConfig.WEB_APP_URL.trimEnd('/') + path
     AndroidView(
         modifier = modifier,
         factory = { context ->

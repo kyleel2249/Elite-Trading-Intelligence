@@ -64,7 +64,13 @@ export async function activityFeed(env: any, mode: "live" | "demo", positions: a
   await Promise.all([
     read("Agent cycles", async () => {
       if (!kv?.list) return;
-      const names: string[] = (await kv.list({ prefix: "feed:cycle:", limit: 1000 })).keys.map((k: any) => k.name).sort().slice(-40);
+      let names: string[] = [], cursor: string | undefined;
+      for (let i = 0; i < 6; i++) {
+        const page = await kv.list({ prefix: "feed:cycle:", limit: 1000, ...(cursor ? { cursor } : {}) });
+        names = names.concat(page.keys.map((k: any) => k.name)).sort().slice(-40);
+        if (page.list_complete !== false || !page.cursor) break;
+        cursor = page.cursor;
+      }
       for (const raw of await Promise.all(names.map((k) => kv.get(k)))) { const c = JSON.parse(raw || "null"); if (c && (c.mode !== "bitget_live") === demo) events.push(...cycleEvents(c)); }
     }),
     read("Order records", async () => { for (const { record: r } of await readRecords(kv)) if ((r.mode === "live") !== demo) events.push(...recordEvents(r)); }),
