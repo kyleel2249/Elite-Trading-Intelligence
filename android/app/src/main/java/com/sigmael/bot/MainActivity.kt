@@ -214,11 +214,11 @@ private fun SigmaelApp() {
                 }
                 Destination.ASSETS -> CommandCentre(
                     Modifier.fillMaxSize().padding(padding),
-                    path = "/markets"
+                    path = "/"
                 )
                 Destination.INTEL -> CommandCentre(
                     Modifier.fillMaxSize().padding(padding),
-                    path = "/trade-intelligence"
+                    path = "/trading-coach/advanced"
                 )
                 Destination.AGENTS -> Column(
                     Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp)
@@ -352,7 +352,9 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
         }
     }
     Spacer(Modifier.height(9.dp))
-    InfoCard("Decision governance", "The Cloudflare Worker runs the twelve-agent deterministic council. This screen shows its public analysis. Auto-trade is controlled from Trade → Bots.")
+    InfoCard("Autopilot strategy profiles · Scalping & Day trading", "Scalping: 1m execution with 15m and 1h context. Day trading: 15m execution with 1h and 4h context. Both require London or New York session confirmation. Approved setup families are liquidity sweep + fair-value-gap confirmation, or a completed-candle 20-bar breakout followed by a confirmed retest. The Worker requires fresh candles, aligned higher-timeframe direction, tape delta/CVD, order-book support, minimum setup score 75 and at least 2R planned reward-to-risk. Missing or stale evidence returns NO_TRADE; the validated direction, entry, stop and target plan must pass the execution gateway before an order is accepted.")
+    Spacer(Modifier.height(9.dp))
+    InfoCard("Decision governance", "The Cloudflare Worker runs the deterministic agent council and autopilot. This screen shows its public analysis. Auto-trade is controlled from Desk → Bots. The phone does not bypass server-side risk and execution checks.")
 }
 
 @Composable
