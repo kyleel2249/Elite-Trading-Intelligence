@@ -1,3 +1,4 @@
+import { unresolvedUnknown, unknownMessage } from "./trade-desk/unknown.ts";
 /**
  * ETI execution gateway: ETI Internal Paper, Alpaca Paper, Binance Spot Testnet, and explicitly confirmed Bitget Live.
  *
@@ -312,6 +313,12 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     }
   }
   const useInternal = internal || !!fallback;
+
+  if (!useInternal) {
+    const stuck = await unresolvedUnknown(kv, broker, now).catch(() => undefined);
+    if (stuck === undefined) return refuse("reconcile", 503, "execution_log_unavailable", ["Earlier orders could not be checked; order refused."]);
+    if (stuck) return refuse("reconcile", 409, "execution_unknown_pending", [unknownMessage(stuck)]);
+  }
 
   try {
     const reserved = await reserveOrder(kv, facts, duplicateWindowSeconds(env), now);

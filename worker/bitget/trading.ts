@@ -1,3 +1,4 @@
+import { unresolvedUnknown, unknownMessage } from "../trade-desk/unknown.ts";
 /**
  * Explicitly confirmed Bitget live order adapter (Classic V2 account endpoints).
  * This module never handles transfers or withdrawals. All orders require master ETI auth,
@@ -102,6 +103,7 @@ export async function placeBitgetLiveOrder(env:BitgetLiveEnv,body:any,deps:Bitge
   if(!(Number.isFinite(maxNotional)&&maxNotional>0)||!(estimatedNotional>0)||estimatedNotional>maxNotional)return response({ok:false,error:"notional_limit",message:"Provide a valid reference price and keep estimated order notional within ETI_BITGET_MAX_NOTIONAL_USDT ("+maxNotional+").",estimatedNotional:Number.isFinite(estimatedNotional)?estimatedNotional:null,maxNotional},400);
   if(await kv.get("exec:live:id:"+clientOid))return response({ok:false,error:"duplicate_client_order_id",message:"This clientOrderId is already recorded; check Bitget order history before retrying."},409);
   const pending={outcome:"unknown",broker:"bitget",environment:"live",mode:"live",symbol,side,type,quantity:qty,referencePrice:Number.isFinite(referencePrice)?referencePrice:null,estimatedNotional,clientOrderId:clientOid,market,at,executionSource:source,stage:"pending",brokerContacted:false,...(body?.reduceOnly===true?{reduceOnly:true}:{}),...(body?.tradeSide==="close"?{tradeSide:"close"}:{})};
+  if(!reduceOnly&&tradeSide!=="close"){const stuck=await unresolvedUnknown(kv,"bitget");if(stuck)return response({ok:false,error:"execution_unknown_pending",message:unknownMessage(stuck)},409);}
   // Reserve before any exchange call. Keep an indeterminate reservation if a network response is lost.
   await kv.put("exec:live:id:"+clientOid,"pending",{expirationTtl:90*86400});
   await kv.put("exec:live:rec:"+at+":"+clientOid,json(pending),{expirationTtl:90*86400});

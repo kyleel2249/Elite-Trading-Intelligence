@@ -1,3 +1,4 @@
+import { unresolvedUnknown, unknownMessage } from "./trade-desk/unknown.ts";
 /**
  * OANDA v20 live adapter for account-listed FX and CFD instruments (metals, energy and indices).
  * The account's own instrument catalogue is authoritative; unsupported regional products are rejected.
@@ -64,6 +65,7 @@ export async function oandaOpenTrades(env:OandaEnv,deps:OandaDeps={}):Promise<{t
  }
  return {trades,prices};
 }
+export const oandaApi=(env:OandaEnv,path:string,init:RequestInit={},deps:OandaDeps={}):Promise<any>=>request(env,path,init,deps);
 /** Reduce or close one trade. Its take-profit and stop-loss orders stay attached to what remains. */
 export async function closeOandaTrade(env:OandaEnv,tradeId:string,fraction:number,deps:OandaDeps={}){
  const id=encodeURIComponent(env.OANDA_ACCOUNT_ID??""),path=`/v3/accounts/${id}/trades/${encodeURIComponent(tradeId)}`;
@@ -145,9 +147,11 @@ export async function placeOandaLiveOrder(env:OandaEnv,body:any,deps:OandaDeps={
   if(side==="buy"?(stop>=reference||target<=reference):(stop<=reference||target>=reference))return respond({ok:false,error:"invalid_protective_level_direction",broker_contacted:false},400);
  }
  if(await kv.get("exec:live:id:"+oid))return respond({ok:false,error:"duplicate_client_order_id"},409);
+ if(!closing){const stuck=await unresolvedUnknown(kv,"oanda");if(stuck)return respond({ok:false,error:"execution_unknown_pending",message:unknownMessage(stuck)},409);}
  await kv.put("exec:live:id:"+oid,"pending",{expirationTtl:90*86400});
  const recKey="exec:live:rec:"+at+":"+oid;
  const record=async(outcome:string,extra:Record<string,unknown>)=>{const row={outcome,broker:"oanda",environment:"live",mode:"live",symbol:instrument,side,quantity:units,clientOrderId:oid,at,executionSource:source,...extra};await kv.put(recKey,json(row),{expirationTtl:90*86400});await kv.put("exec:live:id:"+oid,outcome,{expirationTtl:90*86400});return row;};
+ await record("unknown",{stage:"submitting"});
  const signedUnits=(side==="buy"?units:-units).toFixed(precision);
  try{
   let sent:any,fill:any=null,created:any=null;

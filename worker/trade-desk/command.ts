@@ -4,6 +4,7 @@ import { bitgetCreds, bitgetGetSigned, bitgetSign, getAssets, getOpenOrders, get
 import { getMarketData, type Ticker } from "../market.ts";
 import { ensureInit } from "../portfolio/engine.ts";
 import { openStore } from "../portfolio/store.ts";
+import { orderAction, pendingOrders } from "./pending.ts";
 import { liveBlockers, readControl } from "./control.ts";
 import { closeOandaTrade, oandaConfigured } from "../oanda.ts";
 import { bitgetPositions, closeAlgo, ledgerPositions, oandaPositions, otherDemoPositions } from "./positions.ts";
@@ -145,7 +146,7 @@ async function partialClose(env: any, symbol: string, productType: string, holdS
   const sent = await send(env, "/api/v2/mix/order/place-order", { symbol, productType, marginMode: position.marginMode, marginCoin: position.marginCoin, size: size.toFixed(places), orderType: "market", clientOid,
     ...(hedge ? { side: long ? "buy" : "sell", tradeSide: "close" } : { side: long ? "sell" : "buy", reduceOnly: "YES" }) });
   const at = new Date().toISOString();
-  await env.ETI_EXECUTION_LOG?.put("exec:live:rec:" + at + ":" + clientOid, JSON.stringify({ outcome: sent.ok ? "executed" : "unknown", broker: "bitget", mode: "live", symbol, side: long ? "sell" : "buy", type: "market", quantity: size, clientOrderId: clientOid, reduceOnly: true, at,
+  await env.ETI_EXECUTION_LOG?.put("exec:live:rec:" + at + ":" + clientOid, JSON.stringify({ outcome: sent.ok ? "executed" : "unknown", broker: "bitget", mode: "live", productType, symbol, side: long ? "sell" : "buy", type: "market", quantity: size, clientOrderId: clientOid, reduceOnly: true, at,
     executionSource: { actorType: "manual_user", actorId: "command-centre", sourceName: "Partial close" } }), { expirationTtl: 90 * 86400 }).catch(() => undefined);
   return sent;
 }
@@ -163,16 +164,22 @@ export async function commandCentre(request: Request, env: any): Promise<Respons
       try { book = wantLive ? await liveBook(env) : await demoBook(env); }
       catch (e) { book = { error: e instanceof Error ? e.message : "Account unavailable." }; }
     }
+    if (!(book as any).locked) (book as any).pending = await pendingOrders(env, wantLive ? "live" : "demo");
     return reply({ at: Date.now(), mode: wantLive ? "live" : "demo", agents: { control, last, heartbeat, lastSuccess }, killSwitch: env.ETI_KILL_SWITCH === "true", liveBlockers: liveBlockers(env), book });
   }
   if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
   const body: any = await request.json().catch(() => null);
-  const demo = body?.action === "close-algo";
+  const orderOp = /^(cancel|reconcile|resolve)-order$/.test(String(body?.action));
+  const demo = body?.action === "close-algo" || (orderOp && body?.mode === "demo");
   if (!operator && !(demo && (auth.open || auth.scopes.has("paper")))) return reply({ error: "unauthorized", message: demo ? "Start a demo session first." : "Closing or cancelling live trades needs the API token." }, 401);
   const limit = await rateLimit(env, "command:" + (request.headers.get("cf-connecting-ip") || "operator"), 60, 600, Date.now());
   if (!limit.ok) return reply({ error: "rate_limited", message: "Too many requests." }, 429);
   const fraction = body?.fraction === undefined ? 1 : Number(body.fraction);
   if (!(fraction > 0 && fraction <= 1)) return reply({ error: "invalid_fraction" }, 400);
+  if (orderOp) {
+    const r = await orderAction(env, demo ? "demo" : "live", body.action, String(body.key ?? ""), "command-centre", (path, payload) => send(env, path, payload));
+    return reply(r.status === 200 ? { ok: true, message: r.message } : { error: "order_action_failed", message: r.message }, r.status);
+  }
   if (demo) {
     const r = await closeAlgo(env, String(body.id ?? ""), fraction);
     return r.ok ? reply(r) : reply({ error: "close_failed", message: r.message }, 409);
