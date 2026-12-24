@@ -254,23 +254,25 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
         AgentStatus(text, enabled, live)
     }
 
-    private fun agentBody(action: String, symbols: List<String>, styles: Collection<DeskStyle>) = JSONObject()
+    private fun agentBody(action: String, symbols: List<String>, styles: Collection<DeskStyle>, setupFamilies: Collection<String>, strategies: Collection<String>) = JSONObject()
         .put("action", action)
         .put("symbols", JSONArray(symbols))
         .put("styles", JSONArray(styles.map { it.wire }))
+        .put("setupFamilies", JSONArray(setupFamilies.sorted()))
+        .put("strategies", JSONArray(strategies.sorted()))
         .put("leverage", leverage)
         .put("marginMode", marginMode)
 
     /** Sends the current selection to running agents. Never starts them or changes demo/live. */
-    suspend fun sync(symbols: List<String>, styles: Collection<DeskStyle>) = io("Agents were not updated: network unavailable.") {
-        val reply = request("/api/autotrade", agentBody("sync", symbols, styles))
+    suspend fun sync(symbols: List<String>, styles: Collection<DeskStyle>, setupFamilies: Collection<String>, strategies: Collection<String>) = io("Agents were not updated: network unavailable.") {
+        val reply = request("/api/autotrade", agentBody("sync", symbols, styles, setupFamilies, strategies))
         if (!reply.ok) throw TradeException("Agents were not updated: " + reply.error())
     }
 
     /** [action] is start, stop or run. Live start/run must already be confirmed by the user typing LIVE. */
-    suspend fun autoTrade(action: String, mode: DeskMode, symbols: List<String>, styles: Collection<DeskStyle>): String {
+    suspend fun autoTrade(action: String, mode: DeskMode, symbols: List<String>, styles: Collection<DeskStyle>, setupFamilies: Collection<String>, strategies: Collection<String>): String {
         return io("No reply from the server. Refresh agent status before trying again.") {
-            val body = agentBody(action, symbols, styles).put("mode", mode.wire)
+            val body = agentBody(action, symbols, styles, setupFamilies, strategies).put("mode", mode.wire)
             if (mode == DeskMode.LIVE && action != "stop") body.put("confirm", "LIVE")
             val reply = request("/api/autotrade", body, readTimeoutMs = 90_000)
             if (!reply.ok) throw TradeException(reply.error())
