@@ -30,7 +30,7 @@ export function activeTradingSessions(now = Date.now()): string[] {
     return p.weekday && p.minutes >= 8 * 60 && p.minutes < 17 * 60;
   }).map(([name]) => name);
 }
-const INTERVAL_MS: Record<string, number> = { "1m": 60_000, "3m": 180_000, "5m": 300_000, "15m": 900_000, "30m": 1_800_000, "1h": 3_600_000, "4h": 14_400_000 };
+export const INTERVAL_MS: Record<string, number> = { "1m": 60_000, "3m": 180_000, "5m": 300_000, "15m": 900_000, "30m": 1_800_000, "1h": 3_600_000, "4h": 14_400_000 };
 export function closedCandles(rows: Kline[], interval: string, now: number): Kline[] {
   const duration = INTERVAL_MS[interval];
   if (!duration) return [];
