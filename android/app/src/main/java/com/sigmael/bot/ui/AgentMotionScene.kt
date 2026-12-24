@@ -37,7 +37,8 @@ fun AgentMotionScene(
     active: Boolean = true
 ) {
     val context = LocalContext.current
-    val reducedMotion = !active || remember(context) { context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true }
+    val powerSaveMode = remember(context) { context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true }
+    val reducedMotion = !active || powerSaveMode
     val transition = rememberInfiniteTransition(label = "agent-orbit")
     val phase by transition.animateFloat(
         initialValue = 0f,
