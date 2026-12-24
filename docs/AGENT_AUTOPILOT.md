@@ -25,7 +25,7 @@ Cloudflare deployment uses `ETI_AGENT_AUTOPILOT_ENABLED=true` and one consolidat
 | Setting | Default |
 |---|---|
 | Enabled | true |
-| Venue | ETI INTERNAL PAPER by default; guarded Bitget USDT/USDC/coin-margined perpetual live mode when explicitly selected and verified |
+| Venue | ETI INTERNAL PAPER or guarded Bitget perpetual live mode when explicitly selected and verified |
 | Symbols | BTCUSDT, ETHUSDT, SOLUSDT |
 | Interval | 15m |
 | Maximum entries per cycle | 2 |
