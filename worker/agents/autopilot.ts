@@ -184,7 +184,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   const maxPerCycle = Math.floor(config.maxPerCycle);
   const minConfidence = config.minConfidence, minAgreement = config.minAgreement;
   const maxPositions = Math.floor(config.maxPositions);
-  const strategies = selectedControl?.strategies.length ? [...selectedControl.strategies] : [...profile.strategies];
+  const strategies = selectedControl ? [...selectedControl.strategies] : [...profile.strategies];
   const minStrategyAgreement = selectedControl ? strategies.length : profile.minStrategyAgreement;
   const selectedSetups = selectedControl?.setupFamilies ?? ["liquidity_sweep_fvg", "breakout_retest"];
   const minOmniConfidence = config.minOmniConfidence;
