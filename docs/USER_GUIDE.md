@@ -51,3 +51,14 @@ Live trading is **off by default**. It needs every one of: `LIVE_TRADING_ENABLED
 ## 7. What is and is not connected
 
 Check `GET /api/providers/status` and `GET /api/execution/status`. A provider with no credentials reports as not configured; ETI does not simulate a connection. Forex, non-US stocks, futures and options are analysis-only until an execution adapter exists ([MARKETS.md](MARKETS.md)).
+
+## Trade page tabs
+
+The Trade page (web `/terminal` and the Android Trade tab) has four tabs:
+
+- **Positions**: account summary, floating P&L, TPSL monitoring, open positions and position management.
+- **Orders**: pending, partially filled, completed, cancelled (including expired) and rejected orders, and new order entry. On Android, new order entry is under **New order**.
+- **Bots**: agent identities, strategies, activity, performance, status, trade controls and instrument selector.
+- **Logs**: timeline, market intelligence, agent decisions, execution events, errors, reconciliation records and trade performance.
+
+Deep link a tab with `?tab=positions|orders|bots|logs`.

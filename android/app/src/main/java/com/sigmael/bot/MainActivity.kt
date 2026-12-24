@@ -28,6 +28,8 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -35,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -93,6 +96,11 @@ class MainActivity : ComponentActivity() {
 
 private val workerApi = WorkerApiClient()
 
+private enum class TradeTab(val label: String) {
+    POSITIONS("Positions"), ORDERS("Orders"), BOTS("Bots"), LOGS("Logs");
+    val wire = label.lowercase()
+}
+
 private enum class Destination(val label: String, val glyph: String) {
     HOME("Home", "⌂"), TRADE("Trade", "↗"), AGENTS("Agents", "◎"), REPORTS("Reports", "▤")
 }
@@ -144,7 +152,8 @@ private fun SigmaelApp() {
         }
     }
 
-    var showCommand by remember { mutableStateOf(true) }
+    var tradeTab by rememberSaveable { mutableStateOf(TradeTab.POSITIONS) }
+    var newOrder by rememberSaveable { mutableStateOf(false) }
     var showIntelligence by remember { mutableStateOf(true) }
     var pdfReports by remember { mutableStateOf(false) }
     MaterialTheme(colorScheme = darkColorScheme(
@@ -172,10 +181,19 @@ private fun SigmaelApp() {
                 }
             }
         ) { padding ->
-            if (selected == Destination.TRADE && showCommand) {
+            if (selected == Destination.TRADE) {
                 Column(Modifier.fillMaxSize().padding(padding)) {
-                    TradeViewSwitch(showCommand) { showCommand = it }
-                    CommandCentre(Modifier.fillMaxWidth().weight(1f))
+                    TradeTabs(tradeTab) { tradeTab = it }
+                    if (tradeTab == TradeTab.ORDERS) OrdersSwitch(newOrder) { newOrder = it }
+                    if (tradeTab == TradeTab.ORDERS && newOrder) {
+                        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) {
+                            TradeDesk(tradeDesk)
+                        }
+                    } else {
+                        CommandCentre(Modifier.fillMaxWidth().weight(1f), tab = tradeTab.wire) { shown ->
+                            TradeTab.entries.firstOrNull { it.wire == shown }?.let { tradeTab = it }
+                        }
+                    }
                 }
             } else if (selected == Destination.REPORTS && showIntelligence) {
                 Column(Modifier.fillMaxSize().padding(padding)) {
@@ -189,7 +207,7 @@ private fun SigmaelApp() {
             } else Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp)) {
                 when (selected) {
                     Destination.HOME -> HomeScreen(connection, checking, dashboard) { refresh() }
-                    Destination.TRADE -> { TradeViewSwitch(showCommand) { showCommand = it }; TradeScreen(tradeDesk) }
+                    Destination.TRADE -> Unit // drawn above with its own tabs
                     Destination.AGENTS -> AgentsScreen(connection, dashboard)
                     Destination.REPORTS -> { TextButton(onClick = { showIntelligence = true }) { Text("Trade intelligence and PDF reports", color = Accent) }; ReportsScreen(dashboard) }
                 }
@@ -244,24 +262,32 @@ private fun HomeScreen(connection: ApiConnectivity, checking: Boolean, dashboard
     Spacer(Modifier.height(12.dp))
     InfoCard("SYSTEM CONNECTION", connection.detail + if (checking) " · refreshing" else "")
     Spacer(Modifier.height(12.dp))
-    InfoCard("Execution authority", "Trade from the Trade tab. Every order and agent run goes through the Worker's risk gates; exchange keys never leave the server. Kotlin analysis is informational.")
+    InfoCard("Execution authority", "Trade from Trade → Orders → New order. Every order and agent run goes through the Worker's risk gates; exchange keys never leave the server. Kotlin analysis is informational.")
     dashboard?.warnings?.takeIf { it.isNotEmpty() }?.let { InfoCard("Data quality notices", it.joinToString("\n")) }
 }
 
 @Composable
-private fun TradeViewSwitch(command: Boolean, onChange: (Boolean) -> Unit) {
-    Row {
-        TextButton(onClick = { onChange(true) }) { Text("Command centre", color = if (command) Accent else Muted) }
-        TextButton(onClick = { onChange(false) }) { Text("Trade desk", color = if (command) Muted else Accent) }
+private fun TradeTabs(selected: TradeTab, onSelect: (TradeTab) -> Unit) {
+    Column {
+        Text("TRADE", Modifier.padding(horizontal = 18.dp), fontSize = 10.sp, letterSpacing = 3.sp, color = Muted, fontWeight = FontWeight.Bold)
+        TabRow(selectedTabIndex = selected.ordinal, containerColor = Ink, contentColor = Accent) {
+            TradeTab.entries.forEach { tab ->
+                Tab(
+                    selected = tab == selected, onClick = { onSelect(tab) },
+                    selectedContentColor = Accent, unselectedContentColor = Muted,
+                    text = { Text(tab.label, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun TradeScreen(tradeDesk: TradeDeskState) {
-    Eyebrow("MARKETS")
-    Text("Trade desk", fontSize = 25.sp, fontWeight = FontWeight.Bold)
-    Spacer(Modifier.height(12.dp))
-    TradeDesk(tradeDesk)
+private fun OrdersSwitch(newOrder: Boolean, onChange: (Boolean) -> Unit) {
+    Row {
+        TextButton(onClick = { onChange(false) }) { Text("Order book", color = if (newOrder) Muted else Accent) }
+        TextButton(onClick = { onChange(true) }) { Text("New order", color = if (newOrder) Accent else Muted) }
+    }
 }
 
 @Composable
@@ -269,7 +295,7 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
     Eyebrow("INTELLIGENCE")
     Text("Agent council", fontSize = 25.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(8.dp))
-    Text("Live server roster · start or stop auto-trade from the Trade tab", color = Muted, fontSize = 13.sp)
+    Text("Live server roster · start or stop auto-trade from Trade → Bots", color = Muted, fontSize = 13.sp)
     Spacer(Modifier.height(16.dp))
     val council = dashboard?.council
     if (council == null) {
@@ -302,7 +328,7 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
         InfoCard(agent.name.ifBlank { agent.id }, agent.mandate.ifBlank { "No mandate description provided." })
         Spacer(Modifier.height(9.dp))
     }
-    InfoCard("Decision governance", "The Cloudflare Worker runs the twelve-agent deterministic council. This screen shows its public analysis. Auto-trade is controlled from the Trade tab with the execution token.")
+    InfoCard("Decision governance", "The Cloudflare Worker runs the twelve-agent deterministic council. This screen shows its public analysis. Auto-trade is controlled from Trade → Bots.")
 }
 
 @Composable
@@ -395,7 +421,7 @@ private fun ReportsScreen(dashboard: NativeDashboard?) {
         } ?: "At least 240 valid 15-minute candles are required for the first evaluation fold."
     )
     Spacer(Modifier.height(10.dp))
-    InfoCard("Account data and execution", "This app has no login. Balances, positions, order history and P/L are not shown here. Live orders can be placed from the Trade tab with the execution token; amend, cancel and close them in Bitget.")
+    InfoCard("Account data and execution", "This screen shows research only. Balances, positions and orders are under the Trade tab. Live orders are placed from Trade → Orders → New order.")
 }
 
 @Composable
