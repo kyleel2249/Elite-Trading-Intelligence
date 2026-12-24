@@ -33,8 +33,9 @@ export function parseDatabaseId(output) {
       if (typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id)) return id;
     } catch {}
   }
-  const match = output.match(/database_id\s*=\s*"([0-9a-f-]{36})"/i);
-  if (match) return match[1];
+  // Wrangler may emit TOML, plain key/value diagnostics, or CRLF output.
+  const match = output.match(/^\\s*database_id\\s*=\\s*["']?([0-9a-f-]{36})["']?\\s*$/im);
+  if (match) return match[1].toLowerCase();
   throw new Error("Could not parse D1 database ID");
 }
 
