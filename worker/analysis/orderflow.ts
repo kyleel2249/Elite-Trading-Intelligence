@@ -11,7 +11,7 @@ export interface DepthSnapshot {
 }
 export interface OrderFlowInput {
   symbol: string;
-  venue: "bybit" | "bitget";
+  venue: "bybit" | "bitget" | "binance";
   market: "spot" | "futures";
   provider: string;
   trades: Trade[];
