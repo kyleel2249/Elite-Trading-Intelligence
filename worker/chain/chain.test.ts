@@ -72,12 +72,15 @@ test("routes: dashboard page, networks list and input validation", async () => {
   assert.equal((await app.fetch(new Request("https://x.test/api/chain/status"), {})).status, 404); // delegated (backend proxy) untouched
   assert.equal((await app.fetch(new Request("https://x.test/api/chain-view/native", { method: "POST" }), {})).status, 404);
 });
-test("the full application serves the page with a nonce CSP and the paper wallet links to it", async () => {
+test("the full application disables browser wallet pages while retaining the native API", async () => {
   const { default: app } = await import("../main.ts");
-  const r = await app.fetch(new Request("https://x.test/wallet/chain"), {} as any), csp = r.headers.get("content-security-policy") || "";
-  assert.equal(r.status, 200); assert.match(csp, /script-src 'self' 'nonce-/); assert.match(await r.text(), /<script nonce=/);
-  const w = await (await app.fetch(new Request("https://x.test/wallet"), {} as any)).text();
-  assert.match(w, /href="\/wallet\/chain"/);
+  const page = await app.fetch(new Request("https://x.test/wallet/chain"), {} as any);
+  assert.equal(page.status, 404);
+  assert.equal((await page.json() as any).error, "MOBILE_APP_ONLY");
+  const wallet = await app.fetch(new Request("https://x.test/wallet"), {} as any);
+  assert.equal(wallet.status, 404);
+  const networks = await app.fetch(new Request("https://x.test/api/chain-view/networks"), {} as any);
+  assert.equal(networks.status, 200);
 });
 
 test("the MetaMask panel is read-only: it never asks the wallet to sign, approve or send", async () => {
