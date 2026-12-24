@@ -12,6 +12,7 @@ import type { BitgetMarket } from "../bitget/api.ts";
 import type { ExecutionEnv } from "../execution.ts";
 import { saveReports } from "../trade-desk/intelligence.ts";
 import { bitgetOnly } from "../trade-desk/instruments.ts";
+import { readControl } from "../trade-desk/control.ts";
 
 /** Agreement is signed by direction; strength is its absolute magnitude. */
 export function agreementMagnitudeMeetsThreshold(agreement: number, minimum: number): boolean {
@@ -172,15 +173,20 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   if (!env.ETI_PORTFOLIO_DB && !env.ETI_EXECUTION_LOG) return skippedResult(env, disabled, "portfolio_storage_missing", now);
 
   const config = readAutopilotConfig(env);
-  const symbols = [...new Set(config.symbols.split(",").map(s => s.trim().toUpperCase()).filter(s => /^[A-Z0-9]{5,20}$/.test(s)))].slice(0, 30);
+  const selectedControl = await readControl(env.ETI_EXECUTION_LOG as any).catch(() => null);
+  if (selectedControl && !selectedControl.enabled) return skippedResult(env, disabled, "trade_page_agents_disabled", now);
+  if (selectedControl && !selectedControl.styles.includes(style)) return skippedResult(env, disabled, "trading_style_not_selected", now);
+  const symbolsSource = selectedControl?.symbols.join(",") || config.symbols;
+  const symbols = [...new Set(symbolsSource.split(",").map(s => s.trim().toUpperCase()).filter(s => /^[A-Z0-9]{5,20}$/.test(s)))].slice(0, 30);
   const profile = autopilotTradingProfile(style, env);
   const interval = style === "day_trading" && !env.ETI_AGENT_AUTOPILOT_DAY_INTERVAL ? config.interval : profile.interval;
   if (!ALLOWED_INTERVALS.has(interval)) return skippedResult(env, disabled, "invalid_interval", now);
   const maxPerCycle = Math.floor(config.maxPerCycle);
   const minConfidence = config.minConfidence, minAgreement = config.minAgreement;
   const maxPositions = Math.floor(config.maxPositions);
-  const strategies = [...profile.strategies];
-  const minStrategyAgreement = profile.minStrategyAgreement;
+  const strategies = selectedControl?.strategies.length ? [...selectedControl.strategies] : [...profile.strategies];
+  const minStrategyAgreement = selectedControl ? strategies.length : profile.minStrategyAgreement;
+  const selectedSetups = selectedControl?.setupFamilies ?? ["liquidity_sweep_fvg", "breakout_retest"];
   const minOmniConfidence = config.minOmniConfidence;
   if (!symbols.length) return skippedResult(env, disabled, "no_valid_symbols", now);
   const bitgetMarket = (env.ETI_AGENT_AUTOPILOT_BITGET_MARKET || "usdt-futures") as BitgetMarket;
@@ -287,6 +293,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       // These checks can veto a candidate but can never revive a rejected council decision.
       let liquidityFvg: any = null, liquidityFvgHttpStatus = 0;
       try {
+        if (!selectedSetups.includes("liquidity_sweep_fvg" as any)) throw new Error("setup_not_selected");
         const lfUrl = "https://eti.internal/api/analysis/liquidity-fvg?symbol=" + encodeURIComponent(symbol) + "&timeframe=" + encodeURIComponent(interval) + "&venue=bitget&market=futures";
         const lfResponse = await app.fetch(new Request(lfUrl), env);
         liquidityFvgHttpStatus = lfResponse.status;
@@ -302,7 +309,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       let pairStrategy: any = null, pairStrategyHttpStatus = 0;
       try {
         const pairUrl = "https://eti.internal/api/strategy/pair?symbol=" + encodeURIComponent(symbol)
-          + "&style=" + encodeURIComponent(style) + "&provider=" + encodeURIComponent(marketDataProvider) + "&market=futures";
+          + "&style=" + encodeURIComponent(style) + "&provider=" + encodeURIComponent(marketDataProvider) + "&market=futures&setups=" + encodeURIComponent(selectedSetups.join(","));
         const pairResponse = await app.fetch(new Request(pairUrl), env);
         pairStrategyHttpStatus = pairResponse.status;
         pairStrategy = await pairResponse.json().catch(() => null);
@@ -330,7 +337,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         liquidityFvg: { eligible: liquidityFvgApproved, direction: liquidityFvg?.direction || "WAIT", score: Number(liquidityFvg?.score || 0), manipulationRisk: liquidityFvg?.manipulation?.level || "unavailable", blocks: liquidityFvg?.blocks || ["Liquidity-FVG analysis unavailable"], httpStatus: liquidityFvgHttpStatus },
         pairStrategy: { eligible: pairStrategyApproved, setupType: pairStrategy?.setupType || null, decision: pairStrategy?.decision || "NO_TRADE", checks: pairStrategy?.checks || [], session: pairStrategy?.session || null, httpStatus: pairStrategyHttpStatus },
       };
-      const alternateBreakoutRetest = pairStrategyApproved && pairStrategy?.setupType === "breakout_retest";
+      const alternateBreakoutRetest = selectedSetups.includes("breakout_retest" as any) && pairStrategyApproved && pairStrategy?.setupType === "breakout_retest";
       if (!liquidityFvgApproved && !alternateBreakoutRetest) {
         outcomes.push({ symbol, status: "no_trade", action: "WAIT", reason: "liquidity_fvg_or_breakout_retest_gate_not_met", council: councilSummary, liquidityFvg: liquidityFvg ? { direction: liquidityFvg.direction, score: liquidityFvg.score, manipulation: liquidityFvg.manipulation, blocks: liquidityFvg.blocks } : null, strategies: strategyResults });
         continue;
