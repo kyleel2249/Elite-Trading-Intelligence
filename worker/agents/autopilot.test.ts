@@ -278,7 +278,7 @@ test("a fully confirmed breakout-retest is an alternative to the sweep-FVG gate"
     const path = new URL(req.url).pathname; calls.push(path);
     if (path.endsWith("/analyze")) return Response.json({ decision: { action: "BUY", confidence: 0.82, consensus: { agreement: 0.78 } }, risk: { approved: true }, security: { severity: "none" } });
     if (path === "/api/analysis/liquidity-fvg") return Response.json({ autopilotEligible: false, direction: "WAIT", safety: { submitsOrder: false, bypassesRiskManager: false }, blocks: ["No sweep-aligned FVG"] });
-    if (path === "/api/strategy/pair") return Response.json({ tradeable: true, decision: "BUY", setupType: "breakout_retest", execution: { submitsOrder: false }, checks: [] });
+    if (path === "/api/strategy/pair") return Response.json({ tradeable: true, decision: "BUY", setupType: "breakout_retest", entry: 100, stop: 99, targets: [{ price: 102, rewardRisk: 2 }], execution: { submitsOrder: false }, checks: [] });
     if (path === "/api/omnisignal") return Response.json({ decision: "BUY", tradeable: true, confidence: 82, validation: { hardFailures: [] } });
     return Response.json({ ok: true, decision: { action: "BUY" }, broker: { fill: { price: 100 } } }, { status: 201 });
   } };
