@@ -60,6 +60,12 @@ jobs:
           echo "Cloudflare account ID is accessible to this token."
           request "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/e132826d-a725-41da-982c-5431ab1eb4f3" || { echo "::error::Token cannot access the configured D1 database. Grant D1:Edit on this account and verify that the database belongs to this account."; exit 1; }
           echo "Configured D1 database is accessible to this token."
+      - name: Provision isolated D1 workload databases
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run provision:d1
+
       - name: Apply pending D1 migrations
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
