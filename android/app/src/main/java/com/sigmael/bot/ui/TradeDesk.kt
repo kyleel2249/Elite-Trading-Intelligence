@@ -93,6 +93,10 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
         private set
     var chartStyle by mutableStateOf(styles.firstOrNull() ?: DeskStyle.DAY_TRADING)
         private set
+    var setupFamilies by mutableStateOf(prefs.getStringSet("setupFamilies", null)?.toSet() ?: setOf("liquidity_sweep_fvg", "breakout_retest"))
+        private set
+    var strategies by mutableStateOf(prefs.getStringSet("strategies", null)?.toSet() ?: setOf("scalp", "intraday"))
+        private set
     var leverage by mutableStateOf(prefs.getInt("leverage", 1).coerceAtLeast(1))
         private set
     var marginMode by mutableStateOf(prefs.getString("marginMode", null) ?: "isolated")
