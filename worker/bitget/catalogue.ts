@@ -54,7 +54,7 @@ async function fetchAll(f: typeof fetch, now: () => number): Promise<Record<Cata
 /** Run one sync. Never throws: every problem is reported in the returned run. */
 export async function runBitgetCatalogueSync(env: Record<string, any>, deps: SyncDeps = {}): Promise<CatalogueRun> {
   const now = deps.now ?? Date.now, started = now();
-  const db = env.ETI_PORTFOLIO_DB as CatalogueDb | undefined;
+  const db = (env.ETI_MARKET_DB ?? env.ETI_PORTFOLIO_DB) as CatalogueDb | undefined;
   let storageError: string | null = db ? null : "d1_not_bound";
   let prior: Partial<Record<CatalogueCategory, StoredCategory>> = {};
   let previousRun: CatalogueRun | null = null;
