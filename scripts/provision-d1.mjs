@@ -1,6 +1,6 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";\nimport { pathToFileURL } from "node:url";\n\nexport function patchWrangler(config, databaseName, databaseId) {\n  const parsed = JSON.parse(config);\n  const binding = databaseName === "eti-portfolio-db" ? "ETI_PORTFOLIO_DB" : ({ "sigmael-agent-db": "ETI_AGENT_DB", "sigmael-market-db": "ETI_MARKET_DB", "sigmael-execution-db": "ETI_EXECUTION_DB", "sigmael-research-db": "ETI_RESEARCH_DB", "sigmael-ops-db": "ETI_OPS_DB", "sigmael-finance-db": "ETI_FINANCE_DB", "sigmael-governance-db": "ETI_GOVERNANCE_DB" })[databaseName];\n  if (!binding) throw new Error("Unknown D1 database: " + databaseName);\n  parsed.d1_databases = parsed.d1_databases || [];\n  const entry = parsed.d1_databases.find(x => x.binding === binding);\n  if (entry) { entry.database_name = databaseName; entry.database_id = databaseId; }\n  else parsed.d1_databases.push({ binding, database_name: databaseName, database_id: databaseId });\n  return JSON.stringify(parsed, null, 2);\n}\n\nexport function parseDatabaseId(output) {\n  const json = output.match(/\\{[\\s\\S]*\\}/);\n  if (json) { try { const value = JSON.parse(json[0]); const id = value.database_id || value.result?.uuid || value.uuid; if (id) return id; } catch {} }\n  const match = output.match(/database_id\\s*=\\s*"([0-9a-f-]{36})"/i);\n  if (match) return match[1];\n  throw new Error("Could not parse D1 database ID");\n}\n
 
-const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+async function provision() {\nconst accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const token = process.env.CLOUDFLARE_API_TOKEN;
 if (!accountId || !token) throw new Error("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are required");
 
