@@ -308,7 +308,7 @@ See [docs/PREDICTION_LEDGER.md](docs/PREDICTION_LEDGER.md).
 
 ## Documentation
 
-See [Cloudflare deployment guide](docs/CLOUDFLARE.md), [multi-market guide](docs/MARKETS.md),
+See [JP SIGMA pair strategy](docs/JP_SIGMA_PAIR_STRATEGY.md), [Cloudflare deployment guide](docs/CLOUDFLARE.md), [multi-market guide](docs/MARKETS.md),
 [prediction ledger guide](docs/PREDICTION_LEDGER.md), [Precision signal engine](docs/PRECISION_ENGINE.md)
 and [Daily intelligence report](docs/DAILY_REPORT.md).
 
