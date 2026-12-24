@@ -12,9 +12,9 @@ import {
   type CatalogueCategory, type CatalogueDb, type CatalogueEvent, type CatalogueRun, type CategoryRun, type StoredCategory,
 } from "./catalogue-store.ts";
 
-export const CATALOGUE_INTERVAL_SECONDS = 60;
+export const CATALOGUE_INTERVAL_SECONDS = 900;
 /** A category confirmed within this window counts as fresh: two missed one-minute ticks plus 30 s of slack. */
-export const CATALOGUE_FRESH_SECONDS = 150;
+export const CATALOGUE_FRESH_SECONDS = 1800;
 
 export interface SyncDeps { fetchImpl?: typeof fetch; now?: () => number }
 type Attempts = { host: string; errorClass: string | null }[];
