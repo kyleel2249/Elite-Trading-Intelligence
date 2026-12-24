@@ -222,7 +222,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       const clientOrderId = ("eti-" + symbol + "-" + slot).slice(0, 36);
       const marketDataProvider = bitgetOnly(symbol, "futures") ? "bitget" : "bybit";
       const body: Record<string, unknown> = { symbol, interval, provider: marketDataProvider, market: "futures" };
-      if (liveMode) body.execution = { broker: "bitget", marketDataProvider: "bybit", bitgetMarket, leverage: envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 20), marginMode: env.ETI_AGENT_AUTOPILOT_MARGIN_MODE === "crossed" ? "crossed" : "isolated", tradeSide: "open", reduceOnly: false };
+      if (liveMode) body.execution = { broker: "bitget", marketDataProvider, bitgetMarket, leverage: envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 20), marginMode: env.ETI_AGENT_AUTOPILOT_MARGIN_MODE === "crossed" ? "crossed" : "isolated", tradeSide: "open", reduceOnly: false };
       if (account) body.account = {
         equityUsd: account.equityUsd, availableUsd: account.availableUsd,
         positionQuantity: account.positionQuantity, dailyPnlPct: account.dailyPnlPct,
