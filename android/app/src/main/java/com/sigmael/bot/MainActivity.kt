@@ -109,12 +109,12 @@ private enum class TradeTab(val label: String) {
 }
 
 private enum class Destination(val label: String, val glyph: String) {
-    HOME("Home", "⌂"), TRADE("Trade", "↗"), AGENTS("Agents", "◎"), REPORTS("Reports", "▤")
+    DESK("Desk", "▦"), ASSETS("Assets", "◈"), INTEL("Intel", "⌁"), AGENTS("Agents", "◎")
 }
 
 @Composable
 private fun SigmaelApp() {
-    var selected by remember { mutableStateOf(Destination.HOME) }
+    var selected by rememberSaveable { mutableStateOf(Destination.DESK) }
     var connection by remember { mutableStateOf(ApiConnectivity(false, "Checking Worker API…")) }
     var dashboard by remember { mutableStateOf<NativeDashboard?>(null) }
     var checking by remember { mutableStateOf(false) }
@@ -192,35 +192,38 @@ private fun SigmaelApp() {
             }
         ) { padding ->
             if (showAlerts) alerts.Dialog { showAlerts = false }
-            if (selected == Destination.TRADE) {
-                Column(Modifier.fillMaxSize().padding(padding)) {
-                    TradeTabs(tradeTab) { tradeTab = it }
-                    if (tradeTab == TradeTab.ORDERS) OrdersSwitch(newOrder) { newOrder = it }
-                    if (tradeTab == TradeTab.ORDERS && newOrder) {
-                        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) {
-                            TradeDesk(tradeDesk)
-                        }
-                    } else {
-                        CommandCentre(Modifier.fillMaxWidth().weight(1f), tab = tradeTab.wire) { shown ->
-                            TradeTab.entries.firstOrNull { it.wire == shown }?.let { tradeTab = it }
+            when (selected) {
+                Destination.DESK -> {
+                    Column(Modifier.fillMaxSize().padding(padding)) {
+                        TradeTabs(tradeTab) { tradeTab = it }
+                        if (tradeTab == TradeTab.ORDERS) OrdersSwitch(newOrder) { newOrder = it }
+                        if (tradeTab == TradeTab.ORDERS && newOrder) {
+                            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) {
+                                TradeDesk(tradeDesk)
+                            }
+                        } else {
+                            CommandCentre(
+                                Modifier.fillMaxWidth().weight(1f),
+                                path = "/terminal?view=command",
+                                tab = tradeTab.wire
+                            ) { shown ->
+                                TradeTab.entries.firstOrNull { it.wire == shown }?.let { tradeTab = it }
+                            }
                         }
                     }
                 }
-            } else if (selected == Destination.REPORTS && showIntelligence) {
-                Column(Modifier.fillMaxSize().padding(padding)) {
-                    Row {
-                        TextButton(onClick = { pdfReports = false }) { Text("Intelligence", color = if (pdfReports) Muted else Accent) }
-                        TextButton(onClick = { pdfReports = true }) { Text("Session PDFs", color = if (pdfReports) Accent else Muted) }
-                        TextButton(onClick = { showIntelligence = false }) { Text("Data quality", color = Muted) }
-                    }
-                    androidx.compose.runtime.key(pdfReports) { CommandCentre(Modifier.fillMaxWidth().weight(1f), if (pdfReports) "/trade-reports" else "/trade-intelligence") }
-                }
-            } else Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp)) {
-                when (selected) {
-                    Destination.HOME -> HomeScreen(connection, checking, dashboard) { refresh() }
-                    Destination.TRADE -> Unit // drawn above with its own tabs
-                    Destination.AGENTS -> AgentsScreen(connection, dashboard)
-                    Destination.REPORTS -> { TextButton(onClick = { showIntelligence = true }) { Text("Trade intelligence and session PDF reports", color = Accent) }; ReportsScreen(dashboard) }
+                Destination.ASSETS -> CommandCentre(
+                    Modifier.fillMaxSize().padding(padding),
+                    path = "/markets"
+                )
+                Destination.INTEL -> CommandCentre(
+                    Modifier.fillMaxSize().padding(padding),
+                    path = "/trade-intelligence"
+                )
+                Destination.AGENTS -> Column(
+                    Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp)
+                ) {
+                    AgentsScreen(connection, dashboard)
                 }
             }
         }
