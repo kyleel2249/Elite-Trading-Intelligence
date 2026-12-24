@@ -117,7 +117,7 @@ test("autopilot preflights Commander, confidence and Risk Manager before paper o
     const path = new URL(req.url).pathname, body = path.endsWith("/execute") || path.endsWith("/analyze") ? await req.json() : {};
     calls.push({ path, body });
     if (path === "/api/analysis/liquidity-fvg") return Response.json({ autopilotEligible: true, direction: "BUY", score: 91, manipulation: { level: "moderate" }, safety: { submitsOrder: false, bypassesRiskManager: false }, blocks: [] });
-    if (path === "/api/strategy/pair") return Response.json({ tradeable: true, decision: "BUY", setupType: "liquidity_sweep_fvg", execution: { submitsOrder: false }, checks: [] });
+    if (path === "/api/strategy/pair") return Response.json({ tradeable: true, decision: "BUY", setupType: "liquidity_sweep_fvg", entry: 100, stop: 99, targets: [{ price: 102, rewardRisk: 2 }], execution: { submitsOrder: false }, checks: [] });
     if (path === "/api/omnisignal") return Response.json({ decision: "BUY", tradeable: true, confidence: 82, validation: { hardFailures: [] } });
     if (path.endsWith("/analyze")) return Response.json({ decision: { action: "BUY", confidence: 0.82, consensus: { agreement: 0.78 } }, risk: { approved: true, vetoes: [] }, security: { severity: "none" } });
     return Response.json({ ok: true, decision: { action: "BUY" }, broker: { fill: { price: 100 } } }, { status: 201 });
@@ -134,6 +134,8 @@ test("autopilot preflights Commander, confidence and Risk Manager before paper o
   assert.equal(calls[0].body.execution, undefined, "preflight must remain read-only");
   assert.equal(calls[0].body.record, true, "automatic council decisions must be durably recorded");
   assert.equal(calls[4].path, "/api/agents/execute");
+  assert.equal(calls[4].body.strategyDirection, "BUY");
+  assert.equal(calls[4].body.strategyPlan.setupType, "liquidity_sweep_fvg");
   assert.equal(calls[4].body.execution.broker, "eti_paper");
   assert.equal(calls[4].body.execution.executionSource.actorType, "automation");
   assert.equal(result.liveOrdersAllowed, false);
@@ -150,7 +152,7 @@ test("live autopilot opens guarded Bitget futures in either direction after acco
  const app={fetch:async(req:Request)=>{
   const path=new URL(req.url).pathname,body=path.endsWith("/execute")||path.endsWith("/analyze")?await req.json():{};
   calls.push({path,body});
-  if(path==="/api/analysis/liquidity-fvg")return Response.json({autopilotEligible:true,direction:"SELL",score:91,safety:{submitsOrder:false,bypassesRiskManager:false},blocks:[]});if(path==="/api/strategy/pair")return Response.json({tradeable:true,decision:"SELL",setupType:"liquidity_sweep_fvg",execution:{submitsOrder:false},checks:[]});
+  if(path==="/api/analysis/liquidity-fvg")return Response.json({autopilotEligible:true,direction:"SELL",score:91,safety:{submitsOrder:false,bypassesRiskManager:false},blocks:[]});if(path==="/api/strategy/pair")return Response.json({tradeable:true,decision:"SELL",setupType:"liquidity_sweep_fvg",entry:100,stop:101,targets:[{price:98,rewardRisk:2}],execution:{submitsOrder:false},checks:[]});
   if(path==="/api/omnisignal")return Response.json({decision:"SELL",tradeable:true,confidence:82,validation:{hardFailures:[]}});
   if(path.endsWith("/analyze"))return Response.json({decision:{action:"SELL",confidence:0.82,consensus:{agreement:-0.78}},risk:{approved:true,vetoes:[]},security:{severity:"none"}});
   return Response.json({ok:true,decision:{action:"SELL"},broker:{outcome:"accepted"}},{status:201});
@@ -158,6 +160,7 @@ test("live autopilot opens guarded Bitget futures in either direction after acco
  const result=await runAgentAutopilotCycle(env,app,1_860_000,"scalping",{loadBitgetState:async()=>({positions:[],orders:[]})});
  assert.equal(result.mode,"bitget_live");assert.equal(result.liveOrdersAllowed,true);assert.equal(result.submitted,1);
  assert.equal(calls.length,5);assert.equal(calls[0].body.execution.broker,"bitget");assert.equal(calls[0].body.execution.marketDataProvider,"bybit");assert.equal(calls[0].body.provider,"bybit");
+ assert.equal(calls[4].body.strategyDirection,"SELL");assert.equal(calls[4].body.strategyPlan.stop,101);
  assert.equal(calls[4].body.execution.broker,"bitget");assert.equal(calls[4].body.execution.bitgetMarket,"usdt-futures");
  assert.equal(calls[4].body.execution.tradeSide,"open");assert.equal(calls[4].body.execution.riskConfirmed,true);
  assert.equal(calls[4].body.execution.executionSource.actorType,"automation");
@@ -166,7 +169,7 @@ test("live autopilot opens guarded Bitget futures in either direction after acco
 test("live autopilot refuses new entries when any existing futures position lacks a stop",async()=>{
  const kv=memoryKV();let executed=0;
  const env:any={ETI_AGENT_AUTOPILOT_ENABLED:"true",ETI_AGENT_AUTOPILOT_EXECUTION_MODE:"bitget_live",ETI_BITGET_LIVE_ENABLED:"true",ETI_BITGET_EGRESS_VERIFIED:"true",BITGET_API_KEY:"key",BITGET_API_SECRET:"secret",BITGET_API_PASSPHRASE:"pass",ETI_EXECUTION_TOKEN:"master-token",ETI_EXECUTION_LOG:kv,ETI_PAPER_START_BALANCE:"10000"};
- const app={fetch:async(req:Request)=>{const path=new URL(req.url).pathname;if(path==="/api/agents/execute"){executed++;return Response.json({ok:true},{status:201});}if(path==="/api/analysis/liquidity-fvg")return Response.json({autopilotEligible:true,direction:"BUY",safety:{submitsOrder:false,bypassesRiskManager:false}});if(path==="/api/strategy/pair")return Response.json({tradeable:true,decision:"BUY",setupType:"liquidity_sweep_fvg",execution:{submitsOrder:false},checks:[]});if(path==="/api/omnisignal")return Response.json({decision:"BUY",tradeable:true,confidence:90,validation:{hardFailures:[]}});return Response.json({decision:{action:"BUY",confidence:0.9,consensus:{agreement:0.9}},risk:{approved:true},security:{severity:"none"}});}};
+ const app={fetch:async(req:Request)=>{const path=new URL(req.url).pathname;if(path==="/api/agents/execute"){executed++;return Response.json({ok:true},{status:201});}if(path==="/api/analysis/liquidity-fvg")return Response.json({autopilotEligible:true,direction:"BUY",safety:{submitsOrder:false,bypassesRiskManager:false}});if(path==="/api/strategy/pair")return Response.json({tradeable:true,decision:"BUY",setupType:"liquidity_sweep_fvg",entry:100,stop:99,targets:[{price:102,rewardRisk:2}],execution:{submitsOrder:false},checks:[]});if(path==="/api/omnisignal")return Response.json({decision:"BUY",tradeable:true,confidence:90,validation:{hardFailures:[]}});return Response.json({decision:{action:"BUY",confidence:0.9,consensus:{agreement:0.9}},risk:{approved:true},security:{severity:"none"}});}};
  const result=await runAgentAutopilotCycle(env,app,1_860_000,"scalping",{loadBitgetState:async()=>({positions:[{symbol:"ETHUSDT",total:"0.1"}],orders:[]})});
  assert.equal(result.submitted,0);assert.equal(executed,0);assert.equal(result.outcomes[0].reason,"existing_live_position_missing_protective_stop");
 });
