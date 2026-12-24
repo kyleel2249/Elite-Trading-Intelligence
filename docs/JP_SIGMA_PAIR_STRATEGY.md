@@ -15,12 +15,13 @@ The endpoint uses completed candles only. A forming candle is excluded. All requ
 
 1. Establish directional bias from higher-timeframe structure.
 2. Map swing highs/lows, equal highs/lows, liquidity pools, FVGs and order-block/retest zones.
-3. Require a recent liquidity sweep and reclaim aligned with the candidate direction.
-4. Require displacement and confirmed BOS/CHoCH/structure alignment.
-5. Require a confirmed first-retest FVG entry and a structurally justified target of at least 2R.
-6. Require the execution venue's tape/order-flow and order-book snapshot.
-7. Require London or New York session confirmation (weekdays, 08:00–17:00 in each centre's local timezone; DST handled by IANA timezone data).
-8. Pass the result through the existing deterministic agent council, strategy agreement, Risk Manager, execution gateway, duplicate protection, account reconciliation and kill switch.
+3. Qualify one of two independent setup families:
+   - **Liquidity-sweep continuation/reversal:** recent same-direction liquidity sweep and reclaim, displacement, structure confirmation, and a confirmed first-retest FVG.
+   - **Breakout-retest continuation:** a completed-candle close beyond the prior 20-bar range, displacement of at least 0.8 ATR, breakout volume of at least 1.2x the prior 20-bar average, a successful retest/hold of the broken level, and matching structure bias on every required higher timeframe.
+4. Require a structurally justified target with at least 2R reward-to-risk.
+5. Require the execution venue's tape/order-flow and order-book snapshot.
+6. Require London or New York session confirmation (weekdays, 08:00–17:00 in each centre's local timezone; DST handled by IANA timezone data).
+7. Pass the result through the existing deterministic agent council, strategy agreement, Risk Manager, execution gateway, duplicate protection, account reconciliation and kill switch.
 
 A failed or unavailable check produces `NO_TRADE`. A score cannot override a failed check. No probability is inferred from the 0–100 setup score.
 
@@ -35,7 +36,7 @@ Supported providers are the existing market adapters: Binance, Bybit, Bitget and
 
 ## Autopilot integration
 
-Both the one-minute scalping cycle and fifteen-minute day-trading cycle call this endpoint after the council preflight and before strategy quorum/execution. The endpoint's direction must match the council's direction; the setup must be tradeable; and its own evidence gates must pass. The existing Liquidity-FVG check, Omnisignal strategy quorum, execution gateway and Risk Manager remain additional independent gates.
+Both the one-minute scalping cycle and fifteen-minute day-trading cycle call this endpoint after the council preflight and before strategy quorum/execution. The endpoint's direction must match the council's direction; the setup must be tradeable; and its own evidence gates must pass. The existing Liquidity-FVG check remains mandatory for the sweep/FVG branch. A validated breakout-retest plan is the explicit alternative to that particular FVG gate; it must still pass the pair strategy, Omnisignal strategy quorum, agent council, execution gateway and Risk Manager.
 
 The Worker records the pair-strategy result and gate diagnostics with the cycle outcome. No trade is sent if the endpoint fails, the session is closed, tape/order-flow is missing, data is stale/incomplete, or the candidate is not fully confirmed.
 
