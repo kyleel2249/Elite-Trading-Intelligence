@@ -289,12 +289,13 @@ jobs:
                 console.error("Derivatives verification failed:",JSON.stringify({venue,httpStatus:code,error:x.error}));process.exit(1);
               }catch(e){console.error("Invalid derivatives response:",e.message);process.exit(1);}});' || failed=1
           done
-          curl --silent --show-error --fail "$base/terminal" -o /tmp/eti-terminal.html || { echo "::error::Pro Trading Terminal HTML is unavailable"; failed=1; }
-          grep -q 'src="/terminal.js"' /tmp/eti-terminal.html || { echo "::error::Pro Trading Terminal script reference is missing"; failed=1; }
-          curl --silent --show-error --fail "$base/terminal.js" -o /tmp/eti-terminal.js || { echo "::error::Pro Trading Terminal JavaScript is unavailable"; failed=1; }
-          grep -q '/api/market/derivatives' /tmp/eti-terminal.js || { echo "::error::Terminal JavaScript is missing unified derivatives feed integration"; failed=1; }
-          grep -q '/api/market/klines' /tmp/eti-terminal.js || { echo "::error::Terminal JavaScript is missing unified candle feed integration"; failed=1; }
-          grep -q '/api/market/depth' /tmp/eti-terminal.js || { echo "::error::Terminal JavaScript is missing unified order-book feed integration"; failed=1; }
+          terminal_code="$(curl --silent --show-error --max-time 20 -o /tmp/eti-terminal.json -w '%{http_code}' "$base/terminal" || true)"
+          if [ "$terminal_code" = "404" ] && node -e 'const x=JSON.parse(require("node:fs").readFileSync("/tmp/eti-terminal.json","utf8"));process.exit(x.error==="MOBILE_APP_ONLY"?0:1)'; then
+            echo "Native Android-only surface verified: browser terminal is disabled; market and derivatives APIs remain independently checked above."
+          else
+            echo "::error::Expected browser terminal to return HTTP 404 with MOBILE_APP_ONLY; received HTTP $terminal_code."
+            failed=1
+          fi
           bitget_probe_response="$(curl --silent --show-error --max-time 30 -w '__HTTP_CODE__%{http_code}' -H 'content-type: application/json' -d '{"symbol":"BTCUSDT","strategy":"intraday","engines":["swift","gainz"],"venue":"bitget","market":"futures","category":"USDT-FUTURES"}' "$base/api/omnisignal")" || { echo "::error::Could not contact the Bitget Omnisignal route"; failed=1; bitget_probe_response='{}__HTTP_CODE__000'; }
           bitget_probe_code="${bitget_probe_response##*__HTTP_CODE__}"
           bitget_probe_body="${bitget_probe_response%__HTTP_CODE__*}"
