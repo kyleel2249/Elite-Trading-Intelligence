@@ -6,6 +6,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -48,6 +51,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.FirebaseApp
@@ -64,6 +70,7 @@ import com.sigmael.bot.domain.WalkForwardConfig
 import com.sigmael.bot.domain.WalkForwardEngine
 import com.sigmael.bot.domain.ResearchRiskAnalytics
 import com.sigmael.bot.domain.TechnicalSignalEngine
+import com.sigmael.bot.ui.AlertsState
 import com.sigmael.bot.ui.MarketSparkline
 import com.sigmael.bot.ui.CommandCentre
 import com.sigmael.bot.ui.TradeDesk
@@ -115,6 +122,8 @@ private fun SigmaelApp() {
     val context = LocalContext.current
 
     val tradeDesk = remember { TradeDeskState(context, scope) }
+    val alerts = remember { AlertsState(context) }
+    var showAlerts by rememberSaveable { mutableStateOf(false) }
 
     var updateLabel by remember { mutableStateOf("Update") }
     fun startUpdate() {
@@ -147,6 +156,7 @@ private fun SigmaelApp() {
             while (isActive) {
                 refresh()
                 runCatching { TradeAlerts.check(context.applicationContext) }
+                alerts.refresh()
                 delay(30_000)
             }
         }
@@ -162,7 +172,7 @@ private fun SigmaelApp() {
     )) {
         Scaffold(
             containerColor = Ink,
-            topBar = { NativeTopBar(connection, onRefresh = { refresh() }, updateLabel = updateLabel, onUpdate = { startUpdate() }) },
+            topBar = { NativeTopBar(connection, onRefresh = { refresh() }, updateLabel = updateLabel, onUpdate = { startUpdate() }, unread = alerts.unread, onAlerts = { showAlerts = true }) },
             bottomBar = {
                 NavigationBar(containerColor = Panel, contentColor = Color.White) {
                     Destination.entries.forEach { destination ->
@@ -181,6 +191,7 @@ private fun SigmaelApp() {
                 }
             }
         ) { padding ->
+            if (showAlerts) alerts.Dialog { showAlerts = false }
             if (selected == Destination.TRADE) {
                 Column(Modifier.fillMaxSize().padding(padding)) {
                     TradeTabs(tradeTab) { tradeTab = it }
@@ -217,30 +228,30 @@ private fun SigmaelApp() {
 }
 
 @Composable
-private fun NativeTopBar(connection: ApiConnectivity, onRefresh: () -> Unit, updateLabel: String, onUpdate: () -> Unit) {
+private fun NativeTopBar(connection: ApiConnectivity, onRefresh: () -> Unit, updateLabel: String, onUpdate: () -> Unit, unread: Int, onAlerts: () -> Unit) {
+    val compact = PaddingValues(horizontal = 8.dp)
     Surface(color = Ink, shadowElevation = 0.dp) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 15.dp),
+            Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text("SIGMAEL", fontSize = 20.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp, color = Color.White)
-                Text("ELITE TRADING INTELLIGENCE", fontSize = 9.sp, letterSpacing = 1.2.sp, color = Muted)
-            }
-            Surface(color = if (connection.connected) Color(0xFF12382F) else PanelRaised, shape = CircleShape) {
-                Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Surface(Modifier.width(6.dp).height(6.dp), shape = CircleShape, color = if (connection.connected) Positive else Accent) {}
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("SIGMAEL", fontSize = 18.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     Spacer(Modifier.width(7.dp))
-                    Text(if (connection.connected) "ONLINE" else "CHECK", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    val state = if (connection.connected) "Online" else "Checking connection"
+                    Surface(Modifier.width(8.dp).height(8.dp).semantics { contentDescription = state }, shape = CircleShape, color = if (connection.connected) Positive else Color(0xFFF59E0B)) {}
                 }
+                Text("ELITE TRADING INTELLIGENCE", fontSize = 9.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Spacer(Modifier.width(6.dp))
-            Button(onClick = onUpdate, colors = ButtonDefaults.buttonColors(containerColor = PanelRaised, contentColor = Accent), contentPadding = ButtonDefaults.ContentPadding) {
-                Text(updateLabel, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            TextButton(onClick = onAlerts, contentPadding = compact) {
+                Text(if (unread > 0) "Alerts (" + (if (unread > 99) "99+" else unread.toString()) + ")" else "Alerts", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Accent, maxLines = 1)
             }
-            Spacer(Modifier.width(5.dp))
-            Button(onClick = onRefresh, colors = ButtonDefaults.buttonColors(containerColor = PanelRaised, contentColor = Accent), contentPadding = ButtonDefaults.ContentPadding) {
-                Text("↻", fontSize = 17.sp)
+            TextButton(onClick = onUpdate, contentPadding = compact) {
+                Text(updateLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Accent, maxLines = 1)
+            }
+            TextButton(onClick = onRefresh, contentPadding = compact, modifier = Modifier.semantics { contentDescription = "Refresh" }) {
+                Text("↻", fontSize = 18.sp, color = Accent)
             }
         }
     }
@@ -324,10 +335,20 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
     val agents = dashboard?.agents.orEmpty()
     Text("Agent roster · ${agents.size}", color = Accent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
     if (agents.isEmpty()) InfoCard("Agent roster unavailable", connection.detail)
-    agents.forEach { agent ->
-        InfoCard(agent.name.ifBlank { agent.id }, agent.mandate.ifBlank { "No mandate description provided." })
-        Spacer(Modifier.height(9.dp))
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = (maxWidth / 300.dp).toInt().coerceAtLeast(1)
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            agents.chunked(columns).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    row.forEach { agent ->
+                        Box(Modifier.weight(1f)) { InfoCard(agent.name.ifBlank { agent.id }, agent.mandate.ifBlank { "No mandate description provided." }) }
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
     }
+    Spacer(Modifier.height(9.dp))
     InfoCard("Decision governance", "The Cloudflare Worker runs the twelve-agent deterministic council. This screen shows its public analysis. Auto-trade is controlled from Trade → Bots.")
 }
 

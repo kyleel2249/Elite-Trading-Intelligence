@@ -3,7 +3,8 @@ import { ALIASES, COMMODITY_FUTURES, FOREX_FUTURES, FX_CODES } from "./instrumen
 const CATALOG = JSON.stringify({ groups: [["Forex futures", FOREX_FUTURES], ["Commodity futures", COMMODITY_FUTURES]].map(([title, list]) => [title, (list as typeof FOREX_FUTURES).map((i) => [i.symbol, i.label])]), aliases: ALIASES });
 
 export const TRADE_DESK_CSS = `
-.td{margin:8px 0;padding:12px;background:#12161c;border:1px solid #2b3139;border-radius:6px;display:grid;gap:10px}
+.td{margin:8px 0;padding:12px;background:#12161c;border:1px solid #2b3139;border-radius:6px;display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.td>*,.td-group,.td-row>*{min-width:0}.td-row input,.td-row select{width:100%;max-width:100%}
 .td h2{font-size:14px;margin:0}.td-row{display:flex;gap:6px;flex-wrap:wrap;align-items:end}.td-row>*{flex:1 1 130px}
 .td button:disabled{opacity:.4}
 .td button,.td input,.td select{min-height:44px;font-size:16px!important}
