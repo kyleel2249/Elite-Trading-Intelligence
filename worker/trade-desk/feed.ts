@@ -30,15 +30,18 @@ export function recordEvents(r: any): FeedEvent[] {
   if (!at) return out;
   const s = r.executionSource ?? {}, agent = BOT[s.strategyId] ?? s.sourceName ?? "Execution engine", ref = r.clientOrderId;
   const add = (kind: FeedEvent["kind"], title: string, detail: string, who: string, time = at) => out.push({ id: kind + ":" + ref, at: time, kind, title, detail, agent: who, symbol: r.symbol ?? null, ref });
-  const order = `${words(r.side)} ${r.quantity ?? ""} ${words(r.type ?? "market")} on ${r.broker}`;
+  const cancel = r.action === "cancel";
+  const order = cancel ? `cancel order ${r.brokerOrderId ?? ""} on ${r.broker}` : `${words(r.side)} ${r.quantity ?? ""} ${words(r.type ?? "market")} on ${r.broker}`;
   // A refusal made before any broker was contacted was never submitted.
   if (r.outcome === "rejected") { add("Execution failure", "Order refused", (r.reasons?.[0] ?? words(r.error)) + " Nothing was sent.", agent); return out; }
-  add("Order submission", "Order submitted", order + (r.simulated ? " (simulated)." : "."), agent);
+  add("Order submission", cancel ? "Cancel requested" : "Order submitted", order + (r.simulated ? " (simulated)." : "."), agent);
   if (["executed", "filled", "accepted", "resting"].includes(r.outcome) && !r.simulated) add("Exchange acknowledgement", "Exchange acknowledged", "Order id " + (r.brokerOrderId ?? "not returned") + ".", "Execution engine");
   if (r.outcome === "broker_rejected" && !r.reconciledAt) add("Execution failure", "Order rejected", words(r.reasons?.[0] ?? r.error ?? "The broker rejected the order") + ".", "Execution engine");
+  if (r.outcome === "cancel_rejected") add("Execution failure", "Cancel rejected", words(r.reasons?.[0] ?? "The broker did not cancel the order") + ".", "Execution engine");
+  if (r.outcome === "unconfirmed" || (r.outcome === "sending" && Date.now() - at > 60_000)) add("Execution failure", "Not confirmed", "No definite answer to: " + order + ". Check the exchange before retrying.", "Execution engine");
   if (r.outcome === "unknown") add("Execution failure", "Execution unknown", "No definite answer. Reconcile under Pending orders.", "Execution engine");
   if (r.reconciledAt) add("Reconciliation", "Order reconciled", r.resolution + ".", "Exchange reconciliation", Date.parse(r.reconciledAt));
-  if (r.mode === "live" && r.reduceOnly && r.outcome === "executed") add("Partial closure", "Reduce order accepted", order + ".", "Execution engine");
+  if (r.mode === "live" && r.reduceOnly && ["executed", "accepted"].includes(r.outcome)) add(r.fullClose ? "Full closure" : "Partial closure", r.fullClose ? "Close order accepted" : "Reduce order accepted", order + ".", "Execution engine");
   return out;
 }
 

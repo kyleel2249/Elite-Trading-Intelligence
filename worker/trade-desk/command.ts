@@ -2,6 +2,7 @@
 import { buildTextPdf } from "../reports/pdf.ts";
 import { REPORT_TYPES, reportBody } from "./reports.ts";
 import { readRecords } from "./unknown.ts";
+import { actionId, audited, newestKeys, oneAtATime } from "./guard.ts";
 import { collect, listNotes, subscribe, vapid } from "./notifications.ts";
 import { engineHealth, listReports } from "./intelligence.ts";
 import { authenticate, isOperator, rateLimit } from "../auth/session.ts";
@@ -21,6 +22,7 @@ import { bitgetPositions, closeAlgo, ledgerPositions, oandaPositions, otherDemoP
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const list = (v: any): any[] => (Array.isArray(v) ? v : Array.isArray(v?.entrustedList) ? v.entrustedList : Array.isArray(v?.list) ? v.list : []);
+const manual = (sourceName: string) => ({ actorType: "manual_user", actorId: "command-centre", sourceName });
 
 async function parse(kv: any, key: string): Promise<any> {
   try { return JSON.parse((await kv?.get(key)) || "null"); } catch { return null; }
@@ -51,10 +53,13 @@ export async function demoBook(env: any) {
   const equity = n(ledger.cash) + positions.reduce((s, p) => s + n(p.mark ?? p.entry) * p.size, 0);
   const others = await otherDemoPositions(env, monitorAlive);
   const done = (ledger.closed ?? []) as any[], today = new Date(now).setUTCHours(0, 0, 0, 0);
+  // Anything that depends on a price is withheld while a held symbol has no live one.
+  const stale = positions.some((p) => p.attention.some((a) => /^(No current price|Price is not live)/.test(a)));
+  const priced = (v: number) => (stale ? null : v);
   return {
     exchange: "ETI Paper (demo)", currency: String(ledger.currency || "USDT"),
-    account: { balance: equity - unrealized, equity, available: n(ledger.cash), usedMargin: positions.reduce((s, p) => s + p.entry * p.size, 0), unrealized, realized: equity - start - unrealized, total: equity - start,
-      today: done.filter((t) => n(t.exitAt) >= today).reduce((s, t) => s + n(t.net), 0) + unrealized, openPositions: positions.length + others.positions.length, activeOrders: all.filter((o) => openStatus.includes(o.status)).length,
+    account: { balance: priced(equity - unrealized), equity: priced(equity), available: n(ledger.cash), usedMargin: positions.reduce((s, p) => s + p.entry * p.size, 0), unrealized: priced(unrealized), realized: priced(equity - start - unrealized), total: priced(equity - start),
+      today: priced(done.filter((t) => n(t.exitAt) >= today).reduce((s, t) => s + n(t.net), 0) + unrealized), openPositions: positions.length + others.positions.length, activeOrders: all.filter((o) => openStatus.includes(o.status)).length,
       trades: done.length, winRate: done.length ? (done.filter((t) => n(t.net) > 0).length / done.length) * 100 : null },
     closed: done.slice(-30).reverse().map((t) => ({ symbol: t.symbol, side: t.direction, pnl: n(t.net), entry: n(t.entryPrice), exit: n(t.exitPrice), at: n(t.exitAt) })),
     positions: [...positions, ...others.positions],
@@ -73,17 +78,22 @@ export async function liveBook(env: any) {
   }
   const errors: string[] = [];
   const safe = async (label: string, p: Promise<unknown>) => p.catch((e) => { errors.push(label + ": " + (e instanceof Error ? e.message : "unavailable")); return null; });
-  const [assets, bitget, oanda, rawPositions, rawOrders, history] = await Promise.all([
+  const openOrders = async (market: "usdt-futures" | "usdc-futures" | "coin-futures") => list(await getOpenOrders(env, market)).map((o) => ({ ...o, productType: market.toUpperCase() }));
+  const [assets, bitget, oanda, rawPositions, rawOrders, history, usdcOrders, coinOrders] = await Promise.all([
     safe("account", getAssets(env, "usdt-futures")),
     bitgetPositions(env),
     oandaPositions(env),
     safe("positions", getPositions(env, "usdt-futures")),
-    safe("orders", getOpenOrders(env, "usdt-futures")),
+    safe("orders", openOrders("usdt-futures")),
     safe("history", bitgetGetSigned(env, "/api/v2/mix/position/history-position", { productType: "USDT-FUTURES", limit: "100" }, {})),
+    // Failures for these two are reported by the Pending orders list.
+    openOrders("usdc-futures").catch(() => null),
+    openOrders("coin-futures").catch(() => null),
   ]);
   // Account totals are the USDT futures wallet; the list shows every open position from every venue.
   const positions = [...bitget.positions, ...oanda.positions];
   errors.push(...bitget.warnings, ...oanda.warnings);
+  const orders = [rawOrders, usdcOrders, coinOrders].flatMap((v) => list(v));
   const closed = list(history).map((h) => ({ symbol: h.symbol, side: h.holdSide, pnl: n(h.netProfit ?? h.pnl), entry: n(h.openAvgPrice), exit: n(h.closeAvgPrice), at: n(h.utime ?? h.uTime ?? h.ctime ?? h.cTime) })).sort((a, b) => a.at - b.at);
   let sum = 0;
   const curve = closed.map((c) => (sum += c.pnl));
@@ -91,9 +101,9 @@ export async function liveBook(env: any) {
   const unrealized = bitget.positions.filter((p) => p.productType === "USDT-FUTURES").reduce((s, p) => s + n(p.pnl), 0), wins = closed.filter((c) => c.pnl > 0).length;
   const logs: any[] = [];
   try {
-    const found = await env.ETI_EXECUTION_LOG?.list({ prefix: "exec:live:rec:", limit: 1000 });
-    for (const k of (found?.keys ?? []).slice(-30).reverse()) {
-      const r = await parse(env.ETI_EXECUTION_LOG, k.name);
+    const names = env.ETI_EXECUTION_LOG ? await newestKeys(env.ETI_EXECUTION_LOG, "exec:live:rec:", 30) : [];
+    for (const name of names.reverse()) {
+      const r = await parse(env.ETI_EXECUTION_LOG, name);
       if (r) logs.push({ symbol: r.symbol, side: r.side, type: r.type, size: r.quantity, price: r.referencePrice, status: r.outcome, at: r.at, by: r.executionSource?.sourceName });
     }
   } catch { errors.push("execution log unavailable"); }
@@ -107,10 +117,10 @@ export async function liveBook(env: any) {
       usedMargin: havePos ? list(rawPositions).reduce((s, p) => s + n(p.marginSize), 0) : null,
       realized: haveHist ? sum : null, total: haveHist && open !== null ? sum + open : null,
       today: haveHist && open !== null ? closed.filter((c) => c.at >= today).reduce((s, c) => s + c.pnl, 0) + open : null,
-      openPositions: havePos && bitget.usdtRead ? positions.length : null, activeOrders: rawOrders !== null ? list(rawOrders).length : null,
+      openPositions: havePos && bitget.usdtRead ? positions.length : null, activeOrders: rawOrders !== null && usdcOrders !== null && coinOrders !== null ? orders.length : null,
       trades: haveHist ? closed.length : null, winRate: haveHist && closed.length ? (wins / closed.length) * 100 : null },
     positions,
-    orders: list(rawOrders).map((o) => ({ id: String(o.orderId ?? ""), symbol: o.symbol, side: o.side, type: o.orderType, size: n(o.size), price: n(o.price) || null, status: o.status ?? o.state })),
+    orders: orders.map((o) => ({ id: String(o.orderId ?? ""), symbol: o.symbol, side: o.side, type: o.orderType, size: n(o.size), price: n(o.price) || null, status: o.status ?? o.state, productType: o.productType })),
     executions: logs,
     closed: closed.slice(-30).reverse(),
     curve,
@@ -123,14 +133,20 @@ async function send(env: any, path: string, payload: Record<string, unknown>): P
   if (!c.complete) return reply({ error: "credentials_missing", message: "Bitget credentials are missing." }, 503);
   const body = JSON.stringify(payload), ts = String(signedNow({}));
   const sign = await bitgetSign(c.secret!, ts, "POST", path, "", body);
+  const noAnswer = () => reply({ error: "broker_outcome_unknown", message: "No answer from Bitget. Check Bitget before retrying." }, 502);
   try {
     const r = await fetch("https://api.bitget.com" + path, { method: "POST", body, signal: AbortSignal.timeout(12000), headers: { "ACCESS-KEY": c.key!, "ACCESS-SIGN": sign, "ACCESS-TIMESTAMP": ts, "ACCESS-PASSPHRASE": c.passphrase!, "Content-Type": "application/json", locale: "en-US" } });
     const data: any = await r.json().catch(() => ({}));
+    // A success or server error without Bitget's result code says nothing about what happened to the order.
+    if (!data?.code && (r.ok || r.status >= 500)) return noAnswer();
     const failed = data?.data?.failureList?.[0];
     if (!r.ok || data?.code !== "00000" || failed) return reply({ error: "broker_rejected", message: String(failed?.errorMsg ?? data?.msg ?? "Bitget rejected the request").slice(0, 240) }, 502);
     return reply({ ok: true });
-  } catch { return reply({ error: "broker_outcome_unknown", message: "No answer from Bitget. Check Bitget before retrying." }, 502); }
+  } catch { return noAnswer(); }
 }
+
+const cancelAudited = (env: any, path: string, payload: Record<string, unknown>) =>
+  audited(env, { action: "cancel", broker: "bitget", symbol: payload.symbol, side: "", type: "cancel", brokerOrderId: payload.orderId, clientOrderId: actionId("cancel"), executionSource: manual("Cancel order") }, () => send(env, path, payload));
 
 /**
  * Market order for part of a position, sized from what Bitget reports right now and rounded down to the contract's step.
@@ -139,25 +155,25 @@ async function send(env: any, path: string, payload: Record<string, unknown>): P
 async function partialClose(env: any, symbol: string, productType: string, holdSide: string, fraction: number): Promise<Response> {
   if (fraction >= 1) return reply({ error: "invalid_fraction", message: "Use Close position to close all of it." }, 400);
   const market = productType === "USDT-FUTURES" ? "usdt-futures" : productType === "USDC-FUTURES" ? "usdc-futures" : "coin-futures";
-  let position: any, contract: any;
+  const long = holdSide === "long";
+  let position: any, contract: any, unresolved: any;
   try {
+    unresolved = (await readRecords(env.ETI_EXECUTION_LOG)).map((x) => x.record).find((r) => r.outcome === "unknown" && r.reduceOnly && r.symbol === symbol && r.side === (long ? "sell" : "buy"));
     position = list(await getPositions(env, market)).find((p) => p.symbol === symbol && n(p.total) > 0 && String(p.holdSide).toLowerCase() === holdSide);
     const res = await fetch("https://api.bitget.com/api/v2/mix/market/contracts?productType=" + productType.toLowerCase() + "&symbol=" + symbol, { signal: AbortSignal.timeout(8000) });
     contract = ((await res.json()) as any)?.data?.[0];
   } catch { return reply({ error: "position_unverified", message: "Bitget could not be read, so nothing was closed." }, 503); }
+  if (unresolved) return reply({ error: "unresolved_order", message: "An earlier partial close of " + symbol + " has no definite answer. Reconcile it under Pending orders first." }, 409);
   if (!position) return reply({ error: "no_such_position", message: "Bitget reports no such open position." }, 409);
   if (!contract) return reply({ error: "position_unverified", message: "Bitget contract rules could not be read, so nothing was closed." }, 503);
   const places = Math.max(0, Math.min(12, n(contract.volumePlace))), step = 10 ** places;
   const size = Math.floor(n(position.total) * fraction * step + 1e-7) / step;
   if (!(size > 0) || size < n(contract.minTradeNum)) return reply({ error: "below_minimum", message: "That part is below Bitget's minimum of " + contract.minTradeNum + " " + symbol + ". Choose a larger part or close all." }, 422);
-  const hedge = position.posMode === "hedge_mode", long = holdSide === "long", clientOid = "eti-part-" + crypto.randomUUID().replace(/-/g, "").slice(0, 20);
+  const hedge = position.posMode === "hedge_mode", clientOid = actionId("part");
   // Hedge mode names the position side and tradeSide; one-way mode names the opposite side with reduceOnly.
-  const sent = await send(env, "/api/v2/mix/order/place-order", { symbol, productType, marginMode: position.marginMode, marginCoin: position.marginCoin, size: size.toFixed(places), orderType: "market", clientOid,
-    ...(hedge ? { side: long ? "buy" : "sell", tradeSide: "close" } : { side: long ? "sell" : "buy", reduceOnly: "YES" }) });
-  const at = new Date().toISOString();
-  await env.ETI_EXECUTION_LOG?.put("exec:live:rec:" + at + ":" + clientOid, JSON.stringify({ outcome: sent.ok ? "executed" : "unknown", broker: "bitget", mode: "live", productType, symbol, side: long ? "sell" : "buy", type: "market", quantity: size, clientOrderId: clientOid, reduceOnly: true, at,
-    executionSource: { actorType: "manual_user", actorId: "command-centre", sourceName: "Partial close" } }), { expirationTtl: 90 * 86400 }).catch(() => undefined);
-  return sent;
+  return audited(env, { broker: "bitget", productType, symbol, side: long ? "sell" : "buy", type: "market", quantity: size, clientOrderId: clientOid, reduceOnly: true, executionSource: manual("Partial close") },
+    () => send(env, "/api/v2/mix/order/place-order", { symbol, productType, marginMode: position.marginMode, marginCoin: position.marginCoin, size: size.toFixed(places), orderType: "market", clientOid,
+      ...(hedge ? { side: long ? "buy" : "sell", tradeSide: "close" } : { side: long ? "sell" : "buy", reduceOnly: "YES" }) }), "unknown");
 }
 
 /** `env` must already carry defaults and the KV compatibility layer. Live account data and actions need an operator or the API token. */
@@ -254,7 +270,12 @@ export async function commandCentre(request: Request, env: any): Promise<Respons
       try { book = wantLive ? await liveBook(env) : await demoBook(env); }
       catch (e) { book = { error: e instanceof Error ? e.message : "Account unavailable." }; }
     }
-    if (!(book as any).locked) (book as any).pending = await pendingOrders(env, wantLive ? "live" : "demo");
+    if (!(book as any).locked) {
+      const pending = await pendingOrders(env, wantLive ? "live" : "demo");
+      (book as any).pending = pending;
+      // The pending list covers every venue, so it is the count to show when all of it was read.
+      if (wantLive && book.account && !pending.warnings.length) book.account.activeOrders = pending.orders.length;
+    }
     const team = (book as any).locked ? null : await workforce(env, wantLive ? "live" : "demo", control, (book as any).positions ?? []).catch(() => null);
     const timeline = (book as any).locked ? null : await activityFeed(env, wantLive ? "live" : "demo", (book as any).positions ?? [], (book as any).closed ?? []).catch(() => null);
     return reply({ timeline, team, at: Date.now(), mode: wantLive ? "live" : "demo", agents: { control, last, heartbeat, lastSuccess }, killSwitch: env.ETI_KILL_SWITCH === "true", liveBlockers: liveBlockers(env), book });
@@ -269,7 +290,7 @@ export async function commandCentre(request: Request, env: any): Promise<Respons
   const fraction = body?.fraction === undefined ? 1 : Number(body.fraction);
   if (!(fraction > 0 && fraction <= 1)) return reply({ error: "invalid_fraction" }, 400);
   if (orderOp) {
-    const r = await orderAction(env, demo ? "demo" : "live", body.action, String(body.key ?? ""), "command-centre", (path, payload) => send(env, path, payload));
+    const r = await orderAction(env, demo ? "demo" : "live", body.action, String(body.key ?? ""), "command-centre", (path, payload) => cancelAudited(env, path, payload));
     return reply(r.status === 200 ? { ok: true, message: r.message } : { error: "order_action_failed", message: r.message }, r.status);
   }
   if (demo) {
@@ -277,17 +298,26 @@ export async function commandCentre(request: Request, env: any): Promise<Respons
     return r.ok ? reply(r) : reply({ error: "close_failed", message: r.message }, 409);
   }
   if (body?.action === "close-oanda") {
-    if (!oandaConfigured(env) || !/^[0-9]{1,30}$/.test(String(body.id))) return reply({ error: "invalid_trade" }, 400);
-    try { await closeOandaTrade(env, String(body.id), fraction); return reply({ ok: true }); }
-    catch (e) { return reply({ error: "broker_rejected", message: (e instanceof Error ? e.message : "OANDA did not answer").slice(0, 240) + ". Check OANDA before retrying." }, 502); }
+    const id = String(body.id);
+    if (!oandaConfigured(env) || !/^[0-9]{1,30}$/.test(id)) return reply({ error: "invalid_trade" }, 400);
+    return oneAtATime(env, "manual:oanda:" + id, () => audited(env, { broker: "oanda", symbol: "OANDA trade " + id, side: "close", type: "market", clientOrderId: actionId("oanda"), reduceOnly: true, fullClose: fraction >= 1, executionSource: manual(fraction >= 1 ? "Close position" : "Partial close") }, async () => {
+      try { await closeOandaTrade(env, id, fraction); return reply({ ok: true }); }
+      catch (e) {
+        const message = e instanceof Error ? e.message : "OANDA did not answer";
+        return reply({ error: /oanda_http_4/.test(message) ? "broker_rejected" : "broker_outcome_unknown", message: message.slice(0, 240) + ". Check OANDA before retrying." }, 502);
+      }
+    }));
   }
   const symbol = String(body?.symbol ?? "").toUpperCase();
   if (!/^[A-Z0-9]{5,24}$/.test(symbol)) return reply({ error: "invalid_symbol" }, 400);
   // Closing and cancelling only reduce risk, so they stay available while the kill switch is on.
   const productType = body.productType === undefined ? "USDT-FUTURES" : String(body.productType);
   if (!/^(USDT|USDC|COIN)-FUTURES$/.test(productType)) return reply({ error: "invalid_product" }, 400);
-  if (body.action === "partial") return partialClose(env, symbol, productType, String(body.holdSide), fraction);
-  if (body.action === "close") return send(env, "/api/v2/mix/order/close-positions", { symbol, productType, ...(body.holdSide === "long" || body.holdSide === "short" ? { holdSide: body.holdSide } : {}) });
-  if (body.action === "cancel" && /^[0-9]{5,30}$/.test(String(body.orderId))) return send(env, "/api/v2/mix/order/cancel-order", { symbol, productType: "USDT-FUTURES", orderId: String(body.orderId) });
+  const holdSide = body.holdSide === "long" || body.holdSide === "short" ? body.holdSide : undefined;
+  const lock = "manual:bitget:" + symbol + ":" + (holdSide ?? "all");
+  if (body.action === "partial") return oneAtATime(env, lock, () => partialClose(env, symbol, productType, String(body.holdSide), fraction));
+  if (body.action === "close") return oneAtATime(env, lock, () => audited(env, { broker: "bitget", productType, symbol, side: holdSide === "short" ? "buy" : holdSide === "long" ? "sell" : "close", type: "market", clientOrderId: actionId("close"), reduceOnly: true, fullClose: true, executionSource: manual("Close position") },
+    () => send(env, "/api/v2/mix/order/close-positions", { symbol, productType, ...(holdSide ? { holdSide } : {}) })));
+  if (body.action === "cancel" && /^[0-9]{5,30}$/.test(String(body.orderId))) return cancelAudited(env, "/api/v2/mix/order/cancel-order", { symbol, productType, orderId: String(body.orderId) });
   return reply({ error: "invalid_action" }, 400);
 }

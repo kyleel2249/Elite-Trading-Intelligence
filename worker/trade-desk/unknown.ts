@@ -1,6 +1,7 @@
 /** Orders with no definite answer: find them, block new ones, and reconcile them against the exchange. */
 import { bitgetGetSigned } from "../bitget/api.ts";
 import { oandaApi } from "../oanda.ts";
+import { newestKeys } from "./guard.ts";
 
 const IN_FLIGHT_MS = 15_000, SETTLE_MS = 60_000;
 
@@ -11,10 +12,10 @@ export async function readRecords(kv: any): Promise<{ key: string; record: any }
   const out: { key: string; record: any }[] = [], cache = settled.get(kv) ?? new Map<string, string>();
   settled.set(kv, cache);
   for (const prefix of ["exec:live:rec:", "exec:paper:rec:", "order:", "reject:"]) {
-    const names: string[] = (await kv.list({ prefix, limit: 1000 })).keys.map((k: any) => k.name).sort().slice(-100);
+    const names = await newestKeys(kv, prefix, 100);
     const found = await Promise.all(names.map(async (key) => { try {
       const raw = cache.get(key) ?? await kv.get(key), record = JSON.parse(raw);
-      if (record?.outcome && record.outcome !== "unknown") { if (cache.size > 1000) cache.clear(); cache.set(key, raw); }
+      if (record?.outcome && record.outcome !== "unknown" && record.outcome !== "sending") { if (cache.size > 1000) cache.clear(); cache.set(key, raw); }
       return { key, record };
     } catch { return null; } }));
     for (const f of found) {
