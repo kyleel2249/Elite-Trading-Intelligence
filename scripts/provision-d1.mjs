@@ -21,6 +21,10 @@ export function patchWrangler(config, databaseName, databaseId) {
   const existing = parsed.d1_databases.find(x => x.binding === binding);
   if (existing) { existing.database_name = databaseName; existing.database_id = databaseId; }
   else parsed.d1_databases.push({ binding, database_name: databaseName, database_id: databaseId });
+  if (binding === "ETI_MARKET_DB") {
+    const market = parsed.d1_databases.find(x => x.binding === binding);
+    market.migrations_dir = "migrations-market";
+  }
   return JSON.stringify(parsed, null, 2);
 }
 
