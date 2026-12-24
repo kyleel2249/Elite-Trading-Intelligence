@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PAIR_PROFILES, activeTradingSessions, closedCandles } from "./strategy/profiles.ts";
+import { PAIR_PROFILES, activeTradingSessions, closedCandles } from "./profiles.ts";
 
 test("JP SIGMA profiles use 1m execution with 15m/1h context for scalping", () => {
   assert.equal(PAIR_PROFILES.scalping.executionTimeframe, "1m");
