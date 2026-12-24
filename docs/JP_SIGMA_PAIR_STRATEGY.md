@@ -19,7 +19,7 @@ The endpoint uses completed candles only. A forming candle is excluded. All requ
    - **Liquidity-sweep continuation/reversal:** recent same-direction liquidity sweep and reclaim, displacement, structure confirmation, and a confirmed first-retest FVG.
    - **Breakout-retest continuation:** a completed-candle close beyond the prior 20-bar range, displacement of at least 0.8 ATR, breakout volume of at least 1.2x the prior 20-bar average, a successful retest/hold of the broken level, and matching structure bias on every required higher timeframe.
 4. Require a structurally justified target with at least 2R reward-to-risk.
-5. Require the execution venue's tape/order-flow and order-book snapshot.
+5. Require directionally aligned aggressive tape delta/CVD and supportive order-book imbalance, at least 20 recent trades, fresh tape (15 seconds for scalping; 60 seconds for day trading), and a spread no wider than 12 bps for scalping or 20 bps for day trading.
 6. Require London or New York session confirmation (weekdays, 08:00–17:00 in each centre's local timezone; DST handled by IANA timezone data).
 7. Pass the result through the existing deterministic agent council, strategy agreement, Risk Manager, execution gateway, duplicate protection, account reconciliation and kill switch.
 
