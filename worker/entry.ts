@@ -8,13 +8,21 @@ import { withDefaultVars } from "./config/defaults.ts";
 import { withD1KvCompatibility } from "./storage/d1-kv.ts";
 import { commandCentre } from "./trade-desk/command.ts";
 import { COMMAND_CSS, COMMAND_JS } from "./trade-desk/command-ui.ts";
-import { marketStatus } from "./trade-desk/market-status.ts";
+import { blockedSymbols, marketStatus } from "./trade-desk/market-status.ts";
 import { CONTROL_KEY, liveBlockers, overrides, parseControl, readControl, styleForCron } from "./trade-desk/control.ts";
 import { TRADE_DESK_CSS, TRADE_DESK_JS } from "./trade-desk/ui.ts";
 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 const asset = (body: string, type: string) => new Response(body, { headers: { "content-type": type + "; charset=utf-8", "cache-control": "public, max-age=60", "x-content-type-options": "nosniff" } });
 const full = (env: any) => withD1KvCompatibility(withDefaultVars(env)) as any;
+
+/** Saved pairs must be tradable on the exchange itself. Live changes are refused when that cannot be checked. */
+async function refusePairs(control: { mode: string; symbols: string[] }): Promise<Response | null> {
+  const blocked = await blockedSymbols(control.symbols);
+  if (blocked?.length) return reply({ error: "instrument_unavailable", message: "Not tradable on Bitget USDT-M right now: " + blocked.join(", ") + ". Remove or replace these pairs.", symbols: blocked }, 409);
+  if (!blocked && control.mode === "live") return reply({ error: "instruments_unverified", message: "Bitget's contract list cannot be read, so live pairs cannot be verified. Try again shortly." }, 503);
+  return null;
+}
 
 async function autotrade(request: Request, env: any): Promise<Response> {
   const e = full(env), kv = e.ETI_EXECUTION_LOG;
@@ -54,6 +62,8 @@ async function autotrade(request: Request, env: any): Promise<Response> {
     if (!current?.enabled) return reply({ ok: true, control: current });
     const control = parseControl({ ...current, ...body, mode: current.mode, enabled: true, updatedAt: new Date().toISOString() });
     if (!control) return reply({ error: "invalid_settings", message: "Keep at least one pair and one style." }, 400);
+    const refused = await refusePairs(control);
+    if (refused) return refused;
     await kv.put(CONTROL_KEY, JSON.stringify(control));
     return reply({ ok: true, control });
   }
@@ -65,6 +75,8 @@ async function autotrade(request: Request, env: any): Promise<Response> {
     if (blockers.length) return reply({ error: "live_not_ready", message: "Live is blocked: " + blockers.join(", "), blockers }, 409);
     if (body.confirm !== "LIVE") return reply({ error: "confirmation_required", message: "Type LIVE to confirm real-money auto-trading." }, 400);
   }
+  const refused = await refusePairs(control);
+  if (refused) return refused;
   if (body.action === "start") {
     await kv.put(CONTROL_KEY, JSON.stringify(control));
     return reply({ ok: true, control });

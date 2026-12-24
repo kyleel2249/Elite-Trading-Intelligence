@@ -118,7 +118,7 @@ export async function commandCentre(request: Request, env: any): Promise<Respons
   const auth = await authenticate(request, env), operator = isOperator(auth), kv = env.ETI_EXECUTION_LOG;
   if (request.method === "GET") {
     const wantLive = new URL(request.url).searchParams.get("mode") === "live";
-    const [control, last, heartbeat] = await Promise.all([readControl(kv), parse(kv, "agent-autopilot:last"), parse(kv, "agent-autopilot:heartbeat")]);
+    const [control, last, heartbeat, lastSuccess] = await Promise.all([readControl(kv), parse(kv, "agent-autopilot:last"), parse(kv, "agent-autopilot:heartbeat"), parse(kv, "agent-autopilot:last-success")]);
     let book: any;
     if (wantLive && !operator) book = { locked: true, error: "Enter the API token to see the live account." };
     else if (!wantLive && !operator && !auth.open && !auth.scopes.has("paper")) book = { locked: true, error: "Start a demo session to see the demo account." };
@@ -126,7 +126,7 @@ export async function commandCentre(request: Request, env: any): Promise<Respons
       try { book = wantLive ? await liveBook(env) : await demoBook(env); }
       catch (e) { book = { error: e instanceof Error ? e.message : "Account unavailable." }; }
     }
-    return reply({ at: Date.now(), mode: wantLive ? "live" : "demo", agents: { control, last, heartbeat }, killSwitch: env.ETI_KILL_SWITCH === "true", liveBlockers: liveBlockers(env), book });
+    return reply({ at: Date.now(), mode: wantLive ? "live" : "demo", agents: { control, last, heartbeat, lastSuccess }, killSwitch: env.ETI_KILL_SWITCH === "true", liveBlockers: liveBlockers(env), book });
   }
   if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
   if (!operator) return reply({ error: "unauthorized", message: "Closing or cancelling live trades needs the API token." }, 401);
