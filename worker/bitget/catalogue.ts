@@ -104,7 +104,7 @@ export async function runBitgetCatalogueSync(env: Record<string, any>, deps: Syn
 export type CatalogueState = "fresh" | "degraded" | "stale" | "never_synced";
 /** Public status for GET /api/bitget/catalogue. Counts, ages and change history only: no credentials, no private data. */
 export async function catalogueStatus(env: Record<string, any>, now = Date.now()) {
-  const db = env.ETI_PORTFOLIO_DB as CatalogueDb | undefined;
+  const db = (env.ETI_MARKET_DB ?? env.ETI_PORTFOLIO_DB) as CatalogueDb | undefined;
   if (!db) return { status: 503, body: { error: "storage_not_configured", message: "ETI_PORTFOLIO_DB is not bound, so the catalogue cannot be persisted or reported." } };
   let stored: Partial<Record<CatalogueCategory, StoredCategory>>, run: CatalogueRun | null, changes: CatalogueEvent[];
   try { stored = await loadCategories(db); run = await loadRun(db); changes = await recentEvents(db, 50); }
