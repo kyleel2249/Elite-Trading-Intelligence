@@ -6,7 +6,7 @@
  */
 import { loadMarket } from "../agents/route.ts";
 import type { AgentsEnv } from "../agents/route.ts";
-import { PAIR_PROFILES, activeTradingSessions, closedCandles, type Style } from "./profiles.ts";
+import { PAIR_PROFILES, activeTradingSessions, closedCandles, INTERVAL_MS, type Style } from "./profiles.ts";
 export { PAIR_PROFILES, activeTradingSessions, closedCandles } from "./profiles.ts";
 import { getMarketData, providerOrder, type Kline } from "../market.ts";
 import { analyzeLiquidityFvg } from "../analysis/liquidity-fvg.ts";
@@ -70,6 +70,13 @@ export async function handlePairStrategy(request: Request, env: AgentsEnv): Prom
   const execution = loaded[profile.executionTimeframe] || [];
   const htf = Object.fromEntries(profile.contextTimeframes.map(tf => [tf, loaded[tf] || []]));
   const missing = intervals.filter(tf => (loaded[tf]?.length || 0) < 40);
+  const freshness = intervals.map(tf => {
+    const last = loaded[tf]?.at(-1);
+    const duration = INTERVAL_MS[tf] || 0;
+    const ageMs = last && duration ? now - (last[0] + duration) : Number.POSITIVE_INFINITY;
+    return { timeframe: tf, ageMs: Number.isFinite(ageMs) ? ageMs : null, passed: !!last && ageMs >= 0 && ageMs <= duration * 2 };
+  });
+  const candlesFresh = freshness.every(x => x.passed);
   const analysis = execution.length >= 40 ? analyzeLiquidityFvg(execution, profile.executionTimeframe, { symbol, higherTimeframes: htf, minScore: profile.minimumSetupScore, minRewardRisk: profile.minimumRewardRisk }) : null;
   const breakoutRetest = execution.length >= 40 ? detectBreakoutRetest(execution, profile.minimumRewardRisk) : null;
   const breakoutDirection = breakoutRetest?.direction === "BUY" ? "bull" : breakoutRetest?.direction === "SELL" ? "bear" : null;
@@ -106,6 +113,7 @@ export async function handlePairStrategy(request: Request, env: AgentsEnv): Prom
   const structuralPass = fvgPass || breakoutContextPass;
   const checks = [
     { id: "closed_candle_history", passed: missing.length === 0, detail: missing.length ? "Insufficient completed candles: " + missing.join(", ") : "All required timeframes have at least 40 completed candles." },
+    { id: "candle_freshness", passed: candlesFresh, detail: candlesFresh ? "All execution and context candles are fresh (no more than two timeframe intervals old)." : "At least one timeframe is stale or has an invalid close timestamp: " + JSON.stringify(freshness) },
     { id: "london_new_york_session", passed: sessionPass, detail: sessionPass ? "Active confirmation window: " + sessions.join(", ") : "Neither London nor New York is in its weekday 08:00–17:00 local window." },
     { id: "liquidity_sweep_fvg_or_breakout_retest", passed: structuralPass, detail: fvgPass ? "Confirmed first-retest FVG, same-direction liquidity sweep/reclaim, structure alignment and target threshold." : breakoutContextPass ? "Confirmed displacement breakout, successful retest, aligned higher-timeframe structure and measured-move target of at least 2R." : (analysis?.blocks || ["Neither the liquidity-sweep/FVG setup nor the breakout-retest setup is confirmed."]).join(" ") },
     { id: "tape_and_orderflow", passed: orderFlowAligned, detail: !orderFlowAvailable ? "Execution-venue trade tape/order-book evidence is unavailable; no trade is authorised." : "Tape delta " + tapeDeltaPct.toFixed(2) + "%; depth imbalance " + depthImbalance.toFixed(3) + "; trade age " + tradeAgeMs + "ms; trades " + tradeCount + "; spread " + spreadBps.toFixed(2) + "bps" + (orderFlowAligned ? " supports " + candidateDirection + "." : " is stale, thin, costly or does not confirm " + candidateDirection + ".") },
@@ -120,6 +128,7 @@ export async function handlePairStrategy(request: Request, env: AgentsEnv): Prom
     asOf: new Date(now).toISOString(),
     session: { active: sessions, required: ["London", "New York"], passed: sessionPass, basis: "DST-correct local weekday 08:00–17:00 centre time" },
     timeframes: Object.fromEntries(intervals.map(tf => [tf, { completedCandles: loaded[tf]?.length || 0, lastClosedAt: loaded[tf]?.at(-1)?.[0] ?? null }])),
+    freshness,
     analysis, breakoutRetest, setupType,
     checks,
     decision: tradeable ? setupPlan!.direction : "NO_TRADE",
