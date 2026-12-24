@@ -1,39 +1,42 @@
-#!/usr/bin/env node
-// wrangler.jsonc already declares ETI_PORTFOLIO_DB / eti-portfolio-db WITHOUT a database_id, so `wrangler deploy` (4.45+) creates and binds it automatically.
-// This script is the explicit alternative (older wrangler, or to pin the id): it creates the D1 database for the portfolio ledger, binds it as ETI_PORTFOLIO_DB in wrangler.jsonc, applies the migration.
-// Usage: node scripts/provision-d1.mjs [--name eti-portfolio-db] [--dry-run]
-// Needs `wrangler` authenticated for your Cloudflare account (npx wrangler login, or CLOUDFLARE_API_TOKEN).
-import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { readFile, writeFile } from "node:fs/promises";
 
-export const BINDING = "ETI_PORTFOLIO_DB";
-/** Pure: add the d1_databases binding to wrangler.jsonc text (idempotent). */
-export function patchWrangler(text, name, id) {
-  if (text.includes('"' + BINDING + '"')) return text;
-  const block = '"d1_databases": [\n    { "binding": "' + BINDING + '", "database_name": "' + name + '", "database_id": "' + id + '", "migrations_dir": "migrations" }\n  ],\n  ';
-  const vars = text.indexOf('"vars"');
-  if (vars >= 0) return text.slice(0, vars) + block + text.slice(vars);
-  const end = text.lastIndexOf("}");
-  if (end < 0) throw new Error("wrangler.jsonc root object is not closed");
-  const before = text.slice(0, end).trimEnd().replace(/,$/, "");
-  return before + ",\n  " + block.trimEnd().replace(/,$/, "") + "\n" + text.slice(end);
+const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+const token = process.env.CLOUDFLARE_API_TOKEN;
+if (!accountId || !token) throw new Error("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are required");
+
+const api = async (path, init = {}) => {
+  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}${path}`, {
+    ...init, headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...(init.headers || {}) },
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok || body.success !== true) throw new Error(`Cloudflare D1 API ${response.status}: ${JSON.stringify(body.errors || body.messages || body).slice(0, 1200)}`);
+  return body.result;
+};
+
+const wanted = [
+  ["ETI_AGENT_DB", "sigmael-agent-db"],
+  ["ETI_MARKET_DB", "sigmael-market-db"],
+  ["ETI_EXECUTION_DB", "sigmael-execution-db"],
+  ["ETI_RESEARCH_DB", "sigmael-research-db"],
+  ["ETI_OPS_DB", "sigmael-ops-db"],
+  ["ETI_FINANCE_DB", "sigmael-finance-db"],
+  ["ETI_GOVERNANCE_DB", "sigmael-governance-db"],
+];
+const existing = await api("/d1/database?per_page=100");
+const byName = new Map(existing.map((db) => [db.name, db]));
+const bindings = [];
+for (const [binding, name] of wanted) {
+  let db = byName.get(name);
+  if (!db) {
+    const created = await api("/d1/database", { method: "POST", body: JSON.stringify({ name }) });
+    db = created;
+    console.log(`Created D1 database ${name}`);
+  } else console.log(`Reusing D1 database ${name}`);
+  bindings.push({ binding, database_name: name, database_id: db.uuid, ...(binding === "ETI_MARKET_DB" ? { migrations_dir: "migrations-market" } : {}) });
 }
-/** Pure: pull the database id out of `wrangler d1 create` output (JSON snippet or toml-style line). */
-export function parseDatabaseId(out) {
-  const m = /"database_id"\s*:\s*"([0-9a-f-]{36})"/i.exec(out) || /database_id\s*=\s*"([0-9a-f-]{36})"/i.exec(out);
-  if (!m) throw new Error("could not find database_id in wrangler output:\n" + out);
-  return m[1];
-}
-function main() {
-  const args = process.argv.slice(2), dry = args.includes("--dry-run"), name = args.includes("--name") ? args[args.indexOf("--name") + 1] : "eti-portfolio-db";
-  const run = (a) => { console.log("$ npx wrangler " + a.join(" ")); return dry ? "" : execFileSync("npx", ["wrangler", ...a], { encoding: "utf8" }); };
-  const out = run(["d1", "create", name]);
-  const id = dry ? "00000000-0000-0000-0000-000000000000" : parseDatabaseId(out);
-  const path = new URL("../wrangler.jsonc", import.meta.url), text = readFileSync(path, "utf8"), next = patchWrangler(text, name, id);
-  if (!dry && next !== text) writeFileSync(path, next);
-  console.log(dry ? "[dry run] would bind " + BINDING + " -> " + name + " in wrangler.jsonc" : "Bound " + BINDING + " in wrangler.jsonc");
-  run(["d1", "migrations", "apply", name, "--remote"]);
-  console.log("Done. Deploy, then (only if you already have KV portfolio data) POST /api/portfolio/migrate-to-d1 with the master token for each environment.");
-}
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+const base = JSON.parse(await readFile("wrangler.jsonc", "utf8"));
+base.d1_databases = [
+  ...(base.d1_databases || []).filter((x) => !wanted.some(([binding]) => x.binding === binding)),
+  ...bindings,
+];
+await writeFile("wrangler.generated.jsonc", JSON.stringify(base, null, 2) + "\n");
