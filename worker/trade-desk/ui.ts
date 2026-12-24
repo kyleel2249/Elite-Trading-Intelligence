@@ -3,11 +3,11 @@ import { ALIASES, COMMODITY_FUTURES, FOREX_FUTURES, FX_CODES } from "./instrumen
 const CATALOG = JSON.stringify({ groups: [["Forex futures", FOREX_FUTURES], ["Commodity futures", COMMODITY_FUTURES]].map(([title, list]) => [title, (list as typeof FOREX_FUTURES).map((i) => [i.symbol, i.label])]), aliases: ALIASES });
 
 export const TRADE_DESK_CSS = `
-.td{margin:8px 0;padding:12px;background:#161a1e;border:1px solid #2b3139;border-radius:6px;display:grid;gap:10px}
+.td{margin:8px 0;padding:12px;background:#12161c;border:1px solid #2b3139;border-radius:6px;display:grid;gap:10px}
 .td h2{font-size:14px;margin:0}.td-row{display:flex;gap:6px;flex-wrap:wrap;align-items:end}.td-row>*{flex:1 1 130px}
 .td button:disabled{opacity:.4}
 .td button,.td input,.td select{min-height:44px;font-size:16px!important}
-.td .on{background:#f0b90b!important;color:#111!important}.td .live.on{background:#f6465d!important;color:#fff!important}
+.td .on{background:#22d3ee!important;color:#111!important}.td .live.on{background:#f6465d!important;color:#fff!important}
 .td .buy{background:#0ecb81!important;color:#07130e!important;font-weight:700}.td .sell{background:#f6465d!important;color:#fff!important;font-weight:700}
 .td-chips{display:flex;gap:6px;flex-wrap:wrap}.td-chips span{display:flex}.td-group{display:grid;gap:6px}.td-group h3{font-size:13px;margin:0}.td button{padding:0 12px}
 .td-out{font-size:12px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}

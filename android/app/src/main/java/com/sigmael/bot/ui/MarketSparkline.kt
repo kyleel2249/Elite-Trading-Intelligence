@@ -26,7 +26,7 @@ fun MarketSparkline(candles: List<NativeCandle>, modifier: Modifier = Modifier) 
             )
         }
         val rising = sample.last().close >= sample.first().close
-        val lineColor = if (rising) androidx.compose.ui.graphics.Color(0xFF49D6A2) else androidx.compose.ui.graphics.Color(0xFFFF7B83)
+        val lineColor = if (rising) androidx.compose.ui.graphics.Color(0xFF49D6A2) else androidx.compose.ui.graphics.Color(0xFFF6465D)
         for (i in 0 until points.lastIndex) {
             drawLine(lineColor, points[i], points[i + 1], strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
         }

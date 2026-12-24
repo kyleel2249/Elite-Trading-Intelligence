@@ -10,31 +10,31 @@ export const TRADING_TERMINAL_CSS = String.raw`
 
 
 /* ETI Bitget-inspired flat 2D trading workspace */
-:root{color-scheme:dark;--tt-bg:#0b0e11;--tt-panel:#161a1e;--tt-panel2:#1e2329;--tt-line:#2b3139;--tt-muted:#848e9c;--tt-green:#0ecb81;--tt-red:#f6465d;--tt-blue:#f0b90b}
-html,body{background:#0b0e11!important;color:#eaecef!important;font-family:Inter,Arial,system-ui,sans-serif}
+:root{color-scheme:dark;--tt-bg:#07090c;--tt-panel:#12161c;--tt-panel2:#1e2329;--tt-line:#2b3139;--tt-muted:#8b94a3;--tt-green:#0ecb81;--tt-red:#f6465d;--tt-blue:#22d3ee}
+html,body{background:#07090c!important;color:#eaecef!important;font-family:Inter,Arial,system-ui,sans-serif}
 .tt-shell{max-width:1920px;padding:0 14px 24px;color:#eaecef;font-size:12px}
-.tt-head{min-height:54px;margin:0 -14px 0;padding:8px 16px;background:#161a1e;border-bottom:1px solid #2b3139;align-items:center}
+.tt-head{min-height:54px;margin:0 -14px 0;padding:8px 16px;background:#12161c;border-bottom:1px solid #2b3139;align-items:center}
 .tt-head h1{font-size:17px;font-weight:650;letter-spacing:0;margin:1px 0}
-.tt-head p{font-size:10px;color:#848e9c}
-.tt-kicker{font-size:9px;letter-spacing:1px;color:#f0b90b}
+.tt-head p{font-size:10px;color:#8b94a3}
+.tt-kicker{font-size:9px;letter-spacing:1px;color:#22d3ee}
 .tt-status{font-size:10px}
-.tt-bar,.tt-ticker,.tt-card{background:#161a1e!important;border:1px solid #2b3139!important;border-radius:3px!important;box-shadow:none!important;backdrop-filter:none!important}
+.tt-bar,.tt-ticker,.tt-card{background:#12161c!important;border:1px solid #2b3139!important;border-radius:3px!important;box-shadow:none!important;backdrop-filter:none!important}
 .tt-bar{margin:8px 0;padding:9px 10px;align-items:end}
-.tt-shell label{color:#848e9c;font-size:9px}
-.tt-shell input,.tt-shell select,.tt-shell button{background:#0b0e11;color:#eaecef;border:1px solid #353d46;border-radius:3px;padding:7px 9px;font-size:11px;box-shadow:none!important;transition:border-color .12s ease}
-.tt-shell input:focus,.tt-shell select:focus{outline:0;border-color:#f0b90b}
-.tt-shell button:hover:not(:disabled){border-color:#f0b90b;color:#f0b90b}
-.tt-btn{background:#f0b90b!important;border-color:#f0b90b!important;color:#111!important;border-radius:3px!important;font-weight:700}
+.tt-shell label{color:#8b94a3;font-size:9px}
+.tt-shell input,.tt-shell select,.tt-shell button{background:#07090c;color:#eaecef;border:1px solid #353d46;border-radius:3px;padding:7px 9px;font-size:11px;box-shadow:none!important;transition:border-color .12s ease}
+.tt-shell input:focus,.tt-shell select:focus{outline:0;border-color:#22d3ee}
+.tt-shell button:hover:not(:disabled){border-color:#22d3ee;color:#22d3ee}
+.tt-btn{background:#22d3ee!important;border-color:#22d3ee!important;color:#111!important;border-radius:3px!important;font-weight:700}
 .tt-ticker{padding:9px 11px;margin:0 0 8px;gap:8px}
-.tt-ticker span,.tt-card-head small,.tt-stats small,.tt-stats span{color:#848e9c}
+.tt-ticker span,.tt-card-head small,.tt-stats small,.tt-stats span{color:#8b94a3}
 .tt-last strong{font-size:22px;font-weight:650}
 .tt-card{padding:10px}
 .tt-card-head{margin-bottom:8px}
 .tt-card-head h2{font-size:12px;font-weight:650}
 .tt-work{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:8px;align-items:start;margin:8px 0}
 .tt-chart-card{min-width:0}
-.tt-chart{height:clamp(420px,56vh,600px);min-height:380px;max-height:600px;background:#0b0e11;border:0;border-radius:0}
-.tt-chart-card{background:#161a1e!important;border-color:#2b3139!important;padding:0}
+.tt-chart{height:clamp(420px,56vh,600px);min-height:380px;max-height:600px;background:#07090c;border:0;border-radius:0}
+.tt-chart-card{background:#12161c!important;border-color:#2b3139!important;padding:0}
 .tt-chart-card>.tt-card-head{padding:10px 10px 0}
 .tt-chart-card>.tt-foot{padding:7px 10px 8px;border-top:1px solid #2b3139}
 .tt-ticket{display:flex;flex-direction:column;gap:8px;position:sticky;top:8px;min-width:0}
@@ -44,21 +44,21 @@ html,body{background:#0b0e11!important;color:#eaecef!important;font-family:Inter
 .tt-side .active[data-side=buy]{background:#0ecb81!important;border-color:#0ecb81!important;color:#07130e!important}
 .tt-side .active[data-side=sell]{background:#f6465d!important;border-color:#f6465d!important;color:#fff!important}
 .tt-note{background:#242019;border:1px solid #5a4a22;border-radius:3px;color:#d9bd72}
-.tt-plan{background:#0b0e11;border:1px solid #2b3139;border-radius:3px}
+.tt-plan{background:#07090c;border:1px solid #2b3139;border-radius:3px}
 .tt-tabs{border-color:#2b3139}
-.tt-tabs button.active{border-bottom-color:#f0b90b;color:#f0b90b}
+.tt-tabs button.active{border-bottom-color:#22d3ee;color:#22d3ee}
 .tt-stats>div,.tt-inst-block,.tt-liq-metric,.tt-flow-metric,.tt-deep-panel,.tt-multi-pane{background:#0f1317!important;border:1px solid #2b3139!important;border-radius:3px!important;box-shadow:none!important}
 .tt-signal,.tt-chart-interpretation,.tt-institutional,.tt-liquidity-fvg,.tt-orderflow{margin:8px 0}
 .tt-signal-grid,.tt-inst-grid,.tt-liq-grid,.tt-flow-grid{gap:6px}
 .tt-signal-grid>div{background:#0f1317;border:1px solid #2b3139;border-radius:3px;padding:8px}
-.tt-multi-grid{gap:4px;background:#0b0e11}
+.tt-multi-grid{gap:4px;background:#07090c}
 .tt-multi-pane{padding:8px}
-.tt-multi-pane h3{font-size:9px;color:#848e9c}
+.tt-multi-pane h3{font-size:9px;color:#8b94a3}
 .tt-trades{max-height:320px}
 .tt-trade{border-bottom:1px solid #20262d}
-.tt-disclaimer,.tt-foot,.tt-inst-list,.tt-flow-detail{color:#848e9c}
+.tt-disclaimer,.tt-foot,.tt-inst-list,.tt-flow-detail{color:#8b94a3}
 .tt-institutional-actions button,.tt-tools button{border-radius:3px}
-.tt-tools button.on{background:#292317;border-color:#f0b90b;color:#f0b90b}
+.tt-tools button.on{background:#292317;border-color:#22d3ee;color:#22d3ee}
 .tt-structure>div{background:#0f1317;border:1px solid #2b3139;border-radius:3px}
 @media(max-width:1100px){.tt-work{grid-template-columns:minmax(0,1fr) 270px}.tt-chart{height:480px;min-height:360px}}
 @media(max-width:760px){.tt-shell{padding:0 8px 18px}.tt-head{margin:0 -8px;padding:8px 10px}.tt-work{grid-template-columns:1fr}.tt-ticket{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}.tt-ticket .tt-card-head,.tt-side,.tt-note,.tt-plan,.tt-ticket>a{grid-column:1/-1}.tt-chart{height:420px;min-height:320px}.tt-bar{gap:8px}.tt-selectors{gap:6px}.tt-ticker{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -74,10 +74,10 @@ html,body{background:#0b0e11!important;color:#eaecef!important;font-family:Inter
 
 
 /* User-adjustable chart dimensions: responsive, parent-width constrained, and native wheel/pinch zoom enabled. */
-.tt-chart-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;align-items:end;padding:9px 12px;background:#0b0e11;border-top:1px solid #2b3139;border-bottom:1px solid #2b3139}
-.tt-chart-controls label{display:grid;gap:4px;min-width:0;color:#848e9c;font-size:10px}
-.tt-chart-controls input{width:100%;min-width:0;padding:0;accent-color:#f0b90b}
-.tt-chart-controls output{color:#f0b90b;font-variant-numeric:tabular-nums}
+.tt-chart-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;align-items:end;padding:9px 12px;background:#07090c;border-top:1px solid #2b3139;border-bottom:1px solid #2b3139}
+.tt-chart-controls label{display:grid;gap:4px;min-width:0;color:#8b94a3;font-size:10px}
+.tt-chart-controls input{width:100%;min-width:0;padding:0;accent-color:#22d3ee}
+.tt-chart-controls output{color:#22d3ee;font-variant-numeric:tabular-nums}
 .tt-chart-controls button{white-space:nowrap}
 .tt-chart,.tt-chart-card{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
 .tt-chart-card{overflow:hidden}

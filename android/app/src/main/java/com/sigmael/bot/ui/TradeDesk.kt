@@ -59,13 +59,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-private val Panel = Color(0xFF101E30)
-private val Raised = Color(0xFF16283D)
-private val Muted = Color(0xFF91A5BC)
-private val Accent = Color(0xFFFFC857)
-private val Positive = Color(0xFF49D6A2)
-private val Negative = Color(0xFFFF7B83)
-private val Ink = Color(0xFF07111F)
+private val Panel = Color(0xFF12161C)
+private val Raised = Color(0xFF1A2029)
+private val Muted = Color(0xFF8B94A3)
+private val Accent = Color(0xFF22D3EE)
+private val Positive = Color(0xFF0ECB81)
+private val Negative = Color(0xFFF6465D)
+private val Ink = Color(0xFF07090C)
 
 private sealed interface Pending {
     data class Order(val ticket: OrderTicket) : Pending

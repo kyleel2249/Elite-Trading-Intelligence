@@ -69,12 +69,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
-private val Ink = Color(0xFF07111F)
-private val Panel = Color(0xFF101E30)
-private val PanelRaised = Color(0xFF16283D)
-private val Muted = Color(0xFF91A5BC)
-private val Accent = Color(0xFFFFC857)
-private val Positive = Color(0xFF49D6A2)
+private val Ink = Color(0xFF07090C)
+private val Panel = Color(0xFF12161C)
+private val PanelRaised = Color(0xFF1A2029)
+private val Muted = Color(0xFF8B94A3)
+private val Accent = Color(0xFF22D3EE)
+private val Positive = Color(0xFF0ECB81)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -259,7 +259,7 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
     if (council == null) {
         InfoCard("Live council analysis unavailable", dashboard?.warnings?.firstOrNull { it.contains("council", true) } ?: connection.detail)
     } else {
-        val actionColor = if (council.action == "BUY") Positive else if (council.action == "SELL") Color(0xFFFF8294) else Accent
+        val actionColor = if (council.action == "BUY") Positive else if (council.action == "SELL") Color(0xFFF6465D) else Color(0xFFF59E0B)
         InfoCard("SERVER COUNCIL · ${council.action}", "Heuristic confidence: ${(council.confidence * 100).toInt()}% · informational only")
         if (council.vetoedBy != null) InfoCard("Risk / governance veto", council.vetoedBy)
         if (council.rationale.isNotEmpty()) InfoCard("Commander rationale", council.rationale.joinToString("\n"))
@@ -402,7 +402,7 @@ private fun MarketPanel(dashboard: NativeDashboard?) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(formatPrice(ticker.lastPrice), fontSize = 27.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     Spacer(Modifier.width(10.dp))
-                    Text(String.format(java.util.Locale.US, "%+.2f%%", ticker.priceChangePercent), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (ticker.priceChangePercent >= 0) Positive else Color(0xFFFF7B83))
+                    Text(String.format(java.util.Locale.US, "%+.2f%%", ticker.priceChangePercent), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (ticker.priceChangePercent >= 0) Positive else Color(0xFFF6465D))
                 }
                 Spacer(Modifier.height(10.dp))
                 if (!dashboard?.candles.isNullOrEmpty()) MarketSparkline(dashboard!!.candles)
