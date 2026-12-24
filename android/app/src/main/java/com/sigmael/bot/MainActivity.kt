@@ -146,6 +146,7 @@ private fun SigmaelApp() {
 
     var showCommand by remember { mutableStateOf(true) }
     var showIntelligence by remember { mutableStateOf(true) }
+    var pdfReports by remember { mutableStateOf(false) }
     MaterialTheme(colorScheme = darkColorScheme(
         primary = Accent, secondary = Positive, background = Ink, surface = Panel,
         onPrimary = Ink, onBackground = Color.White, onSurface = Color.White
@@ -178,15 +179,19 @@ private fun SigmaelApp() {
                 }
             } else if (selected == Destination.REPORTS && showIntelligence) {
                 Column(Modifier.fillMaxSize().padding(padding)) {
-                    TextButton(onClick = { showIntelligence = false }) { Text("Data quality reports", color = Accent) }
-                    CommandCentre(Modifier.fillMaxWidth().weight(1f), "/trade-intelligence")
+                    Row {
+                        TextButton(onClick = { pdfReports = false }) { Text("Intelligence", color = if (pdfReports) Muted else Accent) }
+                        TextButton(onClick = { pdfReports = true }) { Text("PDF reports", color = if (pdfReports) Accent else Muted) }
+                        TextButton(onClick = { showIntelligence = false }) { Text("Data quality", color = Muted) }
+                    }
+                    androidx.compose.runtime.key(pdfReports) { CommandCentre(Modifier.fillMaxWidth().weight(1f), if (pdfReports) "/trade-reports" else "/trade-intelligence") }
                 }
             } else Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp)) {
                 when (selected) {
                     Destination.HOME -> HomeScreen(connection, checking, dashboard) { refresh() }
                     Destination.TRADE -> { TradeViewSwitch(showCommand) { showCommand = it }; TradeScreen(tradeDesk) }
                     Destination.AGENTS -> AgentsScreen(connection, dashboard)
-                    Destination.REPORTS -> { TextButton(onClick = { showIntelligence = true }) { Text("Trade intelligence", color = Accent) }; ReportsScreen(dashboard) }
+                    Destination.REPORTS -> { TextButton(onClick = { showIntelligence = true }) { Text("Trade intelligence and PDF reports", color = Accent) }; ReportsScreen(dashboard) }
                 }
             }
         }

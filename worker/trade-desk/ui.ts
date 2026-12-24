@@ -36,7 +36,7 @@ function paintLeverage(){var min=limits?limits.minLever:1,max=limits?limits.maxL
 async function loadLimits(){var s=active;limits=null;paintLeverage();try{var l=await call("/api/trade-desk/limits?symbol="+s);if(s===active){limits=l;paintLeverage()}}catch(e){}}
 function setLeverage(v){v=Math.floor(Number(v));if(!(v>=1))return;if(limits)v=Math.min(limits.maxLever,Math.max(limits.minLever,v));leverage=v;paintLeverage();save()}
 var box=document.createElement("section");box.className="td";box.id="trade-desk";
-box.innerHTML='<h2>Order entry &amp; auto-trade</h2><a href="/trade-intelligence" style="color:#22d3ee">Why did the agents trade or pass? Open trade intelligence</a>'
+box.innerHTML='<h2>Order entry &amp; auto-trade</h2><a href="/trade-intelligence" style="color:#22d3ee">Why did the agents trade or pass? Open trade intelligence</a><a href="/trade-reports" style="color:#22d3ee">Download PDF trade reports</a>'
 +'<div class="td-row"><button id="td-demo" class="on">DEMO</button><button id="td-live" class="live">LIVE</button></div>'
 +'<div class="td-row"><input id="td-add" list="td-list" placeholder="Add pair: XRPUSDT, EUR/USD, XAUUSD, CL" aria-label="Add trading pair"><datalist id="td-list"></datalist><button id="td-add-btn">Add pair</button></div><p id="td-add-note" class="td-out" role="status"></p><div id="td-pairs" class="td-chips"></div><div id="td-catalog" class="td-group"></div>'
 +'<div class="td-row"><label>Margin mode<select id="td-margin"><option value="isolated">Isolated</option><option value="crossed">Cross</option></select></label><label>Leverage (x)<input id="td-lev" type="number" inputmode="numeric" step="1"></label></div>'

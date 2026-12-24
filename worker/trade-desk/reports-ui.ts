@@ -1,0 +1,13 @@
+import { REPORT_TYPES } from "./reports.ts";
+export const REPORTS_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Trade reports</title><link rel="stylesheet" href="/trade-intelligence.css"></head><body><main>
+<h1>Trade reports</h1><div class="bar"><select id="mode" aria-label="Account"><option value="demo">Demo</option><option value="live">Live</option></select><select id="type" aria-label="Report">${Object.entries(REPORT_TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><input id="date" type="date" aria-label="Last day of period"><select id="days" aria-label="Period length"><option value="1">1 day</option><option value="7">7 days</option><option value="30">30 days</option></select></div>
+<p><select id="ref" aria-label="Trade" hidden style="width:100%"></select></p><button id="go">Download PDF</button><p id="note" role="status">Times and dates are UTC.</p></main><script src="/trade-reports.js"></script></body></html>`;
+export const REPORTS_JS = `(function(){"use strict";
+var $=function(i){return document.getElementById(i)};$("date").value=new Date().toISOString().slice(0,10);
+async function session(){if($("mode").value==="demo")await fetch("/api/auth/session",{method:"POST",headers:{"content-type":"application/json"},body:'{"environment":"paper"}'})}
+function url(t){return "/api/trade-desk/report?mode="+$("mode").value+"&type="+t+"&date="+$("date").value+"&days="+$("days").value}
+async function refs(){var one=$("type").value==="trade";$("ref").hidden=!one;if(!one)return;try{await session();var r=await fetch(url("list"),{cache:"no-store"}),j=await r.json();if(!r.ok)throw new Error(j.message||j.error);
+$("ref").replaceChildren.apply($("ref"),j.trades.map(function(t){var o=document.createElement("option");o.value=t.ref;o.textContent=new Date(t.closedAt).toLocaleString()+" "+t.symbol+" "+(t.net==null?"":t.net.toFixed(2));return o}));$("note").textContent=j.trades.length?"Times and dates are UTC.":"No closed trades yet."}catch(e){$("note").textContent=e.message}}
+$("type").onchange=$("mode").onchange=refs;
+$("go").onclick=async function(){var t=$("type").value;if(t==="trade"&&!$("ref").value){$("note").textContent="Choose a trade first.";return}try{await session();var u=url(t)+(t==="trade"?"&ref="+encodeURIComponent($("ref").value):""),c=await fetch(u+"&check=1"),j=await c.json();if(!c.ok)throw new Error(j.message||j.error);$("note").textContent="Downloading…";location.href=u}catch(e){$("note").textContent="No report: "+e.message}};
+refs()})();`;

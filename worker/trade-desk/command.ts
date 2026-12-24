@@ -1,4 +1,7 @@
 /** Trade page command centre: one snapshot of agents, positions, orders, executions and PnL, plus position close / order cancel. */
+import { buildTextPdf } from "../reports/pdf.ts";
+import { REPORT_TYPES, reportBody } from "./reports.ts";
+import { readRecords } from "./unknown.ts";
 import { collect, listNotes, subscribe, vapid } from "./notifications.ts";
 import { engineHealth, listReports } from "./intelligence.ts";
 import { authenticate, isOperator, rateLimit } from "../auth/session.ts";
@@ -195,6 +198,40 @@ export async function tradeNotifications(request: Request, env: any): Promise<Re
   if (!state || Date.now() - state.at > 60_000) await collect(kv, mode, loadFor(env, mode)).catch(() => undefined);
   const [items, keys] = await Promise.all([listNotes(kv, mode), vapid(kv)]);
   return reply({ items, publicKey: keys.publicKey });
+}
+
+async function stored(kv: any, prefix: string, pages: number, warnings: string[]): Promise<any[]> {
+  const rows: any[] = [];
+  let cursor: string | undefined;
+  for (let i = 0; i < pages; i++) {
+    const page: any = await kv.list({ prefix, limit: 40, ...(cursor ? { cursor } : {}) });
+    rows.push(...(await Promise.all(page.keys.map((k: any) => kv.get(k.name)))).flatMap((raw: any) => JSON.parse(raw || "[]")));
+    if (page.list_complete !== false) return rows;
+    cursor = page.cursor;
+  }
+  warnings.push(`only the newest ${pages * 40} stored entries of one evidence list were read`);
+  return rows;
+}
+
+export async function tradeReport(request: Request, env: any): Promise<Response> {
+  if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
+  const auth = await authenticate(request, env), q = new URL(request.url).searchParams, mode = q.get("mode") === "live" ? "live" : "demo", kv = env.ETI_EXECUTION_LOG;
+  if (!isOperator(auth) && (mode === "live" || (!auth.open && !auth.scopes.has("paper")))) return reply({ error: "unauthorized", message: mode === "live" ? "Sign in on the trade page to download live reports." : "Start a demo session to download demo reports." }, 401);
+  if (!kv?.list) return reply({ error: "audit_log_not_configured", message: "The audit log is not configured." }, 503);
+  const type = q.get("type") ?? "daily", date = q.get("date") || new Date().toISOString().slice(0, 10), end = Date.parse(date + "T00:00:00Z") + 86_400_000;
+  if (type !== "list" && !Object.hasOwn(REPORT_TYPES, type)) return reply({ error: "unknown_report_type" }, 400);
+  if (!Number.isFinite(end)) return reply({ error: "invalid_date" }, 400);
+  if (q.get("check")) return reply({ ok: true });
+  const history = await tradeHistory(env, mode);
+  if (type === "list") return reply({ trades: history.trades.slice(0, 200) });
+  if (type === "trade" && !history.trades.some((t) => t.ref === q.get("ref"))) return reply({ error: "trade_not_found" }, 404);
+  const warnings = [...history.warnings], days = Math.min(30, Math.max(1, Number(q.get("days")) || 1));
+  const decisions = type === "rejected" || type === "reconciliation" ? [] : await stored(kv, `intel:${mode}:trade:`, 5, warnings);
+  const rejected = type === "rejected" ? await stored(kv, `intel:${mode}:cycle:`, 10, warnings) : [];
+  const records = type === "reconciliation" ? (await readRecords(kv).catch(() => { warnings.push("order records could not be read"); return []; })).map((r) => r.record).filter((r: any) => (r.mode === "live") === (mode === "live")) : [];
+  const body = reportBody({ type, from: end - days * 86_400_000, to: end, ref: q.get("ref") ?? undefined, trades: history.trades, decisions, rejected, records, warnings });
+  const pdf = buildTextPdf(`Sigmael ${REPORT_TYPES[type]} (${mode.toUpperCase()})`, body);
+  return new Response(pdf as any, { headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="sigmael-${type}-${mode}-${date}.pdf"`, "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 }
 
 export async function commandCentre(request: Request, env: any): Promise<Response> {
