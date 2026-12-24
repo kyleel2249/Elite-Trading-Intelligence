@@ -10,6 +10,7 @@ import { INTELLIGENCE_CSS, INTELLIGENCE_HTML, INTELLIGENCE_JS } from "./trade-de
 import { REPORTS_HTML, REPORTS_JS } from "./trade-desk/reports-ui.ts";
 import { NOTIFY_JS } from "./trade-desk/notifications-ui.ts";
 import { collectAlerts, commandCentre, tradeIntelligence, tradeNotifications, tradeReport } from "./trade-desk/command.ts";
+import { sessionsTick, syncSession } from "./trade-desk/sessions.ts";
 import { COMMAND_CSS, COMMAND_JS } from "./trade-desk/command-ui.ts";
 import { blockedSymbols, marketStatus } from "./trade-desk/market-status.ts";
 import { CONTROL_KEY, liveBlockers, overrides, parseControl, readControl, styleForCron } from "./trade-desk/control.ts";
@@ -25,6 +26,12 @@ async function refusePairs(control: { mode: string; symbols: string[] }): Promis
   if (blocked?.length) return reply({ error: "instrument_unavailable", message: "Not tradable on Bitget USDT-M right now: " + blocked.join(", ") + ". Remove or replace these pairs.", symbols: blocked }, 409);
   if (!blocked && control.mode === "live") return reply({ error: "instruments_unverified", message: "Bitget's contract list cannot be read, so live pairs cannot be verified. Try again shortly." }, 503);
   return null;
+}
+
+/** Saves the switch and records the session boundary. A tracking failure never blocks a start or stop. */
+async function saveControl(kv: any, control: any) {
+  await kv.put(CONTROL_KEY, JSON.stringify(control));
+  await syncSession(kv, control).catch((e) => console.error("session", e instanceof Error ? e.message : e));
 }
 
 async function autotrade(request: Request, env: any): Promise<Response> {
@@ -56,7 +63,7 @@ async function autotrade(request: Request, env: any): Promise<Response> {
   if (body?.action === "stop") {
     const previous = await readControl(kv);
     const control = { enabled: false, mode: previous?.mode ?? "demo", symbols: previous?.symbols ?? ["BTCUSDT"], styles: previous?.styles ?? ["day_trading"], leverage: previous?.leverage ?? 1, marginMode: previous?.marginMode ?? "isolated", updatedAt: new Date().toISOString() };
-    await kv.put(CONTROL_KEY, JSON.stringify(control));
+    await saveControl(kv, control);
     return reply({ ok: true, control });
   }
   if (body?.action === "sync") {
@@ -67,7 +74,7 @@ async function autotrade(request: Request, env: any): Promise<Response> {
     if (!control) return reply({ error: "invalid_settings", message: "Keep at least one pair and one style." }, 400);
     const refused = await refusePairs(control);
     if (refused) return refused;
-    await kv.put(CONTROL_KEY, JSON.stringify(control));
+    await saveControl(kv, control);
     return reply({ ok: true, control });
   }
   if (body?.action !== "start" && body?.action !== "run") return reply({ error: "invalid_action" }, 400);
@@ -81,7 +88,7 @@ async function autotrade(request: Request, env: any): Promise<Response> {
   const refused = await refusePairs(control);
   if (refused) return refused;
   if (body.action === "start") {
-    await kv.put(CONTROL_KEY, JSON.stringify(control));
+    await saveControl(kv, control);
     return reply({ ok: true, control });
   }
   // "run" executes one immediate cycle per style with these settings; it does not change the saved schedule.
@@ -133,6 +140,7 @@ export default {
     const style = styleForCron(event.cron), kv = full(env).ETI_EXECUTION_LOG;
     if (!style || !kv) return main.scheduled(event, env, ctx);
     if (event.cron === "* * * * *") ctx.waitUntil(collectAlerts(full(env)));
+    if (event.cron === "* * * * *") ctx.waitUntil(sessionsTick(full(env)).catch((e) => console.error("session", e instanceof Error ? e.message : e)));
     const off = { ...env, ETI_AGENT_AUTOPILOT_ENABLED: "false" };
     let control = null;
     try { control = await readControl(kv, true); }

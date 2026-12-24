@@ -210,7 +210,7 @@ private fun SigmaelApp() {
                 Column(Modifier.fillMaxSize().padding(padding)) {
                     Row {
                         TextButton(onClick = { pdfReports = false }) { Text("Intelligence", color = if (pdfReports) Muted else Accent) }
-                        TextButton(onClick = { pdfReports = true }) { Text("PDF reports", color = if (pdfReports) Accent else Muted) }
+                        TextButton(onClick = { pdfReports = true }) { Text("Session PDFs", color = if (pdfReports) Accent else Muted) }
                         TextButton(onClick = { showIntelligence = false }) { Text("Data quality", color = Muted) }
                     }
                     androidx.compose.runtime.key(pdfReports) { CommandCentre(Modifier.fillMaxWidth().weight(1f), if (pdfReports) "/trade-reports" else "/trade-intelligence") }
@@ -220,7 +220,7 @@ private fun SigmaelApp() {
                     Destination.HOME -> HomeScreen(connection, checking, dashboard) { refresh() }
                     Destination.TRADE -> Unit // drawn above with its own tabs
                     Destination.AGENTS -> AgentsScreen(connection, dashboard)
-                    Destination.REPORTS -> { TextButton(onClick = { showIntelligence = true }) { Text("Trade intelligence and PDF reports", color = Accent) }; ReportsScreen(dashboard) }
+                    Destination.REPORTS -> { TextButton(onClick = { showIntelligence = true }) { Text("Trade intelligence and session PDF reports", color = Accent) }; ReportsScreen(dashboard) }
                 }
             }
         }

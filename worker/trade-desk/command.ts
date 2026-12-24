@@ -2,6 +2,7 @@
 import { buildTextPdf } from "../reports/pdf.ts";
 import { REPORT_TYPES, reportBody } from "./reports.ts";
 import { readRecords } from "./unknown.ts";
+import { listSessions, sessionReport } from "./sessions.ts";
 import { actionId, audited, newestKeys, oneAtATime } from "./guard.ts";
 import { collect, listNotes, subscribe, vapid } from "./notifications.ts";
 import { engineHealth, listReports } from "./intelligence.ts";
@@ -236,9 +237,15 @@ export async function tradeReport(request: Request, env: any): Promise<Response>
   if (!isOperator(auth) && (mode === "live" || (!auth.open && !auth.scopes.has("paper")))) return reply({ error: "unauthorized", message: mode === "live" ? "Sign in on the trade page to download live reports." : "Start a demo session to download demo reports." }, 401);
   if (!kv?.list) return reply({ error: "audit_log_not_configured", message: "The audit log is not configured." }, 503);
   const type = q.get("type") ?? "daily", date = q.get("date") || new Date().toISOString().slice(0, 10), end = Date.parse(date + "T00:00:00Z") + 86_400_000;
-  if (type !== "list" && !Object.hasOwn(REPORT_TYPES, type)) return reply({ error: "unknown_report_type" }, 400);
+  if (!["list", "session", "session_list"].includes(type) && !Object.hasOwn(REPORT_TYPES, type)) return reply({ error: "unknown_report_type" }, 400);
   if (!Number.isFinite(end)) return reply({ error: "invalid_date" }, 400);
   if (q.get("check")) return reply({ ok: true });
+  const download = (title: string, text: string, name: string) => new Response(buildTextPdf(title, text) as any, { headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="${name}.pdf"`, "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+  if (type === "session_list") return reply({ sessions: await listSessions(env, mode) });
+  if (type === "session") {
+    const id = q.get("ref") ?? "", text = /^(run|day)-[0-9TZ:.-]{10,30}$/.test(id) ? await sessionReport(env, mode, id) : null;
+    return text ? download(`Sigmael session report (${mode.toUpperCase()})`, text, `sigmael-session-${mode}-${id.replace(/[^0-9A-Za-z-]/g, "")}`) : reply({ error: "session_not_found", message: "Nothing is recorded for that session." }, 404);
+  }
   const history = await tradeHistory(env, mode);
   if (type === "list") return reply({ trades: history.trades.slice(0, 200) });
   if (type === "trade" && !history.trades.some((t) => t.ref === q.get("ref"))) return reply({ error: "trade_not_found" }, 404);

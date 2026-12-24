@@ -15,7 +15,7 @@ export function inSession(at: number, name: keyof typeof SESSIONS): boolean {
 const when = (t: unknown) => (t && Number.isFinite(new Date(t as any).getTime()) ? new Date(t as any).toISOString().replace("T", " ").slice(0, 19) + " UTC" : "not recorded");
 const val = (v: unknown) => (v === null || v === undefined || v === "" ? "not recorded" : String(v));
 const cash = (v: number | null) => (v === null ? "not recorded" : v.toFixed(4));
-const isStyle = (t: Trade, style: string) => t.strategy === style || t.agent === (style === "scalping" ? "Scalping bot" : "Day trading bot");
+export const isStyle = (t: Trade, style: string) => t.strategy === style || t.agent === (style === "scalping" ? "Scalping bot" : "Day trading bot");
 
 export function totals(trades: Trade[]): string {
   const known = trades.filter((t) => t.net !== null), wins = known.filter((t) => t.net! > 0), losses = known.filter((t) => t.net! < 0);

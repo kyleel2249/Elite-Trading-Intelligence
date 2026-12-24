@@ -446,3 +446,7 @@ Scheduled and on-demand agents are trusted in-process (`worker/auth/internal.ts`
 ## Open trading
 
 `ETI_OPEN_TRADING=true` (the default) lets anyone trade, live or demo, without signing in. Backup, user management and key rotation stay protected. Public live orders are limited so a stranger cannot empty the exchange account: `ETI_PUBLIC_MAX_NOTIONAL_USDT` (100), `ETI_PUBLIC_MAX_LEVERAGE` (3) and `ETI_PUBLIC_MAX_LIVE_ORDERS_PER_DAY` (20). Raise them as Worker variables if you accept the risk. Agents are not limited by these. Set `ETI_OPEN_TRADING=false` to require authorisation again; `ETI_KILL_SWITCH=true` stops all trading.
+
+## Session PDF reports
+
+Reports page (`/trade-reports`, Android: Reports > Session PDFs): one PDF per demo or live session with every report and log. A session is an auto-trade run from Start to Stop, split at UTC midnight; other activity is grouped by UTC day. Finished sessions are saved by the minute cron about 5 minutes after they end. Days before this feature can only include records that have not expired.
