@@ -174,9 +174,9 @@ test("environment isolation: internal paper and exchange-testnet sessions remain
 test("live trading requires the assigned agent and Bitget gates; legacy live switches do not enable it", async () => {
   reset(); const env = mkEnv({ ...SECRETS, ETI_LIVE_TRADING_ENABLED: "true" }); const paper = await session(env, "paper");
   const live = order({ broker: "bitget", strategyId: "intraday", liveConfirmed: true,
-    executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" } });
+    executionSource: { actorType: "manual_user", actorId: "operator", sourceName: "manual operator" } });
   const sessionAttempt = await exec(env, live, hdr(paper.cookies), "/api/orders/live");
-  assert.ok([423, 503].includes(sessionAttempt.r.status));
+  assert.equal(sessionAttempt.r.status, 403, "a normal session cannot impersonate a trusted agent or operator");
   const master = await exec(env, live, hdr({}, { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN }), "/api/orders/live");
   assert.ok([423, 503].includes(master.r.status), "the old ETI_LIVE_TRADING_ENABLED flag cannot enable Bitget live trading");
   const wrongAgent = await exec(env, { ...live, executionSource: { actorType: "automation", actorId: "legacy-agent", sourceName: "legacy" } }, hdr({}, { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN }), "/api/orders/live");
