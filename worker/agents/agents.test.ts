@@ -217,7 +217,7 @@ test("routes: dashboard, roster, providers feed agents, auth, and structural vet
     assert.ok(disabledAuto.blockedReasons.includes("autopilot_disabled"));
     const heartbeat = { status: "started", cron: "*/15 * * * *", at: new Date().toISOString(), mode: "internal_paper_only", liveOrdersAllowed: false };
     const autoEnv: any = {
-      ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_EXECUTION_TOKEN: env.ETI_EXECUTION_TOKEN,
+      ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_EXECUTION_TOKEN: env.ETI_EXECUTION_TOKEN, ETI_AGENT_DB: {},
       ETI_EXECUTION_LOG: { get: async (key: string) => key === "agent-autopilot:heartbeat" ? JSON.stringify(heartbeat) : null },
     };
     const readyAuto: any = await (await app.fetch(new Request("https://e.test/api/agents/autopilot"), autoEnv)).json();
