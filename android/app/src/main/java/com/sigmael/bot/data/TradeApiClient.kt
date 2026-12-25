@@ -37,6 +37,7 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
     private val origin = URL(base).let { it.protocol + "://" + it.authority }
     private val random = SecureRandom()
     @Volatile private var paperCookie: String? = null
+    @Volatile private var paperSessionCreatedAt: Long = 0L
     @Volatile var leverage = 1
     @Volatile var marginMode = "isolated"
     /** Set when this phone holds its own Bitget keys; returns null while phone-direct is off. */
@@ -165,11 +166,13 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
     }
 
     private fun session(): String {
-        paperCookie?.let { return it }
+        val now = System.currentTimeMillis()
+        paperCookie?.takeIf { now - paperSessionCreatedAt < 8 * 60_000L }?.let { return it }
         val reply = request("/api/auth/session", JSONObject().put("environment", "testnet"))
         val cookie = reply.cookies.joinToString("; ") { it.substringBefore(';') }
         if (!reply.ok || cookie.isEmpty()) throw TradeException("Bitget Demo session refused: " + reply.error())
         paperCookie = cookie
+        paperSessionCreatedAt = now
         return cookie
     }
 
