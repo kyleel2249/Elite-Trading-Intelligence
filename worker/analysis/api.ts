@@ -12,8 +12,7 @@ import { TIMEFRAMES as ALGO_TFS, type Timeframe as AlgoTf } from "../algo/timefr
 import { fetchCurrencyMacro, fetchDollarTrend, fetchStockFundamentals, SourceError, type AnalysisEnv, type FetchFn } from "./fundamental-sources.ts";
 import { cryptoFundamentals, fundamentalUnavailable, fxFundamentals, stockFundamentals } from "./fundamental.ts";
 import { fetchNews, filterBySubject, subjectAliases, type NewsItem } from "./news-feeds.ts";
-import { assessSentiment, assessSentimentWithAi, type AssessOpts } from "./sentiment.ts";
-import type { AiEnv } from "./sentiment-ai.ts";
+import { assessSentiment, type AssessOpts } from "./sentiment.ts";
 import { closedCandles, slimTimeframe, MTF_TIMEFRAMES, multiTimeframeAnalysis, oneMinuteAppropriate, PROVIDER_INTERVAL, type MtfStrategy, type MtfTimeframe } from "./mtf.ts";
 import { isFullAnalysis, technicalAnalysis } from "./technical.ts";
 import { centralIntelligence } from "./intelligence.ts";
@@ -34,7 +33,7 @@ import { planOf, resolveDetail, type PlanEnv } from "./plan.ts";
 import { loadEvents, relevant, currenciesOf, type EventsEnv, type MarketEvent } from "../readiness/events.ts";
 import { inferAssetClass, type AssetClass, type EngineReport } from "./types.ts";
 
-export type AnalysisApiEnv = MarketEnv & AnalysisEnv & EventsEnv & PlanEnv & AiEnv & { ETI_EXECUTION_LOG?: KVLike; ETI_PORTFOLIO_DB?: D1Like };
+export type AnalysisApiEnv = MarketEnv & AnalysisEnv & EventsEnv & PlanEnv & { ETI_EXECUTION_LOG?: KVLike; ETI_PORTFOLIO_DB?: D1Like };
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "*", "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "content-type" };
 const reply = (body: unknown, status = 200, extra: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { ...HEADERS, ...extra } });
 export const STRATEGIES: MtfStrategy[] = ["scalp", "intraday", "swing", "position"];
@@ -161,7 +160,7 @@ export function sentimentOpts(symbol: string, cls: AssetClass): AssessOpts {
 async function loadNews(symbol: string, cls: AssetClass, env: AnalysisApiEnv, now: number, maxItems = 500) {
   const n = await cached("news:all", 300, () => fetchNews(env, fetchFn, now), r => r.items.length > 0), items = filterBySubject(n.items, subjectAliases(symbol, cls)).sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)).slice(0, maxItems);
   const failures = n.feeds.filter(f => f.status === "failed").map(f => `${f.feed}: ${f.error}`);
-  return { assessment: await assessSentimentWithAi(symbol, items, now, { ...sentimentOpts(symbol, cls), feedFailures: failures }, env, { maxItems: planOf(env).aiMaxItems, memo: cached }), feeds: n.feeds, scanned: n.items.length, rejectedAtSource: n.rejected.length };
+  return { assessment: await assessSentiment(symbol, items, now, { ...sentimentOpts(symbol, cls), feedFailures: failures }), feeds: n.feeds, scanned: n.items.length, rejectedAtSource: n.rejected.length };
 }
 
 export async function handleAnalysis(req: Request, env: AnalysisApiEnv): Promise<Response> {
@@ -170,7 +169,7 @@ export async function handleAnalysis(req: Request, env: AnalysisApiEnv): Promise
   if (req.method !== "GET" && req.method !== "POST") return reply({ error: "method_not_allowed", note: "Analytical endpoints only; they cannot place orders." }, 405);
   const limits0 = planOf(env);
   if (path === "/api/analysis") return reply({ service: "ETI analysis engine", endpoints: ["/api/analysis/technical", "/api/analysis/mtf", "/api/analysis/liquidity-fvg", "/api/analysis/fvg-precision", "/api/analysis/fundamental", "/api/analysis/news", "/api/analysis/intelligence", "/api/analysis/calibrate", "/api/analysis/institutional", "/api/analysis/fvg", "/api/analysis/smc", "/api/analysis/orderflow", "/api/analysis/volume-profile", "/api/analysis/confluence", "/api/analysis/signal-intel"], methods: "GET fetches data server-side (crypto candles via exchange providers); POST analyses data you supply", strategies: STRATEGIES, timeframes: MTF_TIMEFRAMES,
-    plan: { plan: limits0.plan, defaultDetail: limits0.defaultDetail, fullDetailAllowed: limits0.allowFullDetail, maxCandlesPerTimeframe: limits0.maxCandles, calibrationAllowed: limits0.calibrateAllowed, maxNewsItems: limits0.maxNewsItems }, configured: { SENTIMENT_AI: String(env.SENTIMENT_AI ?? "").toLowerCase() === "on" && !!env.AI, TOKENOMIST_API_KEY: !!env.TOKENOMIST_API_KEY, GITHUB_TOKEN: !!env.GITHUB_TOKEN, CRYPTO_PROFILES_JSON: !!env.CRYPTO_PROFILES_JSON, institutionalDb: !!env.ETI_PORTFOLIO_DB, FRED_API_KEY: !!env.FRED_API_KEY, SEC_USER_AGENT: !!env.SEC_USER_AGENT, COINGECKO_API_KEY: !!env.COINGECKO_API_KEY, NEWS_FEEDS_JSON: !!env.NEWS_FEEDS_JSON }, submitsOrder: false });
+    plan: { plan: limits0.plan, defaultDetail: limits0.defaultDetail, fullDetailAllowed: limits0.allowFullDetail, maxCandlesPerTimeframe: limits0.maxCandles, calibrationAllowed: limits0.calibrateAllowed, maxNewsItems: limits0.maxNewsItems }, configured: { TOKENOMIST_API_KEY: !!env.TOKENOMIST_API_KEY, GITHUB_TOKEN: !!env.GITHUB_TOKEN, CRYPTO_PROFILES_JSON: !!env.CRYPTO_PROFILES_JSON, institutionalDb: !!env.ETI_PORTFOLIO_DB, FRED_API_KEY: !!env.FRED_API_KEY, SEC_USER_AGENT: !!env.SEC_USER_AGENT, COINGECKO_API_KEY: !!env.COINGECKO_API_KEY, NEWS_FEEDS_JSON: !!env.NEWS_FEEDS_JSON }, submitsOrder: false });
   const ip = req.headers.get("cf-connecting-ip") ?? "unknown", cost = path.endsWith("/intelligence") ? 6 : path.endsWith("/calibrate") ? 8 : (path.endsWith("/confluence") || path.endsWith("/fvg-precision") || path.endsWith("/liquidity-fvg")) ? 6 : (path.endsWith("/orderflow") || path.endsWith("/signal-intel")) ? 5 : path.endsWith("/volume-profile") ? 4 : path.endsWith("/mtf") ? 4 : (path.endsWith("/fvg") || path.endsWith("/smc")) ? 3 : 2, wait = rateLimited(ip, cost, now);
   if (wait !== null) return reply({ error: "rate_limited", retryAfterSeconds: wait }, 429, { "retry-after": String(wait) });
   const post = req.method === "POST", limits = planOf(env);
@@ -583,7 +582,7 @@ export async function handleAnalysis(req: Request, env: AnalysisApiEnv): Promise
       } else tasks.push(loadFundamental(symbol, cls, env, now).then(r => { fundamental = r.report; fundNotes = r.notes; setup = r.setup; if (r.report.status === "unavailable") fundMissing = r.report.warnings[0]; }));
       if (post && Array.isArray(body.news)) {
         if (body.news.length > MAX_NEWS_ITEMS) return reply({ error: "too_many_news_items", max: MAX_NEWS_ITEMS }, 400);
-        sentiment = await assessSentimentWithAi(symbol, cap(body.news as NewsItem[], limits.maxNewsItems), now, sentimentOpts(symbol, cls), env, { maxItems: limits.aiMaxItems, memo: cached });
+        sentiment = await assessSentiment(symbol, cap(body.news as NewsItem[], limits.maxNewsItems), now, sentimentOpts(symbol, cls));
       } else tasks.push(loadNews(symbol, cls, env, now, limits.maxNewsItems).then(r => { sentiment = r.assessment; feeds = r.feeds; }).catch(e => { sentMissing = `News ingestion failed: ${e instanceof Error ? e.message : "error"}`; }));
       await Promise.all(tasks);
       let omni = null as ReturnType<typeof runOmnisignal> | null;
@@ -622,7 +621,7 @@ export async function handleAnalysis(req: Request, env: AnalysisApiEnv): Promise
       return reply({ symbol, ...calibrateTechnical(rows, { timeframe: tf, horizon, maxSamples, detail: "lite" }), note: "Technical engine only; fundamentals and news have no price-based history to calibrate against." });
     }
     if (path === "/api/analysis/news") {
-      if (post) { if (!Array.isArray(body.items)) return reply({ error: "items_array_required" }, 400); if (body.items.length > MAX_NEWS_ITEMS) return reply({ error: "too_many_news_items", max: MAX_NEWS_ITEMS }, 400); return reply(await assessSentimentWithAi(symbol, cap(body.items as NewsItem[], limits.maxNewsItems), now, sentimentOpts(symbol, cls), env, { maxItems: limits.aiMaxItems, memo: cached })); }
+      if (post) { if (!Array.isArray(body.items)) return reply({ error: "items_array_required" }, 400); if (body.items.length > MAX_NEWS_ITEMS) return reply({ error: "too_many_news_items", max: MAX_NEWS_ITEMS }, 400); return reply(await assessSentiment(symbol, cap(body.items as NewsItem[], limits.maxNewsItems), now, sentimentOpts(symbol, cls))); }
       const r = await loadNews(symbol, cls, env, now, limits.maxNewsItems);
       return reply({ ...r.assessment, feeds: r.feeds, itemsScanned: r.scanned, rejectedAtSource: r.rejectedAtSource });
     }
