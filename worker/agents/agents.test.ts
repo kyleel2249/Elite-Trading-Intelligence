@@ -238,7 +238,7 @@ test("routes: dashboard, roster, providers feed agents, auth, and structural vet
     assert.equal((await app.fetch(new Request("https://e.test/api/agents/execute", { method: "POST", body: "{}" }), env)).status, 401);
     const body = JSON.stringify({ symbol: "XAUUSDT", interval: "15m", execution: { broker: "binance", clientOrderId: "test-order-0001", riskConfirmed: true } });
     const res = await app.fetch(new Request("https://e.test/api/agents/execute", { method: "POST", headers: { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN }, body }), env);
-    const j: any = await res.json(); assert.equal(res.status, 409); assert.equal(j.error, "blocked_by_agents");
+    const j: any = await res.json(); assert.equal(res.status, 410); assert.equal(j.error, "legacy_broker_entries_retired");
     assert.equal(brokerCalls, 0, "no broker call may occur when blocked (no account state supplied)");
   } finally { globalThis.fetch = realFetch; }
 });
