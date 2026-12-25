@@ -1,18 +1,27 @@
 # Sigmael D1 workload separation
 
-The authoritative `ETI_PORTFOLIO_DB` remains the source of truth for portfolio ledger, orders, fills, positions, balances and reconciliation. It is not replaced or copied during this rollout.
+## Active database topology
 
-Provisioned workload databases:
-- `ETI_AGENT_DB` / `sigmael-agent-db`: agent state, heartbeats, short-lived execution coordination and agent activity KV.
-- `ETI_MARKET_DB` / `sigmael-market-db`: market catalogue snapshots and listing/delisting observations.
-- `ETI_EXECUTION_DB` / `sigmael-execution-db`: reserved for execution evidence projections; authoritative orders/fills remain in core.
-- `ETI_RESEARCH_DB` / `sigmael-research-db`: reserved for strategy research and backtest datasets.
-- `ETI_OPS_DB` / `sigmael-ops-db`: reserved for operational monitoring and diagnostics.
-- `ETI_FINANCE_DB` / `sigmael-finance-db`: reserved for financial reporting projections; authoritative ledger remains core.
-- `ETI_GOVERNANCE_DB` / `sigmael-governance-db`: reserved for policy versions and governance audit projections.
+The production Worker uses three D1 databases, each with a clear ownership boundary:
 
-The deployment workflow idempotently provisions the workload databases and creates a generated Wrangler configuration containing their real IDs. No database IDs are hard-coded into source control. The market catalogue is migrated independently. The D1-backed KV compatibility adapter routes to the agent database; the Bitget catalogue routes to the market database. During local development or before bindings are available, both retain the core D1 fallback.
+- `ETI_PORTFOLIO_DB` / `eti-portfolio-db`: authoritative trading and portfolio ledger, orders, fills, positions, balances, and reconciliation. It remains the source of truth.
+- `ETI_AGENT_DB` / `sigmael-agent-db`: agent state, heartbeats, short-lived execution coordination, and legacy KV-compatible agent activity. Its schema is installed by `migrations-agent/`; request handling does not issue runtime DDL.
+- `ETI_MARKET_DB` / `sigmael-market-db`: Bitget instrument catalogue snapshots, listing/delisting observations, and catalogue status metadata. Its schema is installed by `migrations-market/`.
 
-Cross-database transactions and joins are not available. Any future movement of authoritative trading records must use an idempotent outbox/event flow, reconciliation, and fail-closed execution semantics. The reserved databases are deliberately not used as alternate sources of truth yet.
+The deployment workflow idempotently provisions only the two active workload databases, generates Wrangler configuration with their real IDs, and applies their migrations before deploying. The portfolio database is retained as the core ledger and is not copied or replaced.
 
-D1 quotas and account storage quotas are account-level: splitting databases isolates per-database contention and gives workload boundaries, but does not multiply account-level row-read/write allowances. Database provisioning may be rejected if the Cloudflare account is at its database-count limit.
+## D1 operation discipline
+
+- No runtime `CREATE TABLE` calls: schema changes are versioned migrations.
+- Expired KV-style values are treated as absent on reads; reads do not issue cleanup deletes.
+- Agent KV prefix listing uses bounded key ranges and keyset pagination rather than offset scans.
+- Catalogue event inserts are batched. Retention pruning runs at most once per UTC day, not on every catalogue refresh.
+- Unchanged catalogue snapshots update only their confirmation timestamp; large JSON payloads are rewritten only when the content hash changes.
+- The catalogue refresh interval is 15 minutes. It is not refreshed on every minute-level monitoring tick.
+- The authoritative portfolio ledger stays in its existing database. No high-risk cross-database move is performed without an idempotent outbox, reconciliation, and fail-closed execution semantics.
+
+## Scaling policy
+
+Do not provision empty workload databases pre-emptively. A new D1 database is added only when a concrete workload is migrated, has its own migration set and tests, and its data ownership is documented. This keeps the active topology understandable and avoids unnecessary database administration.
+
+D1 database separation isolates per-database contention; it does not multiply account-level read, write, or storage quotas. Cross-database joins and atomic transactions are unavailable, so projections across databases must use idempotent events and reconciliation.
