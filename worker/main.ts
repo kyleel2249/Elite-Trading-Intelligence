@@ -13,25 +13,23 @@
  *   4. the existing application (worker/index.ts), left unchanged, which handles every other route.
  * Company management (/api/company/*, see docs/COMPANY.md) and corporate treasury (/api/treasury/*: immutable double-entry ledger with separate
  * actual and simulated environments) sit next to the journal in the core chain.
- * Scheduled events: the every-minute cron runs the futures protective-stop monitor; any other cron runs the simulated
- * paper-trading cycle (a no-op unless ETI_PAPER_SYMBOLS is set; new entries also need ETI_PAPER_AUTOEXECUTE=true and no kill switch),
- * the Global Alpha loop, execution-session maintenance and the daily-report cycle (at most one report per UTC weekday, see
- * docs/DAILY_REPORT.md), then is forwarded unchanged to the existing application's scheduled handler.
- * The paper cycle runs through runGuardedPaperCycle (worker/paper-guard.ts): a D1 execution lock plus a per-minute idempotency claim, so a
- * duplicate or overlapping cron delivery cannot run it twice at once; if the lock store is unreachable, new entries are disabled for that run.
+ * Scheduled events run only the six-agent Gold/GBP/EUR autopilot, portfolio and futures position maintenance,
+ * mark-to-market/reconciliation, execution journaling, profit accounting and the daily report. Legacy autonomous
+ * paper, Alpha, AOTI, universe, token-monitor and precision loops are not scheduled.
  */
 import base from "./index.ts";
 import { withD1KvCompatibility } from "./storage/d1-kv.ts";
 import { withDefaultVars } from "./config/defaults.ts";
 import { withAlgo } from "./algo/route.ts";
-import { runV3AlphaTrackingCycle } from "./algo/v3-alpha-ledger.ts";
+import { UNIVERSE_CRON } from "./algo/universe.ts";
+
 import { withAgents } from "./agents/route.ts";
 import { scheduleAgentAutopilot } from "./agents/autopilot.ts";
 import { withFutures } from "./agents/futures-route.ts";
 import { withCommand } from "./command/route.ts";
 import { withPrecision } from "./precision/route.ts";
 import { withGainz } from "./gainz/route.ts";
-import { runPrecisionCycle } from "./precision/cycle.ts";
+
 import { withDailyReport } from "./daily/route.ts";
 import { runDailyReportCycle } from "./daily/api.ts";
 import { withPro } from "./pro/route.ts";
@@ -39,14 +37,14 @@ import { withWallet } from "./wallet/route.ts";
 import { withChainView } from "./chain/routes.ts";
 import { withChainBackend } from "./chain/backend.ts";
 import { runFuturesMonitor } from "./futures-monitor.ts";
-import { runBitgetCatalogueSync } from "./bitget/catalogue.ts";
-import { runGuardedPaperCycle } from "./paper-guard.ts";
-import { runUniverseBatch, UNIVERSE_CRON } from "./algo/universe.ts";
-import { manageAccount } from "./algo/manage.ts";
-import { raiseAlerts } from "./algo/alerts.ts";
-import { signalAlerts } from "./algo/alert-rules.ts";
-import { pollExecutionAlerts } from "./algo/alerts-api.ts";
-import { runScheduled as runAlphaCycle } from "./alpha/routes.ts";
+
+
+
+
+
+
+
+
 import { maintain as maintainAuth } from "./auth/session.ts";
 import { runPortfolioCycle } from "./portfolio/routes.ts";
 import { openStore } from "./portfolio/store.ts";
@@ -68,10 +66,11 @@ import { SMC_INTELLIGENCE_CSS, SMC_INTELLIGENCE_JS } from "./ui/smc-intelligence
 import { withBybitAccount } from "./bybit/route.ts";
 import { withBitget } from "./bitget/route.ts";
 import { readOperationalConfig, isOperationalIntervalDue } from "./operational-config.ts";
-import { runInvestorMonitor, runMarkToMarket, runPortfolioReconciliation } from "./operational-monitor.ts";
-import { runOnchainWatchCycle } from "./analysis/onchain-monitor.ts";
-import { runTokenMonitorCycle } from "./analysis/token-intelligence.ts";
-import { runTokenMarketAnomalyCycle } from "./analysis/token-market-anomaly-monitor.ts";
+import { runMarkToMarket, runPortfolioReconciliation } from "./operational-monitor.ts";
+
+
+
+
 import { withAdvancedSmc } from "./analysis/advanced-smc-route.ts";
 import { withForecastEngine } from "./analysis/forecast-route.ts";
 import { withWhaleIntel } from "./analysis/whale-route.ts";
@@ -82,7 +81,7 @@ import { withAgentSupervisor } from "./analysis/agent-supervisor-route.ts";
 import { withIntelligenceFusion } from "./analysis/intelligence-fusion-route.ts";
 
 import { withAoti } from "./aoti/api.ts";
-import { runAotiCycle, manageAotiPaperPositions, isAotiEnabled } from "./aoti/engine.ts";
+
 
 const withMarkets = (next: any) => ({ fetch: (request: Request, env: any) => handleMarketsApi(request, env) ?? next.fetch(request, env) });
 
@@ -135,7 +134,6 @@ export default {
   fetch: async (request: Request, env: any) => app.fetch(request, withD1KvCompatibility(withDefaultVars(env))),
   async scheduled(event: { cron?: string }, env: any, ctx: { waitUntil(p: Promise<unknown>): void }) {
     env = withD1KvCompatibility(withDefaultVars(env));
-    if (event.cron === "*/15 * * * *" && env.ETI_PORTFOLIO_DB) ctx.waitUntil(runV3AlphaTrackingCycle(env).then(r => { if ("resolved" in r && r.resolved) console.log("V3 Alpha forward outcomes resolved", r.resolved); }, e => console.error("V3 Alpha tracking failed", e instanceof Error ? e.message : e)));
     // One minute-level dispatcher runs all operational monitors without adding Cron Triggers.
     // MTM is independent of the agent cycle; reconciliation is an internal-ledger self-check,
     // not a claim that exchange accounts have been reconciled. Investor monitoring is read-only.
@@ -155,37 +153,13 @@ export default {
         ctx.waitUntil(runMarkToMarket(env, monitorNow).catch(e => console.error("ETI MTM monitor failed", e instanceof Error ? e.message : e)));
       if (isOperationalIntervalDue(monitorNow, operational.monitoring.reconcileIntervalSeconds))
         ctx.waitUntil(runPortfolioReconciliation(env, monitorNow).catch(e => console.error("ETI internal reconciliation failed", e instanceof Error ? e.message : e)));
-      if (isOperationalIntervalDue(monitorNow, operational.monitoring.investorMonitorIntervalSeconds))
-        ctx.waitUntil(runInvestorMonitor(env, monitorNow).catch(e => console.error("ETI investor monitor failed", e instanceof Error ? e.message : e)));
-    }
+          }
 
-    // AOTI scans supported DEX networks and refreshes paper positions on the five-minute universe cadence.
-    // AOTI follows ETI_OPERATIONAL_CONFIG.aoti.enabled (default on) and always keeps live DEX signing disabled.
-    if (event.cron === UNIVERSE_CRON && isAotiEnabled(env) && env.ETI_PORTFOLIO_DB) ctx.waitUntil((async () => {
-      const [discovery, positions] = await Promise.allSettled([runAotiCycle(env, Date.now()), manageAotiPaperPositions(env, Date.now())]);
-      const result: any = { discovery: discovery.status === "fulfilled" ? discovery.value : { error: String(discovery.reason) }, positions: positions.status === "fulfilled" ? positions.value : { error: String(positions.reason) } };
-      if (result.discovery.scanned || result.positions.updated || result.positions.failures || result.discovery.error || result.positions.error) console.log("ETI AOTI cycle", JSON.stringify(result));
-    })().catch(e => console.error("ETI AOTI cycle failed", e instanceof Error ? e.message : e)));
-    // Public-address watchlist scans rotate through five due wallets per five-minute tick; D1 deduplicates event hashes.
-    if (event.cron === UNIVERSE_CRON && env.ETI_PORTFOLIO_DB) ctx.waitUntil(runOnchainWatchCycle(env, Date.now()).then(r => { if (r.events || r.failures) console.log("ETI on-chain watch cycle", JSON.stringify(r)); }, e => console.error("ETI on-chain watch cycle failed", e instanceof Error ? e.message : e)));
-    // Token monitors independently scan due contracts on the same five-minute cadence.
-    if (event.cron === UNIVERSE_CRON && env.ETI_PORTFOLIO_DB) ctx.waitUntil(runTokenMonitorCycle(env, Date.now()).then(r => { if (r.alerts || r.failures) console.log("ETI token monitor cycle", JSON.stringify(r)); }, e => console.error("ETI token monitor cycle failed", e instanceof Error ? e.message : e)));
-    // Compare DEX metrics with prior snapshots and record material changes as alerts.
-    if (event.cron === UNIVERSE_CRON && env.ETI_PORTFOLIO_DB) ctx.waitUntil(runTokenMarketAnomalyCycle(env, Date.now()).then(r => { if (r.alerts || r.failures) console.log("ETI token anomaly cycle", JSON.stringify(r)); }, e => console.error("ETI token anomaly cycle failed", e instanceof Error ? e.message : e)));
-    // The autopilot and universe scanner intentionally share the five-minute cron.
-    // Schedule autopilot BEFORE the universe branch, whose early return handles that tick.
+    // Run the six portfolio-bound agents before returning from the legacy five-minute dispatcher.
     scheduleAgentAutopilot(event.cron, env, app, ctx);
-    if (event.cron === UNIVERSE_CRON) {
-      // Position monitoring for the accounts listed in ETI_MANAGE_ACCOUNTS (comma separated). Closing needs ETI_MANAGE_AUTOCLOSE=true; otherwise report only.
-      const accounts = String(env.ETI_MANAGE_ACCOUNTS ?? "").split(",").map((x: string) => x.trim()).filter((x: string) => /^[A-Za-z0-9_.-]{1,64}$/.test(x)).slice(0, 3);
-      for (const id of accounts) ctx.waitUntil(manageAccount(env as any, id, { strategy: (["scalp", "intraday", "swing", "position"].includes(env.ETI_MANAGE_STRATEGY) ? env.ETI_MANAGE_STRATEGY : "intraday"), close: env.ETI_MANAGE_AUTOCLOSE === "true", now: Date.now() }).then(r => { if (r.status !== 200) console.error("position management", id, r.status, JSON.stringify(r.body).slice(0, 200)); }, e => console.error("position management failed", e instanceof Error ? e.message : e)));
-      const alertAccounts = String(env.ETI_ALERT_ACCOUNTS ?? env.ETI_MANAGE_ACCOUNTS ?? "").split(",").map((x: string) => x.trim()).filter((x: string) => /^[A-Za-z0-9_.-]{1,64}$/.test(x)).slice(0, 3);
-      for (const id of alertAccounts) ctx.waitUntil(pollExecutionAlerts(env as any, id).then(() => undefined, () => undefined));
-      if (env.ETI_UNIVERSE_ENABLED === "true" && env.ETI_EXECUTION_LOG) ctx.waitUntil(runUniverseBatch(env, env.ETI_EXECUTION_LOG, Date.now(), (["scalp", "intraday", "swing", "position"].includes(env.ETI_UNIVERSE_STRATEGY) ? env.ETI_UNIVERSE_STRATEGY : "intraday")).then(async b => { const strat = (["scalp", "intraday", "swing", "position"].includes(env.ETI_UNIVERSE_STRATEGY) ? env.ETI_UNIVERSE_STRATEGY : "intraday"); const ev = signalAlerts(b.previous, b.newRows ?? [], strat); if (b.universeError) ev.push({ type: "market_data_failure", severity: "warning", title: "Universe refresh failed", detail: b.universeError, dedupeKey: `universe:${new Date().toISOString().slice(0, 13)}` }); await raiseAlerts(env as any, ev); }, e => console.error("universe batch failed", e instanceof Error ? e.message : e))); return; }
+    if (event.cron === UNIVERSE_CRON) return;
     if (event.cron === MONITOR_CRON) {
       ctx.waitUntil(runFuturesMonitor(env).catch(() => undefined));
-      // Refresh Bitget instruments every 15 minutes; market listings do not need a per-minute D1 write. Never throws; set ETI_BITGET_CATALOGUE_SYNC=false to disable.
-      if (env.ETI_BITGET_CATALOGUE_SYNC !== "false" && isOperationalIntervalDue(Date.now(), 900)) ctx.waitUntil(runBitgetCatalogueSync(env).then(() => undefined, e => console.error("bitget catalogue sync failed", e instanceof Error ? e.message : e)));
       ctx.waitUntil(runJournalCycle(env).then(() => undefined, () => undefined)); // journal backfill (throttled inside) and prediction evaluation
       ctx.waitUntil(runProfitCycle(env as any).then(() => undefined, e => console.error("profit cycle failed", e instanceof Error ? e.message : e))); // recognise confirmed simulated results and allocate (throttled inside)
       ctx.waitUntil(runPortfolioCycle(env).then(() => undefined, e => console.error("portfolio cycle failed", e instanceof Error ? e.message : e))); // match resting paper orders and exits on every closed 1m bar; sync testnet fills
@@ -194,12 +168,7 @@ export default {
     }
     ctx.waitUntil(runProviderProbe(env).then(() => undefined, () => undefined)); // refresh provider status and data freshness
     ctx.waitUntil(maintainAuth(env, Date.now()).then(() => undefined, () => undefined)); // rotate an aged signing key, retire old ones
-    // Other cron ticks: paper-trading cycle (off unless ETI_PAPER_SYMBOLS is set) and the Global Alpha research loop.
-    // Each pass is isolated so one failing never blocks the other.
-    ctx.waitUntil(runGuardedPaperCycle(env).then(() => undefined, e => console.error("paper cycle failed", e instanceof Error ? e.message : e)));
-    ctx.waitUntil(runAlphaCycle(env).then(() => undefined, e => console.error("alpha cycle failed", e instanceof Error ? e.message : e)));
-    // Precision outcome ledger: record tradeable signals, resolve them from closed candles, refit calibration (off unless ETI_PRECISION_SYMBOLS is set and a KV namespace is bound).
-    ctx.waitUntil(runPrecisionCycle(env, Date.now()).then(() => undefined, e => console.error("precision cycle failed", e instanceof Error ? e.message : e)));
+    // Non-agent autonomous trading and broad-universe research cycles are intentionally disabled.
     // Daily intelligence report: one stored report per UTC weekday (no-op when already generated, on weekends, before ETI_DAILY_HOUR_UTC, or without the KV binding).
     ctx.waitUntil(runDailyReportCycle(env, Date.now()).then(() => undefined, e => console.error("daily report failed", e instanceof Error ? e.message : e)));
     if (typeof inner.scheduled === "function") return inner.scheduled(event, env, ctx);
