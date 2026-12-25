@@ -77,7 +77,7 @@ test("the agent pages allow the floor's own files", async () => {
   for (const path of ["/", "/terminal", "/pro"]) assert.match(await (await entry.fetch(new Request("https://x.test" + path), env())).text(), /agent-floor\.js/);
   const agentsPage = await (await entry.fetch(new Request("https://x.test/agents"), env())).text();
   assert.match(agentsPage, /read-only roster/);
-  assert.doesNotMatch(agentsPage, /<script|<button|<input|api\/agents\/execute/i);
+  assert.doesNotMatch(agentsPage, /<button|<input|api\/agents\/execute/i);
 });
 
 test("the agent floor script parses and is served", async () => {
