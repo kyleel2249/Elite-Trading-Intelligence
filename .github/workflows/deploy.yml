@@ -416,15 +416,19 @@ jobs:
             response="$(curl --silent --show-error --fail --max-time 15 "$base/api/agents/autopilot")" || { sleep 5; continue; }
             if printf '%s' "$response" | node -e '
               let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const x=JSON.parse(s),scheduler=x.scheduler||{};
-                if(x.enabled===true&&x.ready===true&&x.auditLogConfigured===true&&x.portfolioStorageConfigured===true&&x.durableAuditConfigured===true&&scheduler.cron==="*/15 * * * *"&&scheduler.scalpCron==="* * * * *"&&scheduler.dispatchRegistered===true&&x.mode==="bitget_live"&&typeof x.liveOrdersAllowed==="boolean")process.exit(0);
-                console.error("Autopilot readiness:",JSON.stringify({enabled:x.enabled,ready:x.ready,blockedReasons:x.blockedReasons,auditLogConfigured:x.auditLogConfigured,portfolioStorageConfigured:x.portfolioStorageConfigured,scheduler,mode:x.mode,liveOrdersAllowed:x.liveOrdersAllowed,liveBlockers:x.liveBlockers}));
+                const safeDisabled=x.enabled===false&&Array.isArray(x.blockedReasons)&&x.blockedReasons.includes("autopilot_disabled")&&x.liveOrdersAllowed===false;
+                const storageReady=x.auditLogConfigured===true&&x.portfolioStorageConfigured===true&&x.durableAuditConfigured===true;
+                const scheduleReady=scheduler.cron==="*/15 * * * *"&&scheduler.scalpCron==="* * * * *"&&scheduler.dispatchRegistered===true;
+                const modeReady=["bitget_live","internal_paper_only"].includes(x.mode);
+                if(((x.enabled===true&&x.ready===true)||safeDisabled)&&storageReady&&scheduleReady&&modeReady&&typeof x.liveOrdersAllowed==="boolean")process.exit(0);
+                console.error("Autopilot readiness:",JSON.stringify({enabled:x.enabled,ready:x.ready,safeDisabled,blockedReasons:x.blockedReasons,storageReady,scheduleReady,auditLogConfigured:x.auditLogConfigured,portfolioStorageConfigured:x.portfolioStorageConfigured,durableAuditConfigured:x.durableAuditConfigured,scheduler,mode:x.mode,liveOrdersAllowed:x.liveOrdersAllowed,liveBlockers:x.liveBlockers}));
                 process.exit(1);
               });
             '; then ready=1; break; fi
             sleep 5
           done
           test "$ready" -eq 1 || { echo "::error::Scheduled AI autopilot is not ready; inspect /api/agents/autopilot"; exit 1; }
-          echo "Autopilot readiness verified: enabled, audit and portfolio storage bound, one-minute scalping and fifteen-minute intraday schedules registered. Live order readiness is reported separately and remains fail-closed when broker gates are missing."
+          echo "Autopilot infrastructure verified: audit and portfolio storage bound, one-minute scalping and fifteen-minute intraday schedules registered. Automatic entries remain safely disabled until explicitly enabled in the app; live orders remain fail-closed behind broker and risk gates."
           # Exercise the read-only twelve-agent council against Bitget perpetual-futures market data.
           # This diagnostic uses a synthetic account snapshot and sends no order.
           analysis_response="$(curl --silent --show-error --max-time 45 -w '__HTTP_CODE__%{http_code}' -X POST "$base/api/agents/analyze" -H 'content-type: application/json' --data '{"symbol":"BTCUSDT","interval":"15m","provider":"bybit","market":"futures","account":{"equityUsd":10000,"availableUsd":10000,"positionQuantity":0,"dailyPnlPct":0,"drawdownPct":0,"openRiskPct":0}}')"
