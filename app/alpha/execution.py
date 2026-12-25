@@ -23,6 +23,7 @@ from app.config import Settings, get_settings
 from app.market.service import MarketService
 from app.trading.risk_context import build_risk_context
 from app.trading.service import TradingService
+from app.trading_scope import is_enabled_trading_symbol, trading_scope_error
 
 logger = logging.getLogger("eti.alpha")
 LIVE_PHRASE = "I AUTHORIZE LIVE ORDER"
@@ -61,6 +62,8 @@ class AlphaExecutor:
         cand = self.db.query(AlphaCandidate).filter_by(candidate_id=candidate_id).one_or_none()
         if cand is None:
             return _reject(self.db, candidate_id, ["unknown candidate"])
+        if not is_enabled_trading_symbol(cand.symbol):
+            return _reject(self.db, candidate_id, [trading_scope_error(cand.symbol)])
         if env not in ("paper", "testnet", "live"):
             return _reject(self.db, candidate_id, ["environment must be paper, testnet or live"])
         if env == "live":
