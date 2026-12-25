@@ -22,7 +22,7 @@ data class OrderTicket(
     val type: String get() = if (limit) "limit" else "market"
 
     fun summary(): String = buildString {
-        append(mode.name).append(' ').append(side.uppercase()).append(' ').append(quantity).append(' ').append(symbol).append(' ').append(type)
+        append(if (mode == DeskMode.DEMO) "PAPER" else "LIVE").append(' ').append(side.uppercase()).append(' ').append(quantity).append(' ').append(symbol).append(' ').append(type)
         if (limit) append(" @ ").append(limitPrice)
         if (mode == DeskMode.LIVE || buy) {
             stopLoss?.let { append(" · SL ").append(it) }
@@ -71,7 +71,7 @@ object TradeRules {
         return null
     }
 
-    /** "eti" + hex, the format the Worker accepts for both demo and live order IDs. */
+    /** "eti" + hex, the format the Worker accepts for both paper and live order IDs. */
     fun clientOrderId(random: ByteArray): String {
         require(random.size in 4..16) { "need 4 to 16 random bytes" }
         return "eti" + random.joinToString("") { "%02x".format(it.toInt() and 0xff) }
