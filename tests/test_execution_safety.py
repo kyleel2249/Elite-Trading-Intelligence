@@ -59,7 +59,7 @@ def test_estimate_cannot_understate_notional():
 async def test_alpaca_routing_cannot_bypass_live_gate(env, paper, url):
     svc = TradingService(settings(alpaca_paper=paper, alpaca_base_url=url))
     svc.alpaca.submit_order = AsyncMock()
-    result = await svc.place_order(provider="alpaca", environment=env, symbol="AAPL", side="buy",
+    result = await svc.place_order(provider="alpaca", environment=env, symbol="XAUUSDT", side="buy",
                                    qty=1, equity=10000, reference_price=100)
     assert result["status"] == "rejected"
     svc.alpaca.submit_order.assert_not_awaited()
