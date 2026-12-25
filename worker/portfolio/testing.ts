@@ -1,9 +1,11 @@
 /** Test helper: a Cloudflare D1-shaped database (prepare/bind/run/all/first/batch) backed by Node's built-in SQLite. Never imported by the Worker. */
 import { DatabaseSync } from "node:sqlite";
-import type { D1DB, D1Stmt } from "./store.ts";
+import { SCHEMA, type D1DB, type D1Stmt } from "./store.ts";
 export interface TestD1 extends D1DB { queries: string[] }
 export function sqliteD1(): TestD1 {
   const db = new DatabaseSync(":memory:"), queries: string[] = [];
+  // Production schema is migration-managed; tests seed the same schema before exercising request code.
+  db.exec(SCHEMA.join(";\\n") + ";");
   const stmt = (sql: string, params: unknown[] = []): D1Stmt => ({
     bind: (...v: unknown[]) => stmt(sql, v),
     run: async () => { queries.push(sql); const r = db.prepare(sql).run(...(params as any[])); return { meta: { changes: Number(r.changes) } }; },
