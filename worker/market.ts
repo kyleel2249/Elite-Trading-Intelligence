@@ -501,10 +501,11 @@ const jsonResp = (data: unknown, status = 200, extra: Record<string, string> = {
 
 const summary = (attempts: Attempt[]) => attempts.map((a) => a.provider + ":" + (a.ok ? "ok" : a.errorClass)).join(",");
 
-let diagCache: { at: number; body: unknown } | null = null;
+let diagCache: { key: string; at: number; body: unknown } | null = null;
 
 async function runDiagnostics(env: MarketEnv, symbol: string, interval: string, fetchImpl: typeof fetch = fetch): Promise<unknown> {
-  if (diagCache && Date.now() - diagCache.at < 10_000) return diagCache.body;
+  const cacheKey = String(symbol).trim().toUpperCase() + ":" + interval;
+  if (diagCache?.key === cacheKey && Date.now() - diagCache.at < 10_000) return diagCache.body;
   const order: ProviderId[] = ["bybit", "binance", "okx", "bitget", "bitget_mix"];
   const intervalSec = INTERVAL_SECONDS[interval] || 60;
   const providers = await Promise.all((["binance", "binance_usdm", "bybit", "okx", "bitget", "bitget_mix"] as ProviderId[]).map(async (id) => {
@@ -559,7 +560,7 @@ async function runDiagnostics(env: MarketEnv, symbol: string, interval: string, 
       "Bitget REST uses the same-origin Worker proxy with CAPI and documented V2 recovery; public WebSocket streams remain browser-native.",
     ],
   };
-  diagCache = { at: Date.now(), body };
+  diagCache = { key: cacheKey, at: Date.now(), body };
   return body;
 }
 
