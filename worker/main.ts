@@ -144,7 +144,7 @@ export default {
       const monitorNow = Date.now();
       // Expired compatibility keys are ignored on reads and physically collected once daily.
       // This avoids turning every cache miss into a D1 DELETE while bounding storage growth.
-      if (env.ETI_AGENT_DB && isOperationalIntervalDue(monitorNow, 86_400))
+      if (isOperationalIntervalDue(monitorNow, 86_400) && typeof env.ETI_EXECUTION_LOG?.pruneExpired === "function")
         ctx.waitUntil(env.ETI_EXECUTION_LOG?.pruneExpired?.(monitorNow).catch((e: unknown) => console.error("ETI agent KV cleanup failed", e instanceof Error ? e.message : e)));
       if (env.ETI_PORTFOLIO_DB && isOperationalIntervalDue(monitorNow, 86_400)) {
         const portfolioStore = openStore(env, "internal_paper");
