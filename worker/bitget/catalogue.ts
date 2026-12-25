@@ -1,4 +1,4 @@
-// Every-minute Bitget catalogue sync: spot, the three futures product types (USDT / USDC / coin-margined) and the margin list.
+// Fifteen-minute Bitget catalogue sync: spot, the three futures product types (USDT / USDC / coin-margined) and the margin list.
 //
 // Guarantees (see docs/BITGET.md):
 //  * The cron fetches all five categories bypassing every cache, persists the result in D1 and records listings / delistings.
@@ -13,7 +13,7 @@ import {
 } from "./catalogue-store.ts";
 
 export const CATALOGUE_INTERVAL_SECONDS = 900;
-/** A category confirmed within this window counts as fresh: two missed one-minute ticks plus 30 s of slack. */
+/** A category confirmed within this window counts as fresh: two 15-minute sync intervals. */
 export const CATALOGUE_FRESH_SECONDS = 1800;
 
 export interface SyncDeps { fetchImpl?: typeof fetch; now?: () => number }
@@ -85,7 +85,7 @@ export async function runBitgetCatalogueSync(env: Record<string, any>, deps: Syn
 
   let persisted = false;
   if (db && !storageError) {
-    try { for (const w of writes) await w(); await recordEvents(db, events, started); persisted = true; }
+    try { for (const w of writes) await w(); await recordEvents(db, events, started, !previousRun || Math.floor(previousRun.at / 86_400_000) !== Math.floor(started / 86_400_000)); persisted = true; }
     catch (e) { storageError = "d1_write_failed"; console.error("bitget catalogue: storage write failed", e instanceof Error ? e.message : e); }
   }
   const ok = CATALOGUE_CATEGORIES.every(c => categories[c].status === "ok");
