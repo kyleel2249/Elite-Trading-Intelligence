@@ -5,7 +5,6 @@ import { unresolvedUnknown, unknownMessage } from "../trade-desk/unknown.ts";
  * the global kill switch to be off, a unique clientOid, and riskConfirmed=true.
  */
 import { bitgetCreds, bitgetSign, bitgetGetSigned, signedNow, hintFor } from "./api.ts";
-import { bitgetLimits, clampLeverage } from "./limits.ts";
 import { readOperationalConfig, isMarketDataFresh } from "../operational-config.ts";
 import { isAllowedPortfolioSymbol, tradingAssignmentByAgentId } from "../agents/portfolio-config.ts";
 
@@ -19,7 +18,6 @@ const headers = { "content-type":"application/json; charset=utf-8", "cache-contr
 export interface BitgetLiveEnv {
   BITGET_API_KEY?: string; BITGET_API_SECRET?: string; BITGET_API_PASSPHRASE?: string;
   ETI_BITGET_LIVE_ENABLED?: string; ETI_BITGET_EGRESS_VERIFIED?: string; ETI_BITGET_MAX_LEVERAGE?: string; ETI_BITGET_MAX_NOTIONAL_USDT?: string; ETI_MAX_ORDER_QUANTITY?: string;
-  ETI_AGENT_AUTOPILOT_LEVERAGE?: string;
   ETI_KILL_SWITCH?: string; ETI_EXECUTION_LOG?: { get(k:string):Promise<string|null>; put(k:string,v:string,o?:any):Promise<void> };
 }
 export interface BitgetLiveDeps { fetchImpl?: typeof fetch; now?:()=>number }
