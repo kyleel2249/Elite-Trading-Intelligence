@@ -16,6 +16,7 @@ import { SYMBOL_RE, cancelPaper, estimate, futuresPrice, matchPaper, perpConfig,
 import { cancelTestnet, placeTestnet, reconcileTestnet, signed, syncTestnet, testnetConfigured } from "./testnet.ts";
 import { present, type Ledger, type PerpEnvironment } from "./ledger.ts";
 import { storageConfigured, type KVL } from "../portfolio/store.ts";
+import { isAllowedPortfolioSymbol } from "../agents/portfolio-config.ts";
 
 export type PerpRouteEnv = PerpEnv & { ETI_EXECUTION_TOKEN?: string; ETI_SESSION_SECRET?: string; ETI_SESSION_SECRET_PREVIOUS?: string; ETI_AUTO_SESSIONS?: string; ETI_PORTFOLIO_DB?: any };
 const H = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
@@ -85,6 +86,7 @@ export async function handlePerp(req: Request, env: PerpRouteEnv, deps: PerpDeps
 
   if (path === "/api/perp/preview") {
     const { ledger: L, bal } = await ledgerFor(env, deps, environment, now), p = parseOrder(body, L); if (!p.ok) return reply({ error: "invalid_order", message: p.message }, 400);
+    if (!isAllowedPortfolioSymbol(p.inp.symbol) && !p.inp.reduceOnly) return reply({ error: "portfolio_not_enabled", allowedSymbols: ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"] }, 403);
     const cfg = perpConfig(env), px = await futuresPrice(env, deps, p.inp.symbol, now);
     if (environment === "perp_testnet" && bal && bal.ok) L.cash = bal.available + Object.values(L.positions).reduce((x, q) => x + q.margin, 0); // so availableBalance() equals the exchange's available balance
     const est = estimate(L, p.inp, px, cfg);
@@ -98,6 +100,7 @@ export async function handlePerp(req: Request, env: PerpRouteEnv, deps: PerpDeps
       input = { ...body, symbol: sym, side: pos.side === "long" ? "sell" : "buy", type: "market", quantity: pos.qty, reduceOnly: true, leverage: pos.leverage, source: "close_button" };
     }
     const p = parseOrder(input, L); if (!p.ok) return reply({ error: "invalid_order", message: p.message }, 400);
+    if (!isAllowedPortfolioSymbol(p.inp.symbol) && !p.inp.reduceOnly) return reply({ error: "portfolio_not_enabled", allowedSymbols: ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"] }, 403);
     if (env.ETI_KILL_SWITCH === "true" && !p.inp.reduceOnly) return reply({ error: "kill_switch_active", message: "The kill switch is on: new exposure is blocked. Reduce-only orders and cancels still work." }, 423);
     const r = environment === "perp_paper" ? await placePaper(env, deps, p.inp, now) : await placeTestnet(env, deps, p.inp, now);
     await audit(path === "/api/perp/close" ? "close" : "order", { symbol: p.inp.symbol, side: p.inp.side, type: p.inp.type, qty: p.inp.qty, leverage: p.inp.leverage, reduceOnly: p.inp.reduceOnly, ok: r.ok, code: (r as any).code ?? null });
