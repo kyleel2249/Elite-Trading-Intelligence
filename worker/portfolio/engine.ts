@@ -12,6 +12,7 @@ import { hmacHex } from "../auth/credentials.ts";
 import type { Kline } from "../market.ts";
 import { availableCash, fold, freeQty, isActive, remainingQty, type Environment, type Ledger, type LedgerEvent, type Order, type OrderType, type Plan, type Side } from "./ledger.ts";
 import { PortfolioStore, openStore, type KVL } from "./store.ts";
+import { isAllowedPortfolioSymbol } from "../agents/portfolio-config.ts";
 
 export interface EngineEnv {
   ETI_EXECUTION_LOG?: KVL | any; ETI_PORTFOLIO_DB?: any; ETI_PAPER_START_BALANCE?: string; ETI_PAPER_FEE_BPS?: string; ETI_PAPER_SLIPPAGE_BPS?: string; ETI_ROUND_TRIP_COST_BPS?: string;
