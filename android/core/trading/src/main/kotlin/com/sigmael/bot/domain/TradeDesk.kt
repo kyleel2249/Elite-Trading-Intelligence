@@ -1,6 +1,6 @@
 package com.sigmael.bot.domain
 
-/** Pure rules for phone order entry. The Worker re-checks every order; these stop obvious mistakes before sending. */
+/** Pure rules for phone order entry. The Worker independently enforces the same portfolio allowlist. */
 enum class DeskMode(val wire: String) { DEMO("demo"), LIVE("live") }
 
 enum class DeskStyle(val wire: String, val interval: String, val label: String) {
@@ -24,7 +24,6 @@ data class OrderTicket(
     fun summary(): String = buildString {
         append(mode.name).append(' ').append(side.uppercase()).append(' ').append(quantity).append(' ').append(symbol).append(' ').append(type)
         if (limit) append(" @ ").append(limitPrice)
-        // Demo sells close holdings, so the Worker accepts no protective levels on them.
         if (mode == DeskMode.LIVE || buy) {
             stopLoss?.let { append(" · SL ").append(it) }
             takeProfit?.let { append(" · TP ").append(it) }
@@ -33,45 +32,30 @@ data class OrderTicket(
 }
 
 object TradeRules {
-    private val pair = Regex("[A-Z0-9]{5,20}")
+    val PORTFOLIO_SYMBOLS = listOf("XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT")
+    val FOREX_PERPETUALS = listOf("EURUSDUSDT", "GBPUSDUSDT")
+    val COMMODITY_PERPETUALS = listOf("XAUUSDT" to "Gold")
 
-    private const val CURRENCY = "(EUR|GBP|USD|JPY|AUD|NZD|CAD|CHF|SGD|HKD|CNH|SEK|NOK|MXN|ZAR|TRY|PLN|BRL)"
-    private val forex = Regex("^$CURRENCY(?!\\1)${CURRENCY}USDT$")
-
-    /** Bitget forex perpetuals known at build time; more are picked up from Bitget's contract list. */
-    val FOREX_PERPETUALS = listOf("EURUSDUSDT", "GBPUSDUSDT", "USDJPYUSDT", "USDBRLUSDT")
-
-    /** Commodity futures as contract to label. Mirrors worker/trade-desk/instruments.ts. */
-    val COMMODITY_PERPETUALS = listOf(
-        "XAUUSDT" to "Gold", "XAGUSDT" to "Silver", "XPTUSDT" to "Platinum", "XPDUSDT" to "Palladium",
-        "COPPERUSDT" to "Copper", "CLUSDT" to "WTI crude", "BZUSDT" to "Brent crude", "NATGASUSDT" to "Natural gas"
+    private val aliases = mapOf(
+        "XAU" to "XAUUSDT", "XAUUSD" to "XAUUSDT", "GOLD" to "XAUUSDT",
+        "GBPUSD" to "GBPUSDUSDT", "EURUSD" to "EURUSDUSDT"
     )
 
-    private val aliases: Map<String, String> = buildMap {
-        fun add(symbol: String, vararg names: String) = names.forEach { put(it, symbol) }
-        add("XAUUSDT", "XAU", "XAUUSD", "GOLD")
-        add("XAGUSDT", "XAG", "XAGUSD", "SILVER")
-        add("XPTUSDT", "XPT", "XPTUSD", "PLATINUM")
-        add("XPDUSDT", "XPD", "XPDUSD", "PALLADIUM")
-        add("COPPERUSDT", "COPPER", "XCU", "XCUUSD", "HG")
-        add("CLUSDT", "CL", "WTI", "USOIL", "CRUDE", "OIL")
-        add("BZUSDT", "BZ", "BRENT", "UKOIL")
-        add("NATGASUSDT", "NATGAS", "NG", "NGAS", "GAS")
-    }
+    fun isAllowedPortfolioSymbol(symbol: String): Boolean = symbol.trim().uppercase() in PORTFOLIO_SYMBOLS
+    fun isForex(symbol: String): Boolean = symbol in FOREX_PERPETUALS
 
-    fun isForex(symbol: String): Boolean = forex.matches(symbol)
-
-    /** Accepts "btcusdt", "BTC/USDT" or a bare forex pair such as "EUR/USD". */
+    /** Normalizes only the three enabled portfolios; all other instruments are refused. */
     fun normalizePair(input: String): String? {
         val cleaned = input.uppercase().filterNot { it == '/' || it == '-' || it == '_' || it.isWhitespace() }
-        val symbol = aliases[cleaned] ?: if (isForex(cleaned + "USDT")) cleaned + "USDT" else cleaned
-        return symbol.takeIf { pair.matches(it) }
+        val symbol = aliases[cleaned] ?: cleaned
+        return symbol.takeIf(::isAllowedPortfolioSymbol)
     }
 
     fun positive(text: String): Double? = text.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
 
-    /** First reason the ticket must not be sent, or null. [marketPrice] is required to check live protective levels. */
+    /** First reason the ticket must not be sent, or null. */
     fun problem(ticket: OrderTicket, marketPrice: Double? = null): String? {
+        if (!isAllowedPortfolioSymbol(ticket.symbol)) return "Only Gold, GBP and EUR portfolios are enabled."
         if (ticket.quantity == null) return "Enter a quantity."
         if (ticket.limit && ticket.limitPrice == null) return "Enter a limit price."
         if (ticket.mode == DeskMode.LIVE) {
