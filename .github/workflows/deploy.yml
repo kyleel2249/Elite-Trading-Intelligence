@@ -154,11 +154,18 @@ jobs:
           CLOUDFLARE_WORKER_NAME: sigmael-auto-trade
         run: node scripts/prune-cloudflare-vars.mjs
 
-      - name: Deploy private smart-placed Bitget market gateway
+      - name: Deploy authenticated private smart-placed Bitget market gateway
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler deploy --config wrangler-market-gateway.jsonc
+          ETI_EXECUTION_TOKEN: ${{ secrets.ETI_EXECUTION_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$ETI_EXECUTION_TOKEN" || { echo "::error::ETI_EXECUTION_TOKEN is required to authenticate private market-gateway service calls."; exit 1; }
+          secrets_file="/tmp/eti-market-gateway-secrets.json"
+          trap 'rm -f "$secrets_file"' EXIT
+          ETI_EXECUTION_TOKEN="$ETI_EXECUTION_TOKEN" node -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({ETI_EXECUTION_TOKEN:process.env.ETI_EXECUTION_TOKEN}), {mode:0o600})' "$secrets_file"
+          npx wrangler deploy --config wrangler-market-gateway.jsonc --secrets-file "$secrets_file"
 
       # Workers Free allows 64 variables + secrets. Ship the code that carries the defaults first, then drop the
       # duplicate dashboard variables, and only then upload secrets, so production is never left without a setting.
