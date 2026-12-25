@@ -2,7 +2,7 @@
  * Futures agent routes (bearer-authenticated: they read the futures account):
  *   GET  /agents/futures                    read-only Futures Control page
  *   GET|POST /api/agents/futures/analyze    Commander analysis + FuturesPlan preview
- *   POST     /api/agents/futures/execute    forwards a plan's ticket to /api/futures/orders only if the plan is eligible
+ *   POST     /api/agents/futures/execute    retired; only the six assigned portfolio agents may open positions
  *   GET  /api/futures/monitor               last protective-stop monitor result
  *   POST /api/futures/monitor/run           run the monitor now
  *   /api/futures/*                          gateway (see worker/futures.ts)
@@ -23,6 +23,7 @@ import { FUTURES_BASE, HARD_MAX_LEVERAGE, handleFutures, loadFuturesState } from
 import type { FuturesEnv, FuturesState } from "../futures.ts";
 import { runFuturesMonitor } from "../futures-monitor.ts";
 import { FUTURES_PAGE_HTML } from "./futures-dashboard.ts";
+import { isAllowedPortfolioSymbol, TRADING_SYMBOLS } from "./portfolio-config.ts";
 
 export type FuturesAgentsEnv = AgentsEnv & FuturesEnv;
 interface App<E> { fetch(request: Request, env: E): Promise<Response> | Response }
@@ -82,9 +83,11 @@ export function withFutures<E extends FuturesAgentsEnv>(base: App<E>, deps: Futu
       let body: Record<string, unknown> = {};
       if (request.method === "POST") { try { const t = await request.text(); if (t.length > 200_000) return reply({ error: "body_too_large" }, 413); body = t.trim() ? JSON.parse(t) : {}; } catch { return reply({ error: "invalid_json" }, 400); } }
       const get = (k: string) => (request.method === "GET" ? url.searchParams.get(k) : body[k]);
-      const symbol = typeof get("symbol") === "string" ? (get("symbol") as string).toUpperCase() : "BTCUSDT", interval = typeof get("interval") === "string" && get("interval") ? (get("interval") as string) : "1h";
+      const symbol = typeof get("symbol") === "string" ? (get("symbol") as string).toUpperCase() : "XAUUSDT", interval = typeof get("interval") === "string" && get("interval") ? (get("interval") as string) : "15m";
       if (!/^[A-Z0-9]{5,20}$/.test(symbol)) return reply({ error: "invalid_symbol" }, 400);
-      if (!INTERVALS.includes(interval)) return reply({ error: "invalid_interval", intervals: INTERVALS }, 400);
+      if (!isAllowedPortfolioSymbol(symbol)) return reply({ error: "portfolio_not_enabled", allowedSymbols: TRADING_SYMBOLS }, 403);
+      if (interval !== "1m" && interval !== "15m") return reply({ error: "trading_interval_not_assigned", allowedIntervals: ["1m", "15m"] }, 400);
+      if (isExec) return reply({ error: "legacy_futures_agent_retired", message: "Only the six assigned portfolio agents may open new positions. The legacy Binance testnet agent cannot execute." }, 410);
       let market: MarketInput;
       try { market = await load(env, symbol, interval, { provider: null, benchmark: null }); }
       catch (e) { return reply({ error: "market_data_unavailable", detail: e instanceof AllProvidersFailed ? e.attempts.map((a) => `${a.provider}:${a.errorClass}`) : "loader_error", submitsOrder: false }, 503); }
