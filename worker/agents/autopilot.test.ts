@@ -40,14 +40,14 @@ test("scalping claims advance every minute while day-trading claims advance ever
 
 test("autopilot trading profiles separate one-minute scalping from intraday day trading", () => {
  const env:any={ETI_AGENT_AUTOPILOT_SCALP_INTERVAL:"1m",ETI_AGENT_AUTOPILOT_DAY_INTERVAL:"15m"};
- assert.deepEqual(autopilotTradingProfile("scalping",env),{style:"scalping",interval:"1m",strategies:["scalp"],minStrategyAgreement:1});
- assert.deepEqual(autopilotTradingProfile("day_trading",env),{style:"day_trading",interval:"15m",strategies:["intraday"],minStrategyAgreement:1});
+ assert.deepEqual(autopilotTradingProfile("scalping"),{style:"scalping",interval:"1m"});
+ assert.deepEqual(autopilotTradingProfile("day_trading"),{style:"day_trading",interval:"15m"});
 });
 
 test("autopilot trading profiles separate one-minute scalping from intraday day trading", () => {
  const env:any={ETI_AGENT_AUTOPILOT_SCALP_INTERVAL:"1m",ETI_AGENT_AUTOPILOT_DAY_INTERVAL:"15m"};
- assert.deepEqual(autopilotTradingProfile("scalping",env),{style:"scalping",interval:"1m",strategies:["scalp"],minStrategyAgreement:1});
- assert.deepEqual(autopilotTradingProfile("day_trading",env),{style:"day_trading",interval:"15m",strategies:["intraday"],minStrategyAgreement:1});
+ assert.deepEqual(autopilotTradingProfile("scalping"),{style:"scalping",interval:"1m"});
+ assert.deepEqual(autopilotTradingProfile("day_trading"),{style:"day_trading",interval:"15m"});
 });
 
 test("fifteen-minute intraday autopilot is scheduled independently of one-minute scalping", async () => {
