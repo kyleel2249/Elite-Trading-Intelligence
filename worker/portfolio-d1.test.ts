@@ -71,8 +71,13 @@ test("[d1] migration file mirrors the runtime schema; provisioning helpers patch
   const patched = patchWrangler(cfg, "eti-portfolio-db", id); assert.ok(patched.includes('"ETI_PORTFOLIO_DB"') && patched.includes(id)); assert.equal(patchWrangler(patched, "eti-portfolio-db", id), patched, "idempotent");
   assert.doesNotThrow(() => JSON.parse(patched.replace(/^\s*\/\/.*$/gm, "")), "patched wrangler.jsonc is still valid JSON");
   assert.equal(parseDatabaseId('[[d1_databases]]\nbinding = "DB"\ndatabase_name = "x"\ndatabase_id = "' + id + '"'), id);
+  assert.equal(parseDatabaseId('[[d1_databases]]\\r\\nbinding = "DB"\\r\\ndatabase_id = "' + id + '" # provisioned'), id);
   assert.equal(parseDatabaseId('{ "d1_databases": [ { "database_id": "' + id + '" } ] }'), id);
+  assert.equal(parseDatabaseId('{ "result": { "uuid": "' + id + '" } }'), id);
   assert.throws(() => parseDatabaseId("nothing here"));
   const market = JSON.parse(patchWrangler(cfg, "sigmael-market-db", id));
   assert.equal(market.d1_databases.find((x: any) => x.binding === "ETI_MARKET_DB")?.migrations_dir, "migrations-market");
+  const agent = JSON.parse(patchWrangler(cfg, "sigmael-agent-db", id));
+  assert.equal(agent.d1_databases.find((x: any) => x.binding === "ETI_AGENT_DB")?.migrations_dir, "migrations-agent");
+  assert.throws(() => patchWrangler(cfg, "sigmael-research-db", id), /Unknown D1 database/);
 });
