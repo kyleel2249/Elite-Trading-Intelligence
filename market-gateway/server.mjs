@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { pathToFileURL } from "node:url";
 
 const SYMBOLS = new Set(["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"]);
 const PATHS = new Set([
@@ -122,4 +123,6 @@ const server = createServer(async (incoming, outgoing) => {
     outgoing.end(JSON.stringify({ error: "gateway_internal_error" }));
   }
 });
-server.listen(Number(process.env.PORT || 8080), "0.0.0.0");
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  server.listen(Number(process.env.PORT || 8080), "0.0.0.0");
+}
