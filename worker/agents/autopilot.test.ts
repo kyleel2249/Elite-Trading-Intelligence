@@ -104,14 +104,14 @@ test("autopilot is disabled unless explicitly enabled", async () => {
   assert.equal(result.skipped, "autopilot_disabled");
 });
 
-test("paper scalping fails closed instead of treating SELL as a long-position close", async () => {
+test("paper scalping analyses its assigned SELL direction but never submits a spot sell-to-close", async () => {
   const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_EXECUTION_LOG: memoryKV(), ETI_PAPER_START_BALANCE: "10000" };
   let calls = 0;
   const app = { fetch: async () => { calls++; return Response.json({}); } };
   const result = await runAgentAutopilotCycle(env, app, 1_860_000, "scalping");
   assert.equal(result.submitted, 0);
-  assert.equal(result.skipped, "short_agent_requires_live_futures");
-  assert.equal(calls, 0);
+  assert.equal(calls, 3, "one analysis preflight per assigned portfolio");
+  assert.ok(result.outcomes.every((o: any) => o.assignedSide === "SELL" && o.status === "no_trade"));
 });
 
 test("autopilot preflights Commander, confidence and Risk Manager before paper order submission", async () => {
