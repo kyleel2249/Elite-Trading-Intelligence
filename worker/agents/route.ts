@@ -353,7 +353,6 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
 
       if (path !== "/api/agents/analyze" && path !== "/api/agents/execute") return reply({ error: "not_found" }, 404);
       const isExec = path === "/api/agents/execute";
-      if (isExec && exReq.broker !== "bitget") return reply({ error: "legacy_broker_entries_retired", message: "Only Bitget futures is enabled for the six registered portfolio agents." }, 410);
       if (isExec && request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
       if (!isExec && request.method !== "GET" && request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
 
@@ -368,6 +367,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         catch (e) { const big = e instanceof Error && e.message === "body_too_large"; return reply({ error: big ? "body_too_large" : "invalid_json" }, big ? 413 : 400); }
       }
       const exReq = (body.execution && typeof body.execution === "object" ? body.execution : {}) as ExecutionRequest;
+      if (isExec && exReq.broker !== "bitget") return reply({ error: "legacy_broker_entries_retired", message: "Only Bitget futures is enabled for the six registered portfolio agents." }, 410);
       const venueScope = !exReq.broker || exReq.broker === "eti_paper" ? "paper" : exReq.broker === "alpaca" || exReq.broker === "binance" ? "testnet" : null;
       const sessionOk = !!venueScope && !!auth?.scopes.has(venueScope);
       const authed = privileged || !!auth?.open || sessionOk;
