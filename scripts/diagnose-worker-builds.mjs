@@ -73,6 +73,7 @@ async function main() {
 main().catch(error => {
   console.error(error instanceof Error ? error.message : "Unable to retrieve Cloudflare Worker build logs");
   console.error("Grant the diagnostics token the Cloudflare Workers Builds read/configuration permission and Workers Scripts read permission. The active CLOUDFLARE_API_TOKEN is tried as a fallback; deployment credentials are never modified.");
+  console.log("::warning title=Workers Build log unavailable::" + String(error instanceof Error ? error.message : error).replace(/%/g, "%25").replace(/[\r\n]+/g, " ").slice(0, 600));
   // Diagnostics must not block the independent, already-verified Wrangler deployment.
   process.exitCode = 0;
 });
