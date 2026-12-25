@@ -1,6 +1,6 @@
 # Sigmael Auto Trade
 
-Production-oriented multi-asset trading intelligence platform with a deterministic, LLM-free agent council, risk-gated paper execution, and probabilistic research tools.
+Production-oriented, deterministic and LLM-free trading system with exactly three portfolios (Gold, GBP and EUR), six dedicated directional agents, risk-gated execution and exchange reconciliation.
 
 **Repository:** https://github.com/kyleel2249/Sigmael-Auto-Trade  
 **Branch:** `main`
@@ -43,32 +43,19 @@ uvicorn app.main:app --reload --port 8000
 pytest -q
 ```
 
-## Elite Trading Desk
+## Active Trading Agents
 
-| Name | Title |
-|------|--------|
-| Adrian Cole | Chief Investment Strategist |
-| Elena Varga | Technical Analysis Specialist |
-| Marcus Okonkwo | Fundamental Analysis Specialist |
-| Sofia Rahman | Macroeconomic Analyst |
-| Kenji Mori | Quantitative Researcher |
-| Nadia Petrova | Market Structure Analyst |
-| Jamal Reed | Liquidity Analyst |
-| Priya Nair | News and Sentiment Analyst |
-| Lars Hagen | Predictive Intelligence Analyst |
-| **Helena Frost** | Risk Management Officer (**veto**) |
-| Omar Diallo | Execution Analyst |
-| Claire Bennett | Portfolio Auditor |
+Exactly six deterministic agents are active. Each portfolio has one long-only day trader (15m) and one short-only scalper (1m), both bound to the portfolio's single assigned strategy:
 
-Profiles & methods: `GET /api/intelligence/traders`
+| Portfolio | Instrument | Assigned strategy | Day trader | Scalper |
+|---|---|---|---|---|
+| Gold | `XAUUSDT` | Intraday | LONG · 15m | SHORT · 1m |
+| GBP | `GBPUSDUSDT` | Swing | LONG · 15m | SHORT · 1m |
+| EUR | `EURUSDUSDT` | Position | LONG · 15m | SHORT · 1m |
 
-## Deterministic Agents
+Other historical strategy modules, research engines and retired trading actors cannot open new positions. Shared risk, execution, audit and data-quality controls remain mandatory safeguards, not additional trading agents. No LLM inference is used.
 
-`/agents` lists six deterministic portfolio-bound trading agents (Gold, GBP and EUR; one day-trader long and one scalper short per portfolio). No LLM SDK,
-hosted model provider, prompt runtime or external model inference is used. The
-the six portfolio agents can submit approved internal-paper longs or gated Bitget USDT-futures orders
-only. It cannot place real-money orders. The separate Bitget gateway is not yet
-wired to the agent council; live autonomous agent execution is not enabled.
+The day-trader profile can run internal paper or gated Bitget USDT-futures live execution. Short-only scalpers require live futures because the internal-paper ledger is long-only and deliberately refuses to misrepresent a sell as a short. All execution paths enforce the same three-symbol allowlist. See [docs/AGENT_AUTOPILOT.md](docs/AGENT_AUTOPILOT.md).
 
 ## Key APIs
 
@@ -108,7 +95,7 @@ curl -X POST localhost:8000/api/trading/order \
 
 The native Android client under `android/` uses the same Cloudflare Worker API as the PWA and needs no user login. Its **Trade** tab exposes exactly three fixed portfolios: Gold (`XAUUSDT`), GBP (`GBPUSDUSDT`) and EUR (`EURUSDUSDT`). Each portfolio has one 15m day trader assigned LONG and one 1m scalper assigned SHORT. Pair discovery, pair editing and strategy switching have been removed. Broker credentials stay server-side; do not embed them in the APK. The **Update** button downloads and installs the newest signed release inside the app.
 
-The same controls are on the web terminal at `/terminal`.
+The same fixed three-portfolio controls are on the web terminal at `/terminal`.
 
 ## Bybit integration
 
