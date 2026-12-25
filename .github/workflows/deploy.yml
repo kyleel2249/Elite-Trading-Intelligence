@@ -438,29 +438,40 @@ jobs:
           echo "Autopilot infrastructure verified: audit and portfolio storage bound, one-minute scalping and fifteen-minute intraday schedules registered. Automatic entries remain safely disabled until explicitly enabled in the app; live orders remain fail-closed behind broker and risk gates."
           # Exercise the read-only evidence-analysis stack on the three enabled portfolios.
           # This diagnostic uses a synthetic account snapshot and sends no order.
-          analysis_response="$(curl --silent --show-error --max-time 45 -w '__HTTP_CODE__%{http_code}' -X POST "$base/api/agents/analyze" -H 'content-type: application/json' --data '{"symbol":"XAUUSDT","interval":"15m","provider":"bitget","market":"futures","account":{"equityUsd":10000,"availableUsd":10000,"positionQuantity":0,"dailyPnlPct":0,"drawdownPct":0,"openRiskPct":0}}')"
-          analysis_status="${analysis_response##*__HTTP_CODE__}"
-          analysis_body="${analysis_response%__HTTP_CODE__*}"
-          printf '%s' "$analysis_body" | HTTP_STATUS="$analysis_status" node -e '
-            let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{let x={};try{x=JSON.parse(s)}catch{}
-              if(process.env.HTTP_STATUS!=="200"){console.error("Agent analysis preflight failed:",JSON.stringify({httpStatus:process.env.HTTP_STATUS,error:x.error||"unknown",detail:x.detail||x.message||null,decision:x.decision?.action||x.decision||null}));process.exit(1);}
-              if(!x.decision||!Array.isArray(x.reports)||x.reports.length!==12||Number(x.dataQuality?.candles)<100||!(Number(x.dataQuality?.atr14)>0)){console.error("Agent analysis response is incomplete or lacks usable ATR14/100-candle history:",JSON.stringify({hasDecision:!!x.decision,reportCount:x.reports?.length??0,candles:x.dataQuality?.candles??null,atr14:x.dataQuality?.atr14??null,dataQuality:x.dataQuality||null,decision:x.decision||null,deliberation:x.deliberation||null}));process.exit(1);}
-              console.log("Twelve-module analysis preflight passed:",JSON.stringify({
-                action:x.decision.action||"unknown",confidence:x.decision.confidence??null,agreement:x.decision.consensus?.agreement??null,
-                consensus:x.decision.consensus||null,rationale:x.decision.rationale||[],vetoedBy:x.decision.vetoedBy||null,
-                proposalAvailable:!!x.decision.proposal,risk:x.risk?{decision:x.risk.decision,approved:x.risk.approved,vetoes:x.risk.vetoes||[],failedChecks:(x.risk.checks||[]).filter(c=>!c.passed).map(c=>({id:c.id,detail:c.detail}))}:null,
-                deliberation:x.deliberation?{direction:x.deliberation.direction,reason:x.deliberation.reason,coverage:x.deliberation.coverage,participating:x.deliberation.participating,abstaining:x.deliberation.abstaining}:null,
-                dataQuality:x.dataQuality||null,reports:x.reports.map(r=>({agent:r.agent,status:r.status,stance:r.stance,confidence:r.confidence,summary:r.summary,missingInputs:r.missingInputs||[]})),
-              }));
-            });'
+          analysis_ok=0
+          for attempt in $(seq 1 30); do
+            analysis_response="$(curl --silent --show-error --max-time 20 -w '__HTTP_CODE__%{http_code}' -X POST "$base/api/agents/analyze" -H 'content-type: application/json' --data '{"symbol":"XAUUSDT","interval":"15m","provider":"bitget","market":"futures","account":{"equityUsd":10000,"availableUsd":10000,"positionQuantity":0,"dailyPnlPct":0,"drawdownPct":0,"openRiskPct":0}}' || true)"
+            analysis_status="${analysis_response##*__HTTP_CODE__}"
+            analysis_body="${analysis_response%__HTTP_CODE__*}"
+            if printf '%s' "$analysis_body" | HTTP_STATUS="$analysis_status" node -e '
+              let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{let x={};try{x=JSON.parse(s)}catch{}
+                if(process.env.HTTP_STATUS!=="200"){console.error("Agent analysis preflight not ready:",JSON.stringify({httpStatus:process.env.HTTP_STATUS,error:x.error||"unknown",detail:x.detail||x.message||null}));process.exit(1);}
+                if(!x.decision||!Array.isArray(x.reports)||x.reports.length!==12||Number(x.dataQuality?.candles)<100||!(Number(x.dataQuality?.atr14)>0)){console.error("Agent analysis response is incomplete:",JSON.stringify({hasDecision:!!x.decision,reportCount:x.reports?.length??0,candles:x.dataQuality?.candles??null,atr14:x.dataQuality?.atr14??null,dataQuality:x.dataQuality||null}));process.exit(1);}
+                console.log("Twelve-module analysis preflight passed:",JSON.stringify({
+                  action:x.decision.action||"unknown",confidence:x.decision.confidence??null,agreement:x.decision.consensus?.agreement??null,
+                  consensus:x.decision.consensus||null,rationale:x.decision.rationale||[],vetoedBy:x.decision.vetoedBy||null,
+                  proposalAvailable:!!x.decision.proposal,risk:x.risk?{decision:x.risk.decision,approved:x.risk.approved,vetoes:x.risk.vetoes||[],failedChecks:(x.risk.checks||[]).filter(c=>!c.passed).map(c=>({id:c.id,detail:c.detail}))}:null,
+                  deliberation:x.deliberation?{direction:x.deliberation.direction,reason:x.deliberation.reason,coverage:x.deliberation.coverage,participating:x.deliberation.participating,abstaining:x.deliberation.abstaining}:null,
+                  dataQuality:x.dataQuality||null,reports:x.reports.map(r=>({agent:r.agent,status:r.status,stance:r.stance,confidence:r.confidence,summary:r.summary,missingInputs:r.missingInputs||[]})),
+                }));
+              }); then analysis_ok=1; break; fi
+            echo "Bitget market gateway is not ready yet (attempt $attempt/30); waiting for Smart Placement."
+            sleep 30
+          done
+          test "$analysis_ok" -eq 1 || { echo "::error::Bitget market analysis did not become available after Smart Placement retries"; exit 1; }
           for symbol in XAUUSDT GBPUSDUSDT EURUSDUSDT; do
-            diagnostic="$(curl --silent --show-error --fail --max-time 20 "$base/api/market/diag?symbol=$symbol&interval=15m")" || { echo "::error::Could not read $symbol market-data diagnostics"; exit 1; }
-            printf '%s' "$diagnostic" | SYMBOL="$symbol" node -e '
-              let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const x=JSON.parse(s),p=(x.providers||[]).find(v=>v.provider==="bitget_mix"),hosts=p?.hosts||[],ok=hosts.some(h=>h.ok===true&&Number(h.candles)>0);
-                if(!ok){console.error("Primary Bitget USDT-futures candle diagnostics for "+process.env.SYMBOL+":",JSON.stringify({connectionStatus:p?.connectionStatus,hosts,failover:x.failover}));process.exit(1);}
-                console.log("Primary Bitget USDT-futures 15m candles verified for "+process.env.SYMBOL+":",JSON.stringify(hosts.map(h=>({host:h.host,status:h.upstreamStatus,candles:h.candles,freshness:h.freshness}))));
-              });
-            '
+            symbol_ok=0
+            for attempt in $(seq 1 12); do
+              diagnostic="$(curl --silent --show-error --max-time 20 "$base/api/market/diag?symbol=$symbol&interval=15m" || true)"
+              if printf '%s' "$diagnostic" | SYMBOL="$symbol" node -e '
+                let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{let x={};try{x=JSON.parse(s)}catch{}
+                  const p=(x.providers||[]).find(v=>v.provider==="bitget_mix"),hosts=p?.hosts||[],ok=hosts.some(h=>h.ok===true&&Number(h.candles)>0);
+                  if(!ok){console.error("Bitget futures diagnostics pending for "+process.env.SYMBOL+":",JSON.stringify({connectionStatus:p?.connectionStatus,hosts,failover:x.failover}));process.exit(1);}
+                  console.log("Primary Bitget USDT-futures 15m candles verified for "+process.env.SYMBOL+":",JSON.stringify(hosts.map(h=>({host:h.host,status:h.upstreamStatus,candles:h.candles,freshness:h.freshness}))));
+                });'; then symbol_ok=1; break; fi
+              sleep 10
+            done
+            test "$symbol_ok" -eq 1 || { echo "::error::Bitget futures candles remain unavailable for $symbol"; exit 1; }
             if [ "$symbol" = "GBPUSDUSDT" ]; then sleep 11; fi
           done
           test -n "${ETI_WORKER_DEPLOYED_AT:-}" || { echo "::error::Worker deployment timestamp was not recorded"; exit 1; }
