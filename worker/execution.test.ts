@@ -154,6 +154,17 @@ test("every refused order is audited and never reaches a broker", async () => {
   }
 });
 
+test("only the six registered portfolio agents may open automated positions", async () => {
+  const { env } = mkEnv();
+  const rejected = await post(env, order({ executionSource: { actorType: "automation", actorId: "legacy-crypto-agent", sourceName: "legacy agent" } }));
+  assert.equal(rejected.status, 403);
+  assert.equal(((await rejected.json()) as any).error, "trading_agent_not_registered");
+  assert.equal(orderPosts().length, 0);
+  const accepted = await post(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader" } }));
+  assert.equal(accepted.status, 201);
+  assert.equal(orderPosts().length, 1);
+});
+
 test("broker credentials missing is refused before any network call", async () => {
   const { env, kv } = mkEnv({ BINANCE_API_KEY: undefined, BINANCE_SECRET_KEY: undefined }), r = await post(env, order()), j: any = await r.json();
   assert.equal(r.status, 503); assert.equal(j.error, "broker_not_configured"); assert.equal(world.calls.length, 0); assert.equal(kv.keys("reject:").length, 1);
