@@ -7,8 +7,9 @@ import { newestKeys } from "./guard.ts";
  */
 import { bitgetGetSigned, bitgetCreds, getPositions } from "../bitget/api.ts";
 import { bitgetPost } from "../bitget/trading.ts";
+import { isUta } from "../bitget/uta.ts";
 import { oandaConfigured, oandaOpenTrades, setOandaTradeOrders } from "../oanda.ts";
-import { tpslActivation, tpslConfig, tpslFloor, type Side, type TpslConfig } from "./tpsl.ts";
+import { beyondFloor, tpslActivation, tpslConfig, tpslFloor, type Side, type TpslConfig } from "./tpsl.ts";
 
 const PRODUCTS = [["usdt-futures", "USDT-FUTURES"], ["usdc-futures", "USDC-FUTURES"], ["coin-futures", "COIN-FUTURES"]] as const;
 const STOP_LOSS_PLANS = ["loss_plan", "pos_loss"];
@@ -41,6 +42,7 @@ async function bitgetSweep(env: any, c: TpslConfig, deps: { fetchImpl?: typeof f
       if (!held.length) continue;
       plans = rows(await bitgetGetSigned(env, "/api/v2/mix/order/orders-plan-pending", { productType, planType: "profit_loss" }, deps));
     } catch { continue; } // Unreadable account: change nothing and try again next minute.
+    if (isUta(env)) { await utaProtect(env, productType, held, plans, c, deps, out); continue; }
     for (const p of held) {
       const symbol = String(p.symbol), side: Side = String(p.holdSide).toLowerCase() === "short" ? "short" : "long";
       const entry = n(p.openPriceAvg), mark = n(p.markPrice), size = n(p.total), hedge = p.posMode === "hedge_mode";
@@ -75,6 +77,51 @@ async function bitgetSweep(env: any, c: TpslConfig, deps: { fetchImpl?: typeof f
           ? { venue: "bitget", symbol, action: "stop_loss_removed", detail: `${side} stop loss at ${o.triggerPrice} cancelled${safe ? "" : " (TPSL not yet placed)"}` }
           : { venue: "bitget", symbol, action: "failed", detail: "Stop loss at " + o.triggerPrice + " could not be cancelled" });
       }
+    }
+  }
+}
+
+/**
+ * UTA: the trailing profit stop is a position stop held on Bitget past breakeven plus charges, moved further into profit on
+ * each pass. A stop on the losing side of that floor is a stop loss and is removed.
+ */
+async function utaProtect(env: any, productType: string, held: any[], plans: any[], c: TpslConfig, deps: { fetchImpl?: typeof fetch; now?: () => number }, out: TpslAction[]) {
+  const now = (deps.now ?? Date.now)(), http = deps.fetchImpl ?? fetch, killed = env.ETI_KILL_SWITCH === "true";
+  for (const p of held) {
+    const symbol = String(p.symbol), side: Side = String(p.holdSide).toLowerCase() === "short" ? "short" : "long", d = side === "long" ? 1 : -1;
+    const entry = n(p.openPriceAvg), mark = n(p.markPrice);
+    if (!(entry > 0) || !(mark > 0)) continue;
+    const stops = plans.filter((o) => o.symbol === symbol && o.planType === "moving_plan" && (!o.posSide || o.posSide === side));
+    const profit = stops.find((o) => beyondFloor(n(o.stopLoss), entry, side, c));
+    const losses = stops.filter((o) => !beyondFloor(n(o.stopLoss), entry, side, c));
+    let reuse: any = null;
+    if ((mark - tpslActivation(entry, side, c)) * d >= 0) {
+      try {
+        const res = await http("https://api.bitget.com/api/v2/mix/market/contracts?productType=" + productType.toLowerCase() + "&symbol=" + symbol, { signal: AbortSignal.timeout(8000) });
+        const contract = ((await res.json()) as any)?.data?.[0];
+        if (!contract) throw new Error("contract rules unavailable");
+        const stop = onStep(mark * (1 - (d * c.callbackPct) / 100), side, contract);
+        if (profit && (Number(stop) - n(profit.stopLoss)) * d <= 0) { /* never moved back */ }
+        else {
+          reuse = profit ?? losses[0] ?? null;
+          const sent = reuse
+            ? await bitgetPost(env, "/api/v3/trade/modify-strategy-order", { orderId: String(reuse.orderId), qty: String(p.total), stopLoss: stop, slTriggerBy: "mark", slOrderType: "market" }, deps)
+            : await bitgetPost(env, "/api/v3/trade/place-strategy-order", {
+                category: productType, symbol, type: "tpsl", tpslMode: "full", posSide: side, marginMode: p.marginMode,
+                stopLoss: stop, slTriggerBy: "mark", slOrderType: "market", clientOid: "etitpsl" + now.toString(16) + out.length,
+              }, deps);
+          if (!sent.ok) throw new Error(String((sent as any).data?.message ?? "Bitget rejected the trailing stop"));
+          out.push({ venue: "bitget", symbol, action: profit ? "trailing_replaced" : "trailing_placed", detail: `${side} profit stop at ${stop}, trailing ${c.callbackPct}%` });
+        }
+      } catch (e) { reuse = null; out.push({ venue: "bitget", symbol, action: "failed", detail: "TPSL not placed: " + (e instanceof Error ? e.message : "unavailable") }); }
+    }
+    if (killed) continue;
+    for (const o of losses) {
+      if (o === reuse) continue;
+      const sent = await bitgetPost(env, "/api/v3/trade/cancel-strategy-order", { orderId: String(o.orderId) }, deps);
+      out.push(sent.ok
+        ? { venue: "bitget", symbol, action: "stop_loss_removed", detail: `${side} stop loss at ${o.stopLoss} cancelled` }
+        : { venue: "bitget", symbol, action: "failed", detail: "Stop loss at " + o.stopLoss + " could not be cancelled" });
     }
   }
 }

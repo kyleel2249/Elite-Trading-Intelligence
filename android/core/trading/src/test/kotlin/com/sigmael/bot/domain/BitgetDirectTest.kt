@@ -41,7 +41,7 @@ class BitgetDirectTest {
 
     @Test fun `places a signed order with the size rounded down and account settings applied first`() {
         val fake = Fake()
-        assertEquals("42", BitgetDirect(keys, fake) { 1000 }.place(order(takeProfit = 2050.0), 100.0))
+        assertEquals("42", BitgetDirect(keys, fake, false) { 1000 }.place(order(takeProfit = 2050.0), 100.0))
         val posts = fake.calls.filter { it.first == "POST" }
         assertEquals(listOf("set-margin-mode", "set-leverage", "place-order"), posts.map { it.second.substringAfterLast('/') })
         val body = JSONObject(posts.last().third!!)
@@ -54,7 +54,7 @@ class BitgetDirectTest {
 
     @Test fun `refuses over the phone limit, under the minimum and outside the three portfolios before any write`() {
         val fake = Fake()
-        val client = BitgetDirect(keys, fake)
+        val client = BitgetDirect(keys, fake, false)
         for (bad in listOf(order(1.0), order(0.001), order().copy(symbol = "BTCUSDT"), order().copy(leverage = 500))) {
             assertTrue(runCatching { client.place(bad, 100.0) }.exceptionOrNull() is BitgetDirectException)
         }
@@ -63,14 +63,14 @@ class BitgetDirectTest {
 
     @Test fun `a lost order reply is reported as unknown and never resent`() {
         val fake = Fake(dropOrder = true)
-        val error = runCatching { BitgetDirect(keys, fake).place(order(), 100.0) }.exceptionOrNull() as BitgetDirectException
+        val error = runCatching { BitgetDirect(keys, fake, false).place(order(), 100.0) }.exceptionOrNull() as BitgetDirectException
         assertFalse(error.definite)
         assertEquals(1, fake.calls.count { "place-order" in it.second })
     }
 
     @Test fun `an open position gets a trailing order beyond breakeven`() {
         val fake = Fake(position = true)
-        assertEquals(1, BitgetDirect(keys, fake).enforceTpsl().size)
+        assertEquals(1, BitgetDirect(keys, fake, false).enforceTpsl().size)
         val body = JSONObject(fake.calls.last { "place-tpsl-order" in it.second }.third!!)
         assertEquals("moving_plan", body.getString("planType"))
         assertEquals("buy", body.getString("holdSide"))
@@ -81,5 +81,25 @@ class BitgetDirectTest {
         val client = BitgetDirect(keys, Fake())
         client.publicRead("/api/v3/market/orderbook?category=USDT-FUTURES&symbol=XAUUSDT&limit=100")
         assertTrue(runCatching { client.publicRead("/api/v2/mix/account/accounts?productType=USDT-FUTURES") }.isFailure)
+    }
+
+    @Test fun `a unified account places through api v3 with the position side`() {
+        val calls = mutableListOf<Pair<String, String?>>()
+        val transport = BitgetTransport { _, url, _, body ->
+            val path = url.removePrefix("https://api.bitget.com")
+            calls += path to body
+            val data = when {
+                "public/time" in path -> """{"serverTime":"5000"}"""
+                "market/contracts" in path -> """[{"volumePlace":"2","pricePlace":"2","minLever":"1","maxLever":"100"}]"""
+                "account/settings" in path -> """{"holdMode":"hedge_mode"}"""
+                else -> """{"orderId":"42"}"""
+            }
+            HttpReply(200, """{"code":"00000","data":$data}""")
+        }
+        assertEquals("42", BitgetDirect(keys, transport).place(order(), 100.0))
+        val body = JSONObject(calls.last { it.first == "/api/v3/trade/place-order" }.second!!)
+        assertEquals("long", body.getString("posSide"))
+        assertEquals("0.02", body.getString("qty"))
+        assertFalse(calls.any { "/api/v2/mix/account" in it.first || "/api/v2/mix/order" in it.first })
     }
 }

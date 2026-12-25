@@ -17,3 +17,5 @@ Bitget refuses Cloudflare's addresses (HTTP 403), so the phone can trade on its 
 - Agents and new trailing stops need the phone on, online and the foreground service running. Android may stop it; turn off battery optimisation for the app. After a reboot, open the app.
 - A losing position has no stop loss. Use **Stop agents and close all** to exit.
 - Paper mode still runs on the server.
+
+- On a Unified Trading Account the app uses `/api/v3` (`BitgetDirect`, `uta = true` by default).

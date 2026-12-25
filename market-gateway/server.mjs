@@ -28,6 +28,9 @@ export const PRIVATE_GET = new Set([
   "/api/v2/margin/isolated/account/assets", "/api/v2/margin/isolated/fills", "/api/v2/margin/isolated/history-orders", "/api/v2/margin/isolated/open-orders",
   "/api/v2/mix/account/accounts", "/api/v2/mix/account/account", "/api/v2/mix/order/fills", "/api/v2/mix/order/orders-history", "/api/v2/mix/order/orders-pending",
   "/api/v2/mix/order/detail", "/api/v2/mix/order/orders-plan-pending", "/api/v2/mix/position/all-position", "/api/v2/mix/position/history-position",
+  "/api/v3/account/assets", "/api/v3/account/settings", "/api/v3/position/current-position", "/api/v3/position/history-position",
+  "/api/v3/trade/unfilled-orders", "/api/v3/trade/history-orders", "/api/v3/trade/fills", "/api/v3/trade/order-info",
+  "/api/v3/trade/unfilled-strategy-orders",
 ]);
 export const PRIVATE_POST = new Set([
   "/api/v2/spot/trade/place-order", "/api/v2/spot/trade/cancel-order",
@@ -35,6 +38,8 @@ export const PRIVATE_POST = new Set([
   "/api/v2/mix/account/set-margin-mode", "/api/v2/mix/account/set-leverage",
   "/api/v2/mix/order/place-order", "/api/v2/mix/order/place-tpsl-order", "/api/v2/mix/order/cancel-order",
   "/api/v2/mix/order/cancel-plan-order", "/api/v2/mix/order/close-positions",
+  "/api/v3/account/set-leverage", "/api/v3/trade/place-order", "/api/v3/trade/cancel-order", "/api/v3/trade/close-positions",
+  "/api/v3/trade/place-strategy-order", "/api/v3/trade/modify-strategy-order", "/api/v3/trade/cancel-strategy-order",
 ]);
 const PRIVATE_HEADERS = ["access-key", "access-sign", "access-timestamp", "access-passphrase", "content-type", "locale"];
 const MAX_BODY = 16 * 1024;

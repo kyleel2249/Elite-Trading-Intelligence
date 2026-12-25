@@ -8,7 +8,7 @@ const trace = (loc: string) => (async () => new Response("fl=1\ncolo=CPT\nloc=" 
 
 test("Ghana is served and the gateway is placed in a country Bitget serves", () => {
   assert.equal(PROHIBITED_COUNTRIES.has(ACCOUNT_REGION), false);
-  const countries: Record<string, string> = { "aws:af-south-1": "ZA", "aws:ap-northeast-1": "JP" };
+  const countries: Record<string, string> = { "aws:sa-east-1": "BR", "aws:ap-northeast-1": "JP" };
   const region = /"region":\s*"([^"]+)"/.exec(readFileSync("wrangler-market-gateway.jsonc", "utf8"))![1];
   assert.ok(countries[region], "add the country for " + region);
   assert.equal(PROHIBITED_COUNTRIES.has(countries[region]), false);

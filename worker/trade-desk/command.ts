@@ -11,6 +11,7 @@ import { collect, listNotes, subscribe, vapid } from "./notifications.ts";
 import { engineHealth, listReports } from "./intelligence.ts";
 import { authenticate, isOperator, rateLimit } from "../auth/session.ts";
 import { bitgetCreds, bitgetGetSigned, bitgetSign, getAssets, getOpenOrders, getPositions, signedNow } from "../bitget/api.ts";
+import { isUta, utaWrite, bitgetBase } from "../bitget/uta.ts";
 import { getMarketData, type Ticker } from "../market.ts";
 import { ensureInit } from "../portfolio/engine.ts";
 import { openStore } from "../portfolio/store.ts";
@@ -133,17 +134,25 @@ export async function liveBook(env: any) {
 }
 
 async function send(env: any, path: string, payload: Record<string, unknown>): Promise<Response> {
+  let shape = (d: any) => d;
   const c = bitgetCreds(env);
   if (!c.complete) return reply({ error: "credentials_missing", message: "Bitget credentials are missing." }, 503);
+  if (isUta(env)) {
+    try {
+      const t = await utaWrite(path, payload, async () => (await bitgetGetSigned(env, "/api/v2/mix/account/account", { symbol: String(payload.symbol), productType: String(payload.productType) }))?.posMode);
+      if (t.skip) return reply({ ok: true });
+      path = t.path; payload = t.payload; shape = t.shape ?? shape;
+    } catch (e) { return reply({ error: "broker_rejected", message: "Nothing was sent to Bitget: " + (e instanceof Error ? e.message : "unknown") }, 502); }
+  }
   const body = JSON.stringify(payload), ts = String(signedNow({}));
   const sign = await bitgetSign(c.secret!, ts, "POST", path, "", body);
   const noAnswer = () => reply({ error: "broker_outcome_unknown", message: "No answer from Bitget. Check Bitget before retrying." }, 502);
   try {
-    const r = await fetch("https://api.bitget.com" + path, { method: "POST", body, signal: AbortSignal.timeout(12000), headers: { "ACCESS-KEY": c.key!, "ACCESS-SIGN": sign, "ACCESS-TIMESTAMP": ts, "ACCESS-PASSPHRASE": c.passphrase!, "Content-Type": "application/json", locale: "en-US" } });
+    const r = await fetch(bitgetBase(env) + path, { method: "POST", body, signal: AbortSignal.timeout(12000), headers: { "ACCESS-KEY": c.key!, "ACCESS-SIGN": sign, "ACCESS-TIMESTAMP": ts, "ACCESS-PASSPHRASE": c.passphrase!, "Content-Type": "application/json", locale: "en-US" } });
     const data: any = await r.json().catch(() => ({}));
     // A success or server error without Bitget's result code says nothing about what happened to the order.
     if (!data?.code && (r.ok || r.status >= 500)) return noAnswer();
-    const failed = data?.data?.failureList?.[0];
+    const failed = shape(data?.data)?.failureList?.[0];
     if (!r.ok || data?.code !== "00000" || failed) return reply({ error: "broker_rejected", message: String(failed?.errorMsg ?? data?.msg ?? "Bitget rejected the request").slice(0, 240) }, 502);
     return reply({ ok: true });
   } catch { return noAnswer(); }

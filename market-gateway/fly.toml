@@ -1,7 +1,7 @@
-# Bitget relay in Johannesburg: a country Bitget serves, and the closest Fly.io region to Ghana.
+# Bitget relay in Sao Paulo (sa-east-1): a country Bitget serves.
 # Deployed by .github/workflows/relay.yml.
 app = "sigmael-bitget-relay"
-primary_region = "jnb"
+primary_region = "gru"
 
 [build]
   dockerfile = "Dockerfile"

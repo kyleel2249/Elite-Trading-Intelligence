@@ -4,7 +4,7 @@
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
   "placement": {
-    "region": "aws:af-south-1"
+    "region": "aws:sa-east-1"
   },
   "observability": {
     "enabled": true

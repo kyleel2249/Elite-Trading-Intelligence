@@ -4,6 +4,8 @@ import { authorized } from "../execution.ts";
 import { bitgetAwareFetch, listBitgetMarginSymbols } from "../market.ts";
 import { catalogueStatus } from "./catalogue.ts";
 import { TRADING_SYMBOLS } from "../agents/portfolio-config.ts";
+import { isUta, utaRead, bitgetBase, UTA_GET } from "./uta.ts";
+import { tpslConfig } from "../trade-desk/tpsl.ts";
 
 export type BitgetMarket = "spot" | "margin-crossed" | "margin-isolated" | "usdt-futures" | "usdc-futures" | "coin-futures";
 export const BITGET_MARKETS: BitgetMarket[] = ["spot", "margin-crossed", "margin-isolated", "usdt-futures", "usdc-futures", "coin-futures"];
@@ -38,6 +40,7 @@ const ALLOWED = new Set([
   "/api/v2/margin/isolated/account/assets", "/api/v2/margin/isolated/fills", "/api/v2/margin/isolated/history-orders", "/api/v2/margin/isolated/open-orders",
   "/api/v2/mix/account/accounts", "/api/v2/mix/account/account", "/api/v2/mix/order/fills", "/api/v2/mix/order/orders-history", "/api/v2/mix/order/orders-pending", "/api/v2/mix/order/detail", "/api/v2/spot/trade/orderInfo", "/api/v2/mix/position/all-position",
   "/api/v2/mix/order/orders-plan-pending", "/api/v2/mix/position/history-position",
+  ...UTA_GET,
 ]);
 
 export class BitgetError extends Error {
@@ -87,12 +90,12 @@ export async function syncClock(deps: Deps = {}): Promise<{ ok: boolean; offsetM
 }
 const pause = (deps: Deps, ms: number) => (deps.sleep ?? ((n: number) => new Promise<void>((r) => setTimeout(r, n))))(ms);
 
-async function getOnce(c: ReturnType<typeof bitgetCreds>, path: string, q: string, deps: Deps): Promise<any> {
+async function getOnce(c: ReturnType<typeof bitgetCreds>, base: string, path: string, q: string, deps: Deps): Promise<any> {
   const ts = String(signedNow(deps));
   const sign = await bitgetSign(c.secret!, ts, "GET", path, q);
   let res: Response;
   try {
-    res = await (deps.fetchImpl ?? fetch)(`${BASE}${path}${q ? "?" + q : ""}`, { method: "GET", headers: { "ACCESS-KEY": c.key!, "ACCESS-SIGN": sign, "ACCESS-TIMESTAMP": ts, "ACCESS-PASSPHRASE": c.passphrase!, "Content-Type": "application/json", locale: "en-US" }, signal: AbortSignal.timeout(15000) });
+    res = await (deps.fetchImpl ?? fetch)(`${base}${path}${q ? "?" + q : ""}`, { method: "GET", headers: { "ACCESS-KEY": c.key!, "ACCESS-SIGN": sign, "ACCESS-TIMESTAMP": ts, "ACCESS-PASSPHRASE": c.passphrase!, "Content-Type": "application/json", locale: "en-US" }, signal: AbortSignal.timeout(15000) });
   } catch (e) { throw new BitgetError(e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError") ? "timeout" : "network_error", null, "request failed"); }
   let j: any = null;
   try { j = await res.json(); } catch { /* handled below */ }
@@ -111,12 +114,28 @@ async function getOnce(c: ReturnType<typeof bitgetCreds>, path: string, q: strin
  */
 export async function bitgetGetSigned(env: Record<string, any>, path: string, params: Record<string, string | number | undefined>, deps: Deps = {}): Promise<any> {
   if (!ALLOWED.has(path)) throw new BitgetError("path_not_allowed", null, "path is not on the read-only allowlist");
+  const uta = isUta(env) ? utaRead(path, params, (deps.now ?? Date.now)(), tpslConfig(env).callbackPct) : null;
+  if (!uta) return signedGet(env, path, params, deps);
+  if (!uta.paginate) return uta.shape(await signedGet(env, uta.path, uta.params, deps));
+  const kept: any[] = [];
+  let cursor = uta.params.cursor;
+  for (let page = 0; page < 10; page++) {
+    const data = await signedGet(env, uta.path, { ...uta.params, limit: 100, cursor }, deps);
+    const rows: any[] = Array.isArray(data?.list) ? data.list : [];
+    kept.push(...rows.filter((r) => r.symbol === uta.paginate!.symbol));
+    if (rows.length < 100 || !data.cursor || data.cursor === cursor) break;
+    cursor = String(data.cursor);
+  }
+  return uta.shape({ list: kept });
+}
+
+async function signedGet(env: Record<string, any>, path: string, params: Record<string, string | number | undefined>, deps: Deps): Promise<any> {
   const c = bitgetCreds(env);
   if (!c.complete) throw new BitgetError("credentials_missing", null, "missing: " + c.missing.join(", "));
   const q = Object.entries(params).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).sort().join("&");
   let resynced = false;
   for (let attempt = 0; ; attempt++) {
-    try { return await getOnce(c, path, q, deps); }
+    try { return await getOnce(c, bitgetBase(env), path, q, deps); }
     catch (e) {
       if (!(e instanceof BitgetError)) throw e;
       const bare = e.code.replace(/^bitget_/, "");

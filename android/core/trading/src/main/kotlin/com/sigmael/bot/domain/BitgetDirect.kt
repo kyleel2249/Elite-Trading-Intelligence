@@ -79,7 +79,7 @@ data class DirectOrder(
     val leverage: Int, val marginMode: String, val clientOid: String
 )
 
-data class DirectPosition(val symbol: String, val long: Boolean, val size: Double, val entry: Double, val mark: Double, val pnl: Double, val hedge: Boolean, val marginCoin: String)
+data class DirectPosition(val symbol: String, val long: Boolean, val size: Double, val entry: Double, val mark: Double, val pnl: Double, val hedge: Boolean, val marginCoin: String, val marginMode: String = "crossed")
 
 /** The Worker's TPSL rules (trailing profit stop only), with its default callback, cost and minimum profit. */
 object Tpsl {
@@ -104,6 +104,8 @@ object Tpsl {
 class BitgetDirect(
     private val keys: BitgetKeys,
     private val transport: BitgetTransport = HttpsTransport,
+    /** Unified Trading Account: the Classic /api/v2 account endpoints refuse its key. */
+    private val uta: Boolean = true,
     private val now: () -> Long = System::currentTimeMillis
 ) {
     @Volatile private var clockOffset: Long? = null
@@ -177,16 +179,44 @@ class BitgetDirect(
 
     private fun objects(array: JSONArray) = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
 
-    fun assets(): JSONArray = rows(signed("GET", "/api/v2/mix/account/accounts", "productType=$PRODUCT"))
-    fun rawPositions(): JSONArray = rows(signed("GET", "/api/v2/mix/position/all-position", "marginCoin=USDT&productType=$PRODUCT"))
-    fun pendingOrders(): JSONArray = rows(signed("GET", "/api/v2/mix/order/orders-pending", "limit=100&productType=$PRODUCT"))
+    private fun settingsV3(): JSONObject =
+        signed("GET", "/api/v3/account/settings") as? JSONObject ?: throw BitgetDirectException("Bitget account settings unavailable; no order was placed.")
+
+    fun assets(): JSONArray {
+        if (!uta) return rows(signed("GET", "/api/v2/mix/account/accounts", "productType=$PRODUCT"))
+        val data = signed("GET", "/api/v3/account/assets") as? JSONObject ?: return JSONArray()
+        val usdt = objects(data.optJSONArray("assets") ?: JSONArray()).firstOrNull { it.optString("coin") == "USDT" }
+        return JSONArray().put(
+            JSONObject().put("marginCoin", "USDT").put("accountEquity", data.optString("usdtEquity"))
+                .put("usdtEquity", data.optString("usdtEquity")).put("available", usdt?.optString("available") ?: "0")
+                .put("unrealizedPL", data.optString("usdtUnrealisedPnl"))
+        )
+    }
+
+    /** Rows carry the Classic field names, whichever account type answered. */
+    fun rawPositions(): JSONArray {
+        if (!uta) return rows(signed("GET", "/api/v2/mix/position/all-position", "marginCoin=USDT&productType=$PRODUCT"))
+        val list = rows(signed("GET", "/api/v3/position/current-position", "category=$PRODUCT"))
+        objects(list).forEach {
+            it.put("holdSide", it.optString("posSide")).put("openPriceAvg", it.optString("avgPrice"))
+                .put("unrealizedPL", it.optString("unrealisedPnl")).put("posMode", it.optString("holdMode"))
+        }
+        return list
+    }
+
+    fun pendingOrders(): JSONArray {
+        if (!uta) return rows(signed("GET", "/api/v2/mix/order/orders-pending", "limit=100&productType=$PRODUCT"))
+        val list = rows(signed("GET", "/api/v3/trade/unfilled-orders", "category=$PRODUCT&limit=100"))
+        objects(list).forEach { it.put("size", it.optString("qty")).put("status", it.optString("orderStatus")) }
+        return list
+    }
 
     fun positions(): List<DirectPosition> = objects(rawPositions()).mapNotNull { p ->
         val size = p.optString("total").toDoubleOrNull() ?: 0.0
         if (size <= 0) null else DirectPosition(
             p.optString("symbol"), !p.optString("holdSide").equals("short", true), size,
             p.optString("openPriceAvg").toDoubleOrNull() ?: 0.0, p.optString("markPrice").toDoubleOrNull() ?: 0.0,
-            p.optString("unrealizedPL").toDoubleOrNull() ?: 0.0, p.optString("posMode") == "hedge_mode", p.optString("marginCoin", "USDT")
+            p.optString("unrealizedPL").toDoubleOrNull() ?: 0.0, p.optString("posMode") == "hedge_mode", p.optString("marginCoin", "USDT"), p.optString("marginMode", "crossed")
         )
     }
 
@@ -214,6 +244,13 @@ class BitgetDirect(
         if (notional > maxNotionalUsdt) throw BitgetDirectException("Order value %.2f USDT is above your phone limit of %.2f USDT.".format(notional, maxNotionalUsdt))
         if (order.leverage < rules.minLever || order.leverage > rules.maxLever) throw BitgetDirectException("Leverage must be ${rules.minLever}x to ${rules.maxLever}x.")
 
+        order.takeProfit?.let {
+            if ((if (order.buy) it <= reference else it >= reference)) throw BitgetDirectException("Take profit is on the wrong side of the price.")
+        }
+        // A fixed take profit is attached only past breakeven plus charges, as the Worker does.
+        val target = order.takeProfit?.takeIf { Tpsl.beyondFloor(it, reference, order.buy) }?.let { rules.price(it, up = order.buy).toPlainString() }
+        if (uta) return placeUta(order, rules, size, target)
+
         val account = signed("GET", "/api/v2/mix/account/account", "marginCoin=USDT&productType=$PRODUCT&symbol=${order.symbol}") as? JSONObject
             ?: throw BitgetDirectException("Bitget account settings unavailable; no order was placed.")
         fun settings() = JSONObject().put("symbol", order.symbol).put("productType", PRODUCT).put("marginCoin", "USDT")
@@ -229,22 +266,54 @@ class BitgetDirect(
             .put("side", if (order.buy) "buy" else "sell").put("tradeSide", "open")
             .put("orderType", if (order.limitPrice != null) "limit" else "market").put("clientOid", order.clientOid).put("reduceOnly", "NO")
         order.limitPrice?.let { payload.put("price", rules.price(it).toPlainString()).put("force", "gtc") }
-        order.takeProfit?.let {
-            if ((if (order.buy) it <= reference else it >= reference)) throw BitgetDirectException("Take profit is on the wrong side of the price.")
-            // A fixed take profit is attached only past breakeven plus charges, as the Worker does.
-            if (Tpsl.beyondFloor(it, reference, order.buy)) payload.put("presetStopSurplusPrice", rules.price(it, up = order.buy).toPlainString())
-        }
+        target?.let { payload.put("presetStopSurplusPrice", it) }
         val placed = signed("POST", "/api/v2/mix/order/place-order", body = payload) as? JSONObject
-        return placed?.optString("orderId")?.takeIf { it.isNotBlank() } ?: throw BitgetDirectException("Bitget gave no order ID: check Bitget before retrying.", definite = false)
+        return orderId(placed)
+    }
+
+    private fun orderId(placed: JSONObject?): String =
+        placed?.optString("orderId")?.takeIf { it.isNotBlank() } ?: throw BitgetDirectException("Bitget gave no order ID: check Bitget before retrying.", definite = false)
+
+    /** UTA sets the margin mode on the order itself and names the position with posSide in hedge mode. */
+    private fun placeUta(order: DirectOrder, rules: ContractRules, size: BigDecimal, target: String?): String {
+        val mode = settingsV3().optString("holdMode")
+        if (mode != "hedge_mode" && mode != "one_way_mode") throw BitgetDirectException("Bitget position mode unknown; no order was placed.")
+        val side = if (order.buy) "long" else "short"
+        val leverage = JSONObject().put("category", PRODUCT).put("symbol", order.symbol).put("marginMode", order.marginMode)
+        val lever = order.leverage.toString()
+        if (order.marginMode == "isolated" && mode == "hedge_mode") leverage.put("longLeverage", lever).put("shortLeverage", lever)
+        else leverage.put("leverage", lever)
+        if (order.marginMode == "isolated" && mode == "one_way_mode") leverage.put("posSide", side)
+        signed("POST", "/api/v3/account/set-leverage", body = leverage)
+
+        val payload = JSONObject().put("category", PRODUCT).put("symbol", order.symbol).put("qty", size.toPlainString())
+            .put("side", if (order.buy) "buy" else "sell").put("orderType", if (order.limitPrice != null) "limit" else "market")
+            .put("marginMode", order.marginMode).put("clientOid", order.clientOid)
+        if (mode == "hedge_mode") payload.put("posSide", side)
+        order.limitPrice?.let { payload.put("price", rules.price(it).toPlainString()).put("timeInForce", "gtc") }
+        target?.let { payload.put("takeProfit", it) }
+        return orderId(signed("POST", "/api/v3/trade/place-order", body = payload) as? JSONObject)
     }
 
     fun close(position: DirectPosition) {
+        if (uta) {
+            val body = JSONObject().put("category", PRODUCT).put("symbol", position.symbol)
+            if (position.hedge) body.put("posSide", if (position.long) "long" else "short")
+            val result = signed("POST", "/api/v3/trade/close-positions", body = body)
+            objects(rows(result)).firstOrNull { it.optString("code") !in setOf("", "00000") }
+                ?.let { throw BitgetDirectException("Bitget did not close ${position.symbol}: " + it.optString("msg").take(200)) }
+            return
+        }
         val body = JSONObject().put("symbol", position.symbol).put("productType", PRODUCT)
         if (position.hedge) body.put("holdSide", if (position.long) "long" else "short")
         signed("POST", "/api/v2/mix/order/close-positions", body = body)
     }
 
     fun cancel(symbol: String, orderId: String) {
+        if (uta) {
+            signed("POST", "/api/v3/trade/cancel-order", body = JSONObject().put("category", PRODUCT).put("orderId", orderId))
+            return
+        }
         signed("POST", "/api/v2/mix/order/cancel-order", body = JSONObject().put("symbol", symbol).put("productType", PRODUCT).put("marginCoin", "USDT").put("orderId", orderId))
     }
 
@@ -252,6 +321,7 @@ class BitgetDirect(
     fun enforceTpsl(): List<String> {
         val held = positions()
         if (held.isEmpty()) return emptyList()
+        if (uta) return enforceTpslUta(held)
         val plans = objects(rows(signed("GET", "/api/v2/mix/order/orders-plan-pending", "planType=profit_loss&productType=$PRODUCT")))
         return held.filter { it.entry > 0 && it.mark > 0 }.mapNotNull { p ->
             val side = if (p.long) "long" else "short"
@@ -270,6 +340,38 @@ class BitgetDirect(
                     .put("rangeRate", "%.2f".format(java.util.Locale.US, Tpsl.CALLBACK_PCT))
                     .put("clientOid", "etitpsl" + java.lang.Long.toHexString(now()) + p.symbol.take(3).lowercase()))
                 "TPSL set on ${p.symbol}: arms at $trigger"
+            } catch (e: BitgetDirectException) {
+                "TPSL NOT set on ${p.symbol}: ${e.message}"
+            }
+        }
+    }
+
+    /** UTA: a position stop past breakeven plus charges, only ever moved further into profit. */
+    private fun enforceTpslUta(held: List<DirectPosition>): List<String> {
+        val stops = objects(rows(signed("GET", "/api/v3/trade/unfilled-strategy-orders", "category=$PRODUCT&type=tpsl")))
+        return held.filter { it.entry > 0 && it.mark > 0 }.mapNotNull { p ->
+            val side = if (p.long) "long" else "short"
+            val direction = if (p.long) 1 else -1
+            if ((p.mark - Tpsl.activation(p.entry, p.long)) * direction < 0) return@mapNotNull null
+            val current = stops.firstOrNull { o ->
+                val stop = o.optString("stopLoss").toDoubleOrNull()
+                o.optString("symbol") == p.symbol && o.optString("posSide") == side && stop != null && Tpsl.beyondFloor(stop, p.entry, p.long)
+            }
+            try {
+                val rules = rules(p.symbol)
+                val stop = rules.price(p.mark * (1 - direction * Tpsl.CALLBACK_PCT / 100), up = p.long)
+                if (current != null && (stop.toDouble() - current.getString("stopLoss").toDouble()) * direction <= 0) return@mapNotNull null
+                val body = JSONObject().put("stopLoss", stop.toPlainString()).put("slTriggerBy", "mark").put("slOrderType", "market")
+                if (current != null) {
+                    body.put("orderId", current.getString("orderId")).put("qty", BigDecimal.valueOf(p.size).stripTrailingZeros().toPlainString())
+                    signed("POST", "/api/v3/trade/modify-strategy-order", body = body)
+                } else {
+                    body.put("category", PRODUCT).put("symbol", p.symbol).put("type", "tpsl").put("tpslMode", "full")
+                        .put("posSide", side).put("marginMode", p.marginMode)
+                        .put("clientOid", "etitpsl" + java.lang.Long.toHexString(now()) + p.symbol.take(3).lowercase())
+                    signed("POST", "/api/v3/trade/place-strategy-order", body = body)
+                }
+                "TPSL set on ${p.symbol}: profit stop at ${stop.toPlainString()}"
             } catch (e: BitgetDirectException) {
                 "TPSL NOT set on ${p.symbol}: ${e.message}"
             }

@@ -6,6 +6,7 @@ import { unresolvedUnknown, unknownMessage } from "../trade-desk/unknown.ts";
  */
 import { bitgetCreds, bitgetSign, bitgetGetSigned, signedNow, hintFor } from "./api.ts";
 import { bitgetLimits, clampLeverage } from "./limits.ts";
+import { isUta, utaWrite, bitgetBase } from "./uta.ts";
 import { beyondFloor, tpslConfig } from "../trade-desk/tpsl.ts";
 import { readOperationalConfig, isMarketDataFresh } from "../operational-config.ts";
 import { isAllowedPortfolioSymbol, tradingAssignmentByAgentId } from "../agents/portfolio-config.ts";
@@ -26,15 +27,23 @@ export interface BitgetLiveDeps { fetchImpl?: typeof fetch; now?:()=>number }
 type Sent = { ok:true; data:any } | { ok:false; definite:boolean; status:number; data:any };
 export async function bitgetPost(env:BitgetLiveEnv,path:string,payload:Record<string,unknown>,deps:BitgetLiveDeps):Promise<Sent>{
   const c=bitgetCreds(env as any); if(!c.complete) return {ok:false,definite:true,status:503,data:{code:"credentials_missing",missing:c.missing}};
+  let shape=(d:any)=>d;
+  if(isUta(env)){
+    try{
+      const t=await utaWrite(path,payload,async()=>(await bitgetGetSigned(env as any,"/api/v2/mix/account/account",{symbol:String(payload.symbol),productType:String(payload.productType)},deps))?.posMode);
+      if(t.skip)return {ok:true,data:{}};
+      path=t.path;payload=t.payload;shape=t.shape??shape;
+    }catch(e){return {ok:false,definite:true,status:502,data:{code:"uta_order_not_prepared",message:"Nothing was sent to Bitget: "+(e instanceof Error?e.message:"unknown")}};}
+  }
   const body=json(payload),ts=String(signedNow(deps));
   const sign=await bitgetSign(c.secret!,ts,"POST",path,"",body);
   const requestHeaders={"ACCESS-KEY":c.key!,"ACCESS-SIGN":sign,"ACCESS-TIMESTAMP":ts,"ACCESS-PASSPHRASE":c.passphrase!,"Content-Type":"application/json","locale":"en-US"};
-  const hosts=[BASE,"https://capi.bitget.com"];let last:Sent|null=null;
+  const first=bitgetBase(env),hosts=[first,first===BASE?"https://capi.bitget.com":BASE];let last:Sent|null=null;
   for(const host of hosts){
     try {
       const r=await (deps.fetchImpl??fetch)(host+path,{method:"POST",headers:requestHeaders,body,signal:AbortSignal.timeout(12000)});
       const data:any=await r.json().catch(()=>({message:"Bitget returned invalid JSON"}));
-      if(r.ok&&data?.code==="00000")return {ok:true,data:data.data??data};
+      if(r.ok&&data?.code==="00000")return {ok:true,data:shape(data.data??data)};
       last={ok:false,definite:(r.status>=400&&r.status<500&&r.status!==408)||(r.ok&&data?.code!=="00000"&&String(data?.code)!=="40010"),status:r.status||502,data:{httpStatus:r.status,code:data?.code??"bitget_rejected",message:String(data?.msg??data?.message??"Bitget rejected the request").slice(0,240),data:data?.data??null}};
       if(!(r.status===403&&data?.cloudflare==="block"))return last;
     } catch(e) { return {ok:false,definite:false,status:0,data:{code:"network_outcome_unknown",message:e instanceof Error?e.message:"network failure"}}; }
@@ -128,7 +137,8 @@ export async function placeBitgetLiveOrder(env:BitgetLiveEnv,body:any,deps:Bitge
       const modeSet=await bitgetPost(env,"/api/v2/mix/account/set-margin-mode",{symbol,productType,marginCoin,marginMode},deps);
       if(!modeSet.ok){await record("broker_rejected",{stage:"margin_mode",brokerResponse:modeSet.data});return response({ok:false,outcome:"broker_rejected",error:"margin_mode_rejected",detail:modeSet.data,broker_contacted:true},502);}
     }
-    const leveragePayload={symbol,productType,marginCoin,...(marginMode==="isolated"&&current?.posMode==="hedge_mode"?{longLeverage:String(lev),shortLeverage:String(lev)}:{leverage:String(lev)})};
+    const utaLeverage=isUta(env)?{marginMode,...(marginMode==="isolated"&&current?.posMode!=="hedge_mode"?{posSide:side==="buy"?"long":"short"}:{})}:{};
+    const leveragePayload={symbol,productType,marginCoin,...utaLeverage,...(marginMode==="isolated"&&current?.posMode==="hedge_mode"?{longLeverage:String(lev),shortLeverage:String(lev)}:{leverage:String(lev)})};
     const levSet=await bitgetPost(env,"/api/v2/mix/account/set-leverage",leveragePayload,deps);
     if(!levSet.ok){await record("broker_rejected",{stage:"leverage",brokerResponse:levSet.data});return response({ok:false,outcome:"broker_rejected",error:"leverage_rejected",detail:levSet.data,broker_contacted:true},502);}
   }

@@ -41,7 +41,7 @@ jobs:
           fi
       - uses: superfly/flyctl-actions/setup-flyctl@master
         if: steps.config.outputs.ready == 'true'
-      - name: Deploy to Johannesburg and verify where it sends from
+      - name: Deploy to Sao Paulo and verify where it sends from
         if: steps.config.outputs.ready == 'true'
         working-directory: market-gateway
         run: |

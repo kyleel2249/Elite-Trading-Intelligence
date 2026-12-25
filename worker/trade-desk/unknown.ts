@@ -73,7 +73,7 @@ export async function lookupOrder(env: any, cid: string, deps: { fetchImpl?: typ
     } else if (r.broker === "oanda") {
       found = ((await oandaApi(env, "/v3/accounts/" + encodeURIComponent(env.OANDA_ACCOUNT_ID) + "/orders/@" + encodeURIComponent(cid), {}, { fetchImpl: deps.fetchImpl })) as any).order ?? null;
     } else if (r.broker === "alpaca" || r.broker === "binance") found = await signedTestnet(env, r.broker, "GET", r.symbol, cid, deps.fetchImpl);
-  } catch (e: any) { missing = e?.notFound === true || e?.code === "40109" || /oanda_http_404/.test(e?.message ?? ""); }
+  } catch (e: any) { missing = e?.notFound === true || /^bitget_(40109|25204)$/.test(e?.code ?? "") || /oanda_http_404/.test(e?.message ?? ""); }
   if (found) {
     await markResolved(kv, cid, "executed", "found on the exchange", { brokerOrderId: found.orderId ?? found.id ?? null, brokerStatus: found.status ?? found.state ?? null });
     return { resolved: true, message: "The exchange has this order (" + (found.status ?? found.state ?? "accepted") + ")." };

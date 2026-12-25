@@ -6,7 +6,7 @@ import { KVPaperStore, PaperEngine } from "./algo/paper.ts";
 import { liveTpsl } from "./trade-desk/positions.ts";
 
 const token = "t".repeat(40);
-const env = () => ({ ETI_EXECUTION_LOG: new MemoryKV(), ETI_EXECUTION_TOKEN: token, BITGET_API_KEY: "k", BITGET_API_SECRET: "s", BITGET_SECRET_KEY: "s", BITGET_API_PASSPHRASE: "p", BITGET_PASSPHRASE: "p" }) as any;
+const env = () => ({ BITGET_ACCOUNT_MODE: "classic", ETI_EXECUTION_LOG: new MemoryKV(), ETI_EXECUTION_TOKEN: token, BITGET_API_KEY: "k", BITGET_API_SECRET: "s", BITGET_SECRET_KEY: "s", BITGET_API_PASSPHRASE: "p", BITGET_PASSPHRASE: "p" }) as any;
 const call = (e: any, body?: unknown, auth = token) => entry.fetch(new Request("https://x.test/api/command" + (body ? "" : "?mode=live"), { method: body ? "POST" : "GET", headers: { authorization: "Bearer " + auth, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) }), e);
 
 const held = (posMode: string) => ({ symbol: "BTCUSDT", holdSide: "long", total: "0.5", openPriceAvg: "100", markPrice: "110", unrealizedPL: "5", marginSize: "10", leverage: "5", marginMode: "isolated", marginCoin: "USDT", posMode, cTime: String(Date.now() - 60_000) });
@@ -62,6 +62,24 @@ test("partial close only reduces, uses the right side per position mode, and sen
     assert.equal(b.size, "0.125");
     assert.ok(!Object.keys(b).some((k) => /preset|stop/i.test(k)));
   }
+});
+
+test("UTA partial close sells part of the long through /api/v3", async () => {
+  const posted: any[] = [];
+  const uta = (async (input: any, init?: any) => {
+    const u = new URL(String(input.url ?? input)), ok = (data: unknown) => new Response(JSON.stringify({ code: "00000", data }));
+    if (init?.method === "POST") { posted.push({ path: u.pathname, body: JSON.parse(init.body) }); return ok({ orderId: "1" }); }
+    if (u.pathname === "/api/v3/position/current-position") return ok({ list: [{ symbol: "BTCUSDT", posSide: "long", total: "0.5", holdMode: "hedge_mode", marginMode: "isolated" }] });
+    if (u.pathname === "/api/v3/account/settings") return ok({ holdMode: "hedge_mode" });
+    if (u.pathname.endsWith("/market/contracts")) return ok([{ volumePlace: "3", minTradeNum: "0.001" }]);
+    return ok([]);
+  }) as typeof fetch;
+  await withFetch(uta, async () => {
+    const r = await call({ ...env(), BITGET_ACCOUNT_MODE: "uta" }, { action: "partial", symbol: "BTCUSDT", holdSide: "long", fraction: 0.25 });
+    assert.equal(r.status, 200);
+  });
+  assert.equal(posted[0].path, "/api/v3/trade/place-order");
+  assert.deepEqual([posted[0].body.side, posted[0].body.posSide, posted[0].body.qty], ["sell", "long", "0.125"]);
 });
 
 test("partial close needs the API token and a part, not the whole", async () => {
