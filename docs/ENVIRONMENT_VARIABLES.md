@@ -11,7 +11,6 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 
 | Variable | Kind | Purpose |
 |---|---|---|
-| `AI` | binding | Optional Workers AI binding (`"ai": {"binding": "AI"}` in wrangler.jsonc, not enabled by default). Used only for the optional headline-sentiment second opinion when SENTIMENT_AI=on. |
 | `ALERT_EMAIL` | config | Legacy alias of ETI_ALERT_EMAIL (alert recipient). |
 | `ALPACA_API_KEY` | secret | Alpaca paper-trading and market-data key id (paper only). |
 | `ALPACA_DATA_FEED` | config | Alpaca data feed (`iex` default; `sip` needs a paid subscription). |
@@ -167,8 +166,6 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ETI_PERP_MMR` | config | Futures paper maintenance margin rate used for liquidation price (default 0.005). |
 | `ETI_PERP_MAX_LEVERAGE` | config | Highest leverage the futures order routes accept (default 50). |
 | `ETI_PERP_MIN_NOTIONAL` | config | Smallest futures order notional in USDT (default 5). |
-| `SENTIMENT_AI` | config | `on` enables the AI headline-sentiment second opinion (also needs the AI binding). Default off. |
-| `SENTIMENT_AI_MODEL` | config | Workers AI model id for the sentiment second opinion (default `@cf/meta/llama-3.1-8b-instruct`). |
 | `TOKENOMIST_API_KEY` | secret | Optional Tokenomist Pro key for token unlock schedules (native port of the Python client). Licence: data is not redistributed; only derived metrics are returned. |
 | `TOKENOMIST_CREDIT_RESERVE` | config | Share (0-1, default 0.1) of the monthly Tokenomist credit allowance that is never spent. |
 | `INFURA_API_KEY` | secret | Infura project API key (32 hex characters). When set, every tracked network without an explicit `CHAIN_RPC_*` URL is read through `https://<network>.infura.io/v3/<key>` (Ethereum, Base, BNB Chain, Polygon and their testnets). Set it as a Worker secret (`wrangler secret put INFURA_API_KEY`) and as a backend secret (`fly secrets set`). Never put it in a URL variable you commit. |
