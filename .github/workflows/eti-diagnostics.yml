@@ -157,7 +157,8 @@ jobs:
                   passed=1
                   break
                 fi
-                echo "::warning::${symbol} ${interval} analysis returned HTTP ${code} or incomplete market data on attempt ${attempt}."
+                reason="$(node -e 'try{const x=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8"));console.log(JSON.stringify({error:x.error,detail:x.detail||x.message||x.reason}).slice(0,400).replace(/[\r\n]+/g," "))}catch{console.log("unreadable response")}' "$output")"
+                echo "::warning::${symbol} ${interval} analysis returned HTTP ${code} or incomplete market data on attempt ${attempt}: ${reason}"
                 sleep $((attempt * 3))
               done
               if [ "$passed" -ne 1 ]; then

@@ -7,6 +7,7 @@
  *   POST /api/agents/execute          bearer-authenticated; reaches /api/orders only if Commander AND Risk Manager approve and exchange filters pass
  *   GET  /api/agents/audit            bearer-authenticated; Performance Auditor over recorded decisions
  */
+import { agentSchedule, MONITOR_HEARTBEAT } from "./schedule.ts";
 import { internalRequest, isInternal } from "../auth/internal.ts";
 import { authenticate, isOperator, rateLimit } from "../auth/session.ts";
 import { AllProvidersFailed, INTERVALS, createMarketFetcher, getMarketData, providerOrder, bitgetProductFor, type BitgetProductType } from "../market.ts";
@@ -185,17 +186,19 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
 
       if (path === "/api/agents/autopilot") {
         if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
-        let latest: unknown = null, lastDispatch: unknown = null;
+        let latest: unknown = null, lastDispatch: unknown = null, monitor: unknown = null;
         try {
           if (env.ETI_EXECUTION_LOG) {
-            const [latestRaw, heartbeatRaw] = await Promise.all([
+            const [latestRaw, heartbeatRaw, monitorRaw] = await Promise.all([
               env.ETI_EXECUTION_LOG.get("agent-autopilot:last"),
               env.ETI_EXECUTION_LOG.get("agent-autopilot:heartbeat"),
+              env.ETI_EXECUTION_LOG.get(MONITOR_HEARTBEAT),
             ]);
+            monitor = monitorRaw ? JSON.parse(monitorRaw) : null;
             latest = latestRaw ? JSON.parse(latestRaw) : null;
             lastDispatch = heartbeatRaw ? JSON.parse(heartbeatRaw) : null;
           }
-        } catch { latest = null; lastDispatch = null; }
+        } catch { latest = null; lastDispatch = null; monitor = null; }
         const dispatchAt = lastDispatch && typeof lastDispatch === "object" && typeof (lastDispatch as any).at === "string" ? Date.parse((lastDispatch as any).at) : NaN;
         const lastDispatchAgeMs = Number.isFinite(dispatchAt) ? Math.max(0, clock() - dispatchAt) : null;
         const lastDispatchFresh = lastDispatchAgeMs !== null && lastDispatchAgeMs <= 10 * 60_000;
@@ -224,13 +227,14 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
           enabled, ready: blockedReasons.length === 0, blockedReasons,
           mode: autopilotMode, executionModeRequested: runtimeStatus.autopilot.executionModeRequested, liveOrdersAllowed, liveBlockers: runtimeStatus.autopilot.blockers, killSwitch: integrity.killSwitch,
           scheduler: {
-            enabled, cron: "*/15 * * * *", scalpCron: "* * * * *", cadenceMinutes: 15, scalpCadenceMinutes: 1,
+            enabled, mode: agentSchedule(env), cron: "*/15 * * * *", scalpCron: "* * * * *", cadenceMinutes: 15, scalpCadenceMinutes: 1,
             sharesCronWithUniverse: false,
             dispatchOrder: "portfolio_autopilot_only",
             dispatchRegistered: true,
           },
           lastCycleAgeMs, lastCycleFresh,
           lastDispatchAgeMs, lastDispatchFresh, lastDispatch,
+          lastMonitor: monitor,
           lastCycleStatus: latest && typeof latest === "object" ? ((latest as any).skipped || ((latest as any).submitted > 0 ? ((latest as any).mode === "bitget_live" ? "live_orders_submitted" : "paper_orders_submitted") : "completed_without_orders")) : "not_observed",
           lastCycleError: latest && typeof latest === "object" ? ((latest as any).error || null) : null,
           auditLogConfigured: integrity.auditLogConfigured,

@@ -739,6 +739,7 @@ export async function bitgetAwareFetch(input: RequestInfo | URL, init?: RequestI
     status: 502, headers: { "content-type": "application/json; charset=utf-8", "x-eti-fallback-attempts": attempts.join(" | ") },
   });
 }
+const RELAY_TIMEOUT_MS = 8_000;
 /** Route Bitget requests through the private smart-placed Worker when the binding is configured. */
 export function createMarketFetcher(env: MarketEnv, fetchImpl: typeof fetch = fetch): typeof fetch {
   return (input, init) => {
@@ -747,20 +748,34 @@ export function createMarketFetcher(env: MarketEnv, fetchImpl: typeof fetch = fe
     try { url = new URL(source); } catch { return fetchImpl(input, init); }
     if (!["api.bitget.com", "capi.bitget.com"].includes(url.hostname)) return fetchImpl(input, init);
 
-    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-    headers.set("x-eti-market-upstream", url.hostname === "capi.bitget.com" ? "capi" : "api");
-    const gatewayToken = env.ETI_MARKET_GATEWAY_TOKEN || env.ETI_EXECUTION_TOKEN;
-    if (gatewayToken) headers.set("x-eti-market-gateway-auth", gatewayToken);
+    const base = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    base.set("x-eti-market-upstream", url.hostname === "capi.bitget.com" ? "capi" : "api");
+    base.delete("x-eti-market-gateway-auth");
+    const withAuth = (token: string | undefined) => {
+      const headers = new Headers(base);
+      if (token) headers.set("x-eti-market-gateway-auth", token);
+      return headers;
+    };
+    const proxyPath = "/proxy" + url.pathname + url.search;
+    const binding = env.MARKET_DATA_GATEWAY;
+    // The private service binding authenticates with the execution token. That token never leaves Cloudflare.
+    const viaBinding = () => binding!.fetch(new Request(new URL(proxyPath, "https://market-gateway.internal"), { ...init, headers: withAuth(env.ETI_EXECUTION_TOKEN) }));
 
     // Prefer a non-Cloudflare relay when configured: Bitget's edge blocks Cloudflare Worker egress.
     if (env.ETI_MARKET_GATEWAY_URL) {
-      const target = new URL("/proxy" + url.pathname + url.search, env.ETI_MARKET_GATEWAY_URL);
-      return fetchImpl(new Request(target, { ...init, headers }));
+      // The external relay only ever receives its own token.
+      const viaRelay = async () => {
+        // A shorter relay deadline leaves the caller's time budget for the fallback.
+        const signal = binding && init?.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(RELAY_TIMEOUT_MS)]) : init?.signal;
+        return fetchImpl(new Request(new URL(proxyPath, env.ETI_MARKET_GATEWAY_URL), { ...init, signal, headers: withAuth(env.ETI_MARKET_GATEWAY_TOKEN) }));
+      };
+      if (!binding) return viaRelay();
+      return viaRelay().then(
+        (response) => ([401, 403, 404, 429].includes(response.status) || response.status >= 500 ? viaBinding() : response),
+        (error) => { if (init?.signal?.aborted) throw error; return viaBinding(); },
+      );
     }
-    if (env.MARKET_DATA_GATEWAY) {
-      const target = new URL("/proxy" + url.pathname + url.search, "https://market-gateway.internal");
-      return env.MARKET_DATA_GATEWAY.fetch(new Request(target, { ...init, headers }));
-    }
+    if (binding) return viaBinding();
     return fetchImpl(input, init);
   };
 }

@@ -443,7 +443,8 @@ jobs:
                   deliberation:x.deliberation?{direction:x.deliberation.direction,reason:x.deliberation.reason,coverage:x.deliberation.coverage,participating:x.deliberation.participating,abstaining:x.deliberation.abstaining}:null,
                   dataQuality:x.dataQuality||null,reports:x.reports.map(r=>({agent:r.agent,status:r.status,stance:r.stance,confidence:r.confidence,summary:r.summary,missingInputs:r.missingInputs||[]})),
                 }));
-              }); then analysis_ok=1; break; fi
+              });
+            '; then analysis_ok=1; break; fi
             echo "Bitget market gateway is not ready yet (attempt $attempt/30); waiting for Smart Placement."
             sleep 30
           done
@@ -468,13 +469,19 @@ jobs:
           for attempt in $(seq 1 72); do
             response="$(curl --silent --show-error --fail --max-time 15 "$base/api/agents/autopilot")" || { sleep 5; continue; }
             if printf '%s' "$response" | DEPLOY_STARTED_AT="$ETI_WORKER_DEPLOYED_AT" node -e '
-              let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const x=JSON.parse(s),last=x.latest,dispatch=x.lastDispatch;
+              let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const x=JSON.parse(s),last=x.latest,dispatch=x.lastDispatch,scheduler=x.scheduler||{};
                 const deployedAt=Date.parse(process.env.DEPLOY_STARTED_AT);
                 const dispatchAt=dispatch&&typeof dispatch.at==="string"?Date.parse(dispatch.at):NaN;
                 const cycleAt=last&&typeof last.at==="string"?Date.parse(last.at):NaN;
                 const dispatchCron=dispatch&&["* * * * *","*/15 * * * *"].includes(dispatch.cron);
                 const dispatched=dispatch&&dispatchCron&&Number.isFinite(dispatchAt)&&dispatchAt>=deployedAt&&dispatch.status==="completed"&&typeof dispatch.liveOrdersAllowed==="boolean";
                 const gateSkip=last&&(["bitget_live_gates_not_ready","kill_switch_active"].includes(last.skipped)||String(last.skipped||"").startsWith("bitget_account_state_unavailable"));
+                // Manual schedule (the default): agents never run from cron, so the proof of a live Cron Trigger is the monitor heartbeat.
+                if(scheduler.mode==="manual"){
+                  const beat=Date.parse((x.lastMonitor||{}).at);
+                  if(Number.isFinite(beat)&&beat>=deployedAt){console.log("Post-deployment monitor cron verified at "+x.lastMonitor.at+"; agents run only on demand.");process.exit(0);}
+                  process.exit(1);
+                }
                 const fresh=dispatched&&x.lastCycleFresh===true&&Number.isFinite(cycleAt)&&cycleAt>=deployedAt&&(Number(last.evaluated)>0||gateSkip)&&Array.isArray(last.outcomes)&&["bitget_live","internal_paper_only"].includes(last.mode)&&typeof last.liveOrdersAllowed==="boolean";
                 // Agents trade only pairs selected in the app. With nothing selected (or stopped) a completed, disabled cycle is healthy.
                 const idle=dispatched&&dispatch.enabled===false&&dispatch.skipped==="autopilot_disabled";

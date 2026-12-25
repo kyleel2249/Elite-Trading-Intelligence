@@ -12,7 +12,7 @@ The autopilot runs exactly six dedicated trading agents across three fixed portf
 
 Each portfolio has one day trader and one scalper. The day trader is long-only; the scalper is short-only. Both agents use their portfolio's single assigned strategy. They cannot select another symbol, borrow another portfolio's strategy or change their directional responsibility.
 
-The scheduler runs the scalping profile every minute and the day-trading profile every fifteen minutes. Each profile evaluates the three configured portfolios. Duplicate claims, existing orders/positions, exchange state, market-data integrity, strategy confirmation and the independent risk review remain mandatory.
+Agents run on demand by default. With `ETI_AGENT_SCHEDULE=auto`, the scheduler runs the scalping profile every minute and the day-trading profile every fifteen minutes. Each profile evaluates the three configured portfolios. Duplicate claims, existing orders/positions, exchange state, market-data integrity, strategy confirmation and the independent risk review remain mandatory.
 
 ## Execution modes
 

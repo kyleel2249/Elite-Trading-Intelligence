@@ -20,8 +20,9 @@ New entries outside the three contracts are rejected before broker contact acros
 
 ## Agent responsibilities and scheduling
 
-- **Day trader:** one long-only 15-minute profile per portfolio, scheduled every 15 minutes.
-- **Scalper:** one short-only one-minute profile per portfolio, scheduled every minute.
+- **Day trader:** one long-only 15-minute profile per portfolio.
+- **Scalper:** one short-only one-minute profile per portfolio.
+- Agents run on demand (**Run agents now**, or the Android app's loop). Set `ETI_AGENT_SCHEDULE=auto` to run them from the Cron Triggers. TPSL and monitors always run on the triggers.
 - Each profile evaluates only its assigned portfolio strategy.
 - Duplicate-cycle claims, existing position/order checks, liquidity/FVG confirmation, strategy confirmation, risk approval and execution auditing are required.
 - The scalpers require live futures execution. Internal paper mode is long-only and deliberately refuses to simulate a short as a long-position sale.
