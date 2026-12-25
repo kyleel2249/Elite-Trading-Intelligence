@@ -29,7 +29,7 @@ async function main() {
     console.log("No Workers Builds records were returned for sigmael-auto-trade.");
     return;
   }
-  const failed = records.find(x => x.build_outcome === "failure") || records[0];
+  const failed = records.find(x => String(x.build_outcome).startsWith("fail")) || records[0];
   console.log(JSON.stringify({
     worker: worker.id,
     selectedBuild: {
@@ -64,7 +64,7 @@ async function main() {
   }
 
   // Put the end of a failed build log on the run summary, so the cause is visible without opening the raw log.
-  if (failed.build_outcome && failed.build_outcome !== "success") {
+  if (failed.build_outcome && String(failed.build_outcome).startsWith("fail")) {
     const text = tail.slice(-30).join("\n").replace(/[A-Za-z0-9_\-]{32,}/g, "[redacted]").slice(-3500);
     const escaped = text.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
     console.log("::warning title=Workers Build " + failed.build_outcome + "::" + escaped);
