@@ -278,7 +278,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     return reply({ ok: false, outcome: "rejected", error, stage, message: reasons[0], reasons, broker_contacted: false, exchangeOrderPlaced: false, audit_recorded: recorded, ...extra }, status);
   };
 
-  if (!isAllowedPortfolioSymbol(symbol) && !(internal && side === "sell")) return refuse("portfolio_scope", 403, "portfolio_not_enabled", ["New entries are restricted to Gold (XAUUSDT), GBP (GBPUSDUSDT) and EUR (EURUSDUSDT). Existing paper holdings may only be sold to close."]);
+  if (/^[A-Z0-9._-]{2,24}$/.test(symbol) && !isAllowedPortfolioSymbol(symbol) && !(internal && side === "sell")) return refuse("portfolio_scope", 403, "portfolio_not_enabled", ["New entries are restricted to Gold (XAUUSDT), GBP (GBPUSDUSDT) and EUR (EURUSDUSDT). Existing paper holdings may only be sold to close."]);
   const sourceTypes = ["manual_user", "strategy", "system", "automation"];
   if (!source || !sourceTypes.includes(source.actorType) || typeof source.actorId !== "string" || !source.actorId.trim() || typeof source.sourceName !== "string" || !source.sourceName.trim())
     return refuse("validation", 400, "execution_source_required", ["Identify who or what initiated the order using executionSource.actorType, actorId and sourceName."]);
