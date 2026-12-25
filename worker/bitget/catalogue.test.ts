@@ -263,7 +263,7 @@ test("/api/market/symbols fills a failed futures product type from the snapshot 
 });
 
 test("the minute dispatcher never runs the retired broad Bitget catalogue sync", async () => {
-  const { db, raw } = realDb(), { fetchImpl } = setup();
+  const { db, raw } = realDb(), { ctl, fetchImpl } = setup();
   globalThis.fetch = fetchImpl;
   const realNow = Date.now; Date.now = () => T0;
   const pending: Promise<unknown>[] = [];
@@ -272,5 +272,5 @@ test("the minute dispatcher never runs the retired broad Bitget catalogue sync",
   Date.now = realNow;
   assert.equal((raw.prepare("SELECT COUNT(*) n FROM eti_bitget_catalogue").get() as any).n, 0);
   assert.equal((raw.prepare("SELECT COUNT(*) n FROM eti_bitget_catalogue_events").get() as any).n, 0);
-  assert.equal(world.calls.length, 0, "no exchange catalogue request is made by scheduled events");
+  assert.equal(ctl.calls.length, 0, "no exchange catalogue request is made by scheduled events");
 });
