@@ -99,7 +99,7 @@ class WorkerApiClient(
         }
     }
 
-    suspend fun loadDashboard(symbol: String = "BTCUSDT"): NativeDashboard = withContext(Dispatchers.IO) {
+    suspend fun loadDashboard(symbol: String = "XAUUSDT"): NativeDashboard = withContext(Dispatchers.IO) {
         require(symbol.matches(Regex("[A-Z0-9]{5,20}"))) { "Invalid market symbol" }
         val warnings = mutableListOf<String>()
 
