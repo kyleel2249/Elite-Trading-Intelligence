@@ -14,7 +14,9 @@
  */
 
 const BYBIT_HOSTS = new Set(["api.bybit.com", "api.bytick.com"]);
+const BITGET_HOSTS = new Set(["api.bitget.com", "capi.bitget.com"]);
 const LEGACY_ORIGIN = "https://data-api.binance.vision";
+const BITGET_INTERVAL: Record<string, string> = { "1m":"1m", "3m":"3m", "5m":"5m", "15m":"15m", "30m":"30m", "1H":"1h", "2H":"2h", "4H":"4h", "6H":"6h", "12H":"12h", "1D":"1d", "1W":"1w" };
 
 /** Bybit interval token -> the interval label the Binance-shaped mocks key their step tables on. */
 const INTERVAL_FROM_BYBIT: Record<string, string> = {
@@ -58,6 +60,34 @@ function toLegacy(url: URL): { legacy: URL; kind: "klines" | "depth" | "trades" 
   }
 }
 
+/** Translate Bitget V3 public market requests into the same deterministic Binance-shaped fixture. */
+function toBitgetLegacy(url: URL): { legacy: URL; kind: "klines" | "depth" | "trades" | "ticker" } | null {
+  const sym = url.searchParams.get("symbol") ?? "", limit = url.searchParams.get("limit");
+  const make = (path: string, extra: Record<string,string> = {}) => {
+    const u = new URL(LEGACY_ORIGIN + path);
+    if (sym) u.searchParams.set("symbol", sym);
+    if (limit) u.searchParams.set("limit", limit);
+    for (const [k,v] of Object.entries(extra)) u.searchParams.set(k,v);
+    return u;
+  };
+  if (url.pathname.endsWith("/market/candles")) {
+    const iv = url.searchParams.get("interval") ?? "";
+    return { legacy: make("/api/v3/klines", { interval: BITGET_INTERVAL[iv] ?? iv }), kind: "klines" };
+  }
+  if (url.pathname.endsWith("/market/orderbook")) return { legacy: make("/api/v3/depth"), kind: "depth" };
+  if (url.pathname.endsWith("/market/fills")) return { legacy: make("/api/v3/trades"), kind: "trades" };
+  if (url.pathname.endsWith("/market/tickers")) return { legacy: make("/api/v3/ticker/24hr"), kind: "ticker" };
+  return null;
+}
+function toBitget(kind: "klines" | "depth" | "trades" | "ticker", j: any): Response | null {
+  if (kind === "klines") return Array.isArray(j) ? json({ code:"00000", data:j }) : null;
+  if (kind === "depth") return j && Array.isArray(j.bids) && Array.isArray(j.asks) ? json({ code:"00000", data:{ bids:j.bids, asks:j.asks } }) : null;
+  if (kind === "trades") return Array.isArray(j) ? json({ code:"00000", data:j.map((t:any)=>({ ts:t.time, price:t.price, size:t.qty, side:t.isBuyerMaker ? "Sell" : "Buy" })) }) : null;
+  if (Array.isArray(j)) j = j[0];
+  if (!j || typeof j !== "object") return null;
+  return json({ code:"00000", data:[{ lastPrice:j.lastPrice, openPrice24h:j.openPrice, highPrice24h:j.highPrice, lowPrice24h:j.lowPrice, volume24h:j.volume, turnover24h:j.quoteVolume, bid1Price:j.bidPrice, ask1Price:j.askPrice, ts:j.closeTime }] });
+}
+
 /** Re-shape a Binance-style payload into the Bybit V5 envelope, or null when it cannot be converted. */
 function toBybit(kind: "klines" | "depth" | "trades" | "ticker", j: any, symbol: string): Response | null {
   if (kind === "klines") {
@@ -97,6 +127,15 @@ function toBybit(kind: "klines" | "depth" | "trades" | "ticker", j: any, symbol:
 export function bybitCompat(handler: FetchLike): typeof fetch {
   return (async (input: any, init?: any) => {
     const url = urlOf(input);
+    if (BITGET_HOSTS.has(url.host)) {
+      const mapped = toBitgetLegacy(url);
+      if (!mapped) return json({ code:"400", msg:"unsupported_test_route" }, 400);
+      const res = await handler(mapped.legacy.toString(), init);
+      if (!res.ok) return res;
+      let body: unknown;
+      try { body = await res.clone().json(); } catch { return res; }
+      return toBitget(mapped.kind, body) ?? json({ code:"400", msg:"unconvertible_test_payload" }, 400);
+    }
     if (!BYBIT_HOSTS.has(url.host)) return handler(input, init);
     const mapped = toLegacy(url);
     if (!mapped) return rejected(10001, "unsupported_test_route");
