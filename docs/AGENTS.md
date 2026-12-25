@@ -9,6 +9,7 @@ Sigmael Auto Trade has exactly **six autonomous trading agents**, assigned perma
 | EUR | `EURUSDUSDT` | `eur_day_long` — LONG only | `eur_scalper_short` — SHORT only | `position` |
 
 The pair-to-strategy mapping is exclusive: both agents assigned to a portfolio use that portfolio's strategy. Day traders use the 15-minute execution profile; scalpers use the one-minute profile. The Worker does not accept a user-supplied symbol or strategy override for scheduled autonomous trading.
+Scheduled execution defaults OFF. The minute and 15-minute Cron dispatchers read the saved in-app control before every cycle; no saved control means no trades, and Stop disables both schedules. A live selection is persisted only after the app's explicit LIVE confirmation and remains subject to all Bitget and Worker gates.
 
 ## Shared control services
 
