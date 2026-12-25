@@ -15,6 +15,7 @@ import { checkPublicLiveOrder } from "./public-limits.ts";
 import { marketRiskReview } from "./markets.ts";
 import { placeBitgetLiveOrder } from "./bitget/trading.ts";
 import { placeOandaLiveOrder } from "./oanda.ts";
+import { isAllowedPortfolioSymbol } from "./agents/portfolio-config.ts";
 import { journalExecution, journalRejection } from "./journal/hooks.ts";
 import { readinessForOrder } from "./readiness/api.ts";
 import { authenticate, can, isOperator, rateLimit, type EnvScope } from "./auth/session.ts";
@@ -242,6 +243,8 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     if (!auth.agent && !auth.open && !isOperator(auth)) return reply({ error: "live_requires_operator", message: "Live orders come from the Worker's agents, or from an administrator signed in with MFA (or a master API token). Paper and testnet sessions cannot place real-money orders." }, 403);
     let liveBody: any;
     try { liveBody = await req.json(); } catch { return reply({ error: "invalid_json" }, 400); }
+    const liveSymbol = typeof liveBody?.symbol === "string" ? liveBody.symbol.toUpperCase() : "";
+    if (!isAllowedPortfolioSymbol(liveSymbol)) return reply({ error: "portfolio_not_enabled", allowedSymbols: ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"], broker_contacted: false }, 403);
     if (!auth.agent && !isOperator(auth) && (liveBody?.broker === "bitget" || liveBody?.broker === "oanda")) {
       const checked = await checkPublicLiveOrder(env as any, liveBody, now, deps.priceOf);
       if (!checked.ok) return reply({ ok: false, error: checked.error, message: checked.message, broker_contacted: false }, checked.status);
@@ -270,6 +273,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     return reply({ ok: false, outcome: "rejected", error, stage, message: reasons[0], reasons, broker_contacted: false, exchangeOrderPlaced: false, audit_recorded: recorded, ...extra }, status);
   };
 
+  if (!isAllowedPortfolioSymbol(symbol)) return refuse("portfolio_scope", 403, "portfolio_not_enabled", ["Only Gold (XAUUSDT), GBP (GBPUSDUSDT) and EUR (EURUSDUSDT) are enabled trading portfolios."]);
   const sourceTypes = ["manual_user", "strategy", "system", "automation"];
   if (!source || !sourceTypes.includes(source.actorType) || typeof source.actorId !== "string" || !source.actorId.trim() || typeof source.sourceName !== "string" || !source.sourceName.trim())
     return refuse("validation", 400, "execution_source_required", ["Identify who or what initiated the order using executionSource.actorType, actorId and sourceName."]);
