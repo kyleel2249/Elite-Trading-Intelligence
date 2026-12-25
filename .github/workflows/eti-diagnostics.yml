@@ -151,7 +151,8 @@ jobs:
               output="diagnostics/${name}.json"
               passed=0
               for attempt in 1 2 3 4 5; do
-                code="$(curl --location --silent --show-error --connect-timeout 10 --max-time 45 -o "$output" -w '%{http_code}' -H 'content-type: application/json' -d "{\\"symbol\\":\\"$symbol\\",\\"interval\\":\\"$interval\\",\\"provider\\":\\"bitget\\",\\"market\\":\\"futures\\",\\"account\\":{\\"equityUsd\\":10000,\\"availableUsd\\":10000,\\"positionQuantity\\":0,\\"dailyPnlPct\\":0,\\"drawdownPct\\":0,\\"openRiskPct\\":0}}" "$ETI_BASE_URL/api/agents/analyze" || true)"
+                payload="$(SYMBOL="$symbol" INTERVAL="$interval" node -e 'console.log(JSON.stringify({symbol:process.env.SYMBOL,interval:process.env.INTERVAL,provider:"bitget",market:"futures",account:{equityUsd:10000,availableUsd:10000,positionQuantity:0,dailyPnlPct:0,drawdownPct:0,openRiskPct:0}}))')"
+                code="$(curl --location --silent --show-error --connect-timeout 10 --max-time 45 -o "$output" -w '%{http_code}' -H 'content-type: application/json' -d "$payload" "$ETI_BASE_URL/api/agents/analyze" || true)"
                 if [ "$code" = "200" ] && validate_analysis "$symbol" "$interval" "$output"; then
                   passed=1
                   break
@@ -168,9 +169,11 @@ jobs:
 
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
-          const region = JSON.parse(fs.readFileSync('diagnostics/region.json', 'utf8'));
           const errors = [];
-          if (region.transport !== 'unified-cloudflare-worker-rest-gateway') errors.push('Unexpected exchange transport configuration');
+          try {
+            const region = JSON.parse(fs.readFileSync('diagnostics/region.json', 'utf8'));
+            if (region.transport !== 'unified-cloudflare-worker-rest-gateway') errors.push('Unexpected exchange transport configuration');
+          } catch (error) { errors.push(`Region response invalid: ${error.message}`); }
           if (errors.length) {
             fs.writeFileSync('diagnostics/root-cause.txt', errors.join('\\n') + '\\n');
             console.error(errors.join('\\n'));
