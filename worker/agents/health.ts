@@ -50,7 +50,7 @@ export function agentRuntimeStatus(env: RuntimeEnv) {
       decisionModel: "deterministic_specialist_modules",
       llmEnabled: false,
       externalModelCalls: false,
-      note: "The specialist council is deterministic rules and statistics; no LLM provider, SDK, prompt runtime or external model inference is used.",
+      note: "Only the six registered Gold/GBP/EUR agents may submit orders. Internal evidence modules are deterministic analysis components, not additional traders; no LLM provider, SDK, prompt runtime or external model inference is used.",
     },
     agents: AGENT_ROSTER.map((agent) => ({
       id: agent.id,
