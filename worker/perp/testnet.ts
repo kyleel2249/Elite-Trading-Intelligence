@@ -5,6 +5,7 @@
  * conditional orders to a separate algo endpoint that this connector does not implement). Fills are recorded from userTrades only, so a fill is
  * never counted twice. Not verified against the live testnet from the build environment; the request and response handling is covered by mocked tests.
  */
+import { isAllowedPortfolioSymbol } from "../agents/portfolio-config.ts";
 import { hmacHex } from "../auth/credentials.ts";
 import { ID, perpLedger, perpStore, validateInput, type PerpDeps, type PerpEnv, type PerpOrderInput } from "./engine.ts";
 import { isActive, type Order, type PerpEvent } from "./ledger.ts";
@@ -41,6 +42,7 @@ async function pullFills(env: PerpEnv, deps: PerpDeps, st: ReturnType<typeof per
 }
 
 export async function placeTestnet(env: PerpEnv, deps: PerpDeps, inp: PerpOrderInput, now: number) {
+  if (!isAllowedPortfolioSymbol(inp.symbol) && !inp.reduceOnly) return { ok: false as const, status: 403, code: "portfolio_not_enabled", message: "New futures exposure is restricted to XAUUSDT, GBPUSDUSDT and EURUSDUSDT." };
   const bad = validateInput(inp, 125);
   if (bad) return { ok: false as const, status: 400, code: "invalid_order", message: bad };
   if (inp.type === "stop") return { ok: false as const, status: 400, code: "stop_not_supported_on_testnet", message: "Stop orders are not offered on the futures testnet. Use a market or limit order, or the internal paper environment." };
