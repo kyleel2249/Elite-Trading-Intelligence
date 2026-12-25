@@ -171,9 +171,10 @@ async def execute(req: ExecuteRequest, db: Session = Depends(get_db), s: Setting
 
 @router.post("/monitor")
 async def monitor(db: Session = Depends(get_db), s: Settings = Depends(get_settings), who: Access = Depends(require_alpha_role("trader"))):
-    audit(db, f"api:{who.role}", "monitor_requested", {"key_id": who.key_id})
-    return await AlphaExecutor(db, s).monitor()
-
+    audit(db, f"api:{who.role}", "monitor_requested", {
+        "key_id": who.key_id, "result": "retired", "execution_enabled": False,
+    })
+    raise HTTPException(410, "Global Alpha position monitoring is retired. Only the six registered Gold, GBP and EUR portfolio agents manage production positions.")
 
 @router.get("/plans")
 async def plans(limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db)):
