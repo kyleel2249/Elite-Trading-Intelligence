@@ -27,6 +27,7 @@ test("alerts open from the page header and stay visible on the command view", ()
   assert.match(COMMAND_CSS, /:not\(#command-centre\):not\(\.sig-alerts\)/);
 });
 
-test("the order panel cannot widen a narrow screen", () => {
-  assert.match(TRADE_DESK_CSS, /\.td\{[^}]*grid-template-columns:minmax\(0,1fr\)/);
+test("the retired browser order panel exposes only a compact Android-app notice", () => {
+  assert.match(TRADE_DESK_CSS, /\.td-retired\{/);
+  assert.doesNotMatch(TRADE_DESK_CSS, /\.td\{/);
 });
