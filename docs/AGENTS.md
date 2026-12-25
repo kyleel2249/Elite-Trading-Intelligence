@@ -18,7 +18,7 @@ The deterministic analysis implementation remains LLM-free. It uses structured m
 
 ## Portfolio enforcement
 
-The only permitted trading symbols are `XAUUSDT`, `GBPUSDUSDT` and `EURUSDUSDT`. The allowlist is enforced in:
+The only permitted trading symbols are `XAUUSDT`, `GBPUSDUSDT` and `EURUSDUSDT`. The legacy Binance testnet agent and its dashboard/analyze/execute endpoints are retired; its remaining gateway is close-only for legacy positions. The allowlist is enforced in:
 - the scheduled agent autopilot;
 - agent analysis and provider routes;
 - the general order execution gateway;
