@@ -4,7 +4,11 @@ A Bitget relay for the fixed Gold, GBP and EUR portfolios. Public market data is
 
 ## Why it exists
 
-Bitget blocks Cloudflare's outbound addresses, which appear as US (a prohibited country). The account holder is in Ghana, so the relay runs in Johannesburg.
+Bitget blocks Cloudflare's outbound addresses, which appear as US (a prohibited country). The account holder is in Ghana, so the relay runs in São Paulo (`sa-east-1`, Fly.io `gru`).
+
+## Bitget settings
+
+The Worker defaults are `BITGET_REGION=sa-east-1`, `BITGET_BASE_URL=https://api.bitget.com` and `BITGET_ACCOUNT_MODE=uta` (see `docs/BITGET_CONNECTION.md`).
 
 ## Setup (one time)
 
