@@ -74,17 +74,17 @@ export function autopilotTradingProfile(style: "scalping" | "day_trading") {
 export function readAutopilotConfig(env: AgentAutopilotEnv): AutopilotConfig {
   let raw: any = {};
   try { raw = JSON.parse(env.ETI_AGENT_AUTOPILOT_CONFIG || "{}"); } catch { raw = {}; }
-  const value = (legacy: string | undefined, key: keyof AutopilotConfig, fallback: unknown) => legacy !== undefined ? legacy : raw[key] ?? fallback;
+  const value = (key: keyof AutopilotConfig, fallback: unknown) => raw[key] ?? fallback;
   return {
-    symbols: "XAUUSDT,GBPUSDUSDT,EURUSDUSDT",
-    interval: String(value(env.ETI_AGENT_AUTOPILOT_INTERVAL, "interval", "15m")),
-    maxPerCycle: 3,
-    minConfidence: envNum(String(value(env.ETI_AGENT_AUTOPILOT_MIN_CONFIDENCE, "minConfidence", 0.65)), 0.65, 0.5, 0.95),
-    minAgreement: envNum(String(value(env.ETI_AGENT_AUTOPILOT_MIN_AGREEMENT, "minAgreement", 0.65)), 0.65, 0.5, 0.95),
-    maxPositions: envNum(String(value(env.ETI_AGENT_AUTOPILOT_MAX_POSITIONS, "maxPositions", 3)), 3, 1, 3),
-    strategies: "intraday,swing,position",
+    symbols: TRADING_SYMBOLS.join(","),
+    interval: "15m",
+    maxPerCycle: TRADING_PORTFOLIOS.length,
+    minConfidence: envNum(String(value("minConfidence", 0.65)), 0.65, 0.5, 0.95),
+    minAgreement: envNum(String(value("minAgreement", 0.65)), 0.65, 0.5, 0.95),
+    maxPositions: envNum(String(value("maxPositions", 3)), 3, 1, 3),
+    strategies: [...new Set(TRADING_PORTFOLIOS.map((p) => p.strategy))].join(","),
     minStrategyAgreement: 1,
-    minOmniConfidence: envNum(String(value(env.ETI_AGENT_AUTOPILOT_MIN_OMNI_CONFIDENCE, "minOmniConfidence", 60)), 60, 40, 95),
+    minOmniConfidence: envNum(String(value("minOmniConfidence", 60)), 60, 40, 95),
   };
 }
 
