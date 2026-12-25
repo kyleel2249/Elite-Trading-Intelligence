@@ -740,7 +740,7 @@ export function createMarketFetcher(env: MarketEnv, fetchImpl: typeof fetch = fe
     let url: URL;
     try { url = new URL(source); } catch { return fetchImpl(input, init); }
     if (!env?.MARKET_DATA_GATEWAY || !["api.bitget.com", "capi.bitget.com"].includes(url.hostname)) {
-      return bitgetAwareFetch(input, init, fetchImpl);
+      return fetchImpl(input, init);
     }
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
     headers.set("x-eti-market-upstream", url.hostname === "capi.bitget.com" ? "capi" : "api");
