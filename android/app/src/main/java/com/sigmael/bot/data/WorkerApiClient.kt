@@ -154,7 +154,10 @@ class WorkerApiClient(
             additionalTickers.forEach { (portfolioSymbol, quote) ->
                 if (quote != null) add(quote) else warnings += "$portfolioSymbol portfolio quote unavailable."
             }
-        }.distinctBy { it.symbol }.sortedBy { listOf("XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT").indexOf(it.symbol).let { index -> if (index < 0) Int.MAX_VALUE else index } }
+        }.distinctBy { it.symbol }.sortedBy { quote ->
+            val index = listOf("XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT").indexOf(quote.symbol)
+            if (index < 0) Int.MAX_VALUE else index
+        }
 
         fun loadCandles(interval: String, limit: Int): List<NativeCandle> {
             val response = request("/api/market/klines?venue=bitget&market=futures&category=USDT-FUTURES&symbol=" + enc(symbol) + "&interval=" + interval + "&limit=" + limit)
