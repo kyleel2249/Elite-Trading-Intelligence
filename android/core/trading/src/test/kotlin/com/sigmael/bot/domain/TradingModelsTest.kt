@@ -1,5 +1,6 @@
 package com.sigmael.bot.domain
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,6 +43,20 @@ class TradingModelsTest {
         assertFalse(TradeRules.isAllowedPortfolioSymbol("USDJPYUSDT"))
     }
 
+    @Test
+    fun nativePortfolioAssignmentsAreExclusiveAndDirectional() {
+        assertEquals("intraday", TradeRules.strategyFor("XAUUSDT"))
+        assertEquals("swing", TradeRules.strategyFor("GBPUSDUSDT"))
+        assertEquals("position", TradeRules.strategyFor("EURUSDUSDT"))
+        assertEquals("gold_day_long", TradeRules.agentFor("XAUUSDT", true))
+        assertEquals("gold_scalper_short", TradeRules.agentFor("XAUUSDT", false))
+        assertEquals("gbp_day_long", TradeRules.agentFor("GBPUSDUSDT", true))
+        assertEquals("gbp_scalper_short", TradeRules.agentFor("GBPUSDUSDT", false))
+        assertEquals("eur_day_long", TradeRules.agentFor("EURUSDUSDT", true))
+        assertEquals("eur_scalper_short", TradeRules.agentFor("EURUSDUSDT", false))
+        assertEquals(null, TradeRules.strategyFor("BTCUSDT"))
+        assertEquals(null, TradeRules.agentFor("BTCUSDT", true))
+    }
     @Test
     fun agentConfidenceMustBeFiniteAndWithinUnitInterval() {
         assertTrue(AgentVote("atlas", "analyst", TradeDirection.LONG, 0.72, "confluence", 1L).hasValidConfidence())
