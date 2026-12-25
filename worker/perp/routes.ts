@@ -85,6 +85,8 @@ export async function handlePerp(req: Request, env: PerpRouteEnv, deps: PerpDeps
   const audit = async (what: string, detail: unknown) => { try { await ((env.ETI_EXECUTION_LOG ?? { put: async () => undefined }) as KVL).put("exec:audit:" + new Date(now).toISOString() + ":perp-" + what, JSON.stringify({ at: new Date(now).toISOString(), what: "perp_" + what, environment, authRef, detail }), { expirationTtl: 60 * 60 * 24 * 90 }); } catch { /* best effort */ } };
 
   if (path === "/api/perp/preview") {
+    const requestedSymbol = typeof body.symbol === "string" ? body.symbol.toUpperCase() : "";
+    if (!isAllowedPortfolioSymbol(requestedSymbol) && body.reduceOnly !== true && body.reduceOnly !== "true") return reply({ error: "portfolio_not_enabled", allowedSymbols: ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"] }, 403);
     const { ledger: L, bal } = await ledgerFor(env, deps, environment, now), p = parseOrder(body, L); if (!p.ok) return reply({ error: "invalid_order", message: p.message }, 400);
     if (!isAllowedPortfolioSymbol(p.inp.symbol) && !p.inp.reduceOnly) return reply({ error: "portfolio_not_enabled", allowedSymbols: ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"] }, 403);
     const cfg = perpConfig(env), px = await futuresPrice(env, deps, p.inp.symbol, now);
@@ -93,6 +95,9 @@ export async function handlePerp(req: Request, env: PerpRouteEnv, deps: PerpDeps
     return reply({ ok: true, environment, marketPrice: px, estimate: est, order: { symbol: p.inp.symbol, side: p.inp.side, direction: p.inp.side === "buy" ? "long" : "short", type: p.inp.type, quantity: p.inp.qty, leverage: p.inp.leverage, reduceOnly: p.inp.reduceOnly }, note: "Estimate only. Market fills differ slightly; testnet fills and fees come from the exchange." });
   }
   if (path === "/api/perp/order" || path === "/api/perp/close") {
+    const requestedSymbol = typeof body.symbol === "string" ? body.symbol.toUpperCase() : "";
+    const closeOnlyRequest = path === "/api/perp/close" || body.reduceOnly === true || body.reduceOnly === "true";
+    if (!isAllowedPortfolioSymbol(requestedSymbol) && !closeOnlyRequest) return reply({ error: "portfolio_not_enabled", allowedSymbols: ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"] }, 403);
     const { ledger: L } = await ledgerFor(env, deps, environment, now);
     let input = body;
     if (path === "/api/perp/close") {
