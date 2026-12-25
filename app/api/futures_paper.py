@@ -14,6 +14,7 @@ from app.database import get_db
 from app.futures import paper
 from app.futures.models import FuturesAccount, FuturesEvent, FuturesPosition
 from app.security.auth import require_api_key
+from app.trading_scope import is_enabled_trading_symbol, trading_scope_error
 
 router = APIRouter(prefix="/api/futures-paper", tags=["futures-paper"], dependencies=[Depends(require_api_key)])
 
@@ -75,6 +76,8 @@ async def get_account(account_id: str, db: Session = Depends(get_db)):
 
 @router.post("/accounts/{account_id}/orders")
 async def place_order(account_id: str, body: OrderIn, db: Session = Depends(get_db)):
+    if not is_enabled_trading_symbol(body.symbol):
+        raise HTTPException(403, trading_scope_error(body.symbol))
     try:
         return await paper.open_position(db, account_id, body.symbol, body.direction, body.capital_usdt, body.leverage,
                                          body.stop_price, body.take_profit_price, kill_switch=get_settings().kill_switch)
