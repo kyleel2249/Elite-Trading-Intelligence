@@ -293,6 +293,9 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
   const sourceTypes = ["manual_user", "strategy", "system", "automation"];
   if (!source || !sourceTypes.includes(source.actorType) || typeof source.actorId !== "string" || !source.actorId.trim() || typeof source.sourceName !== "string" || !source.sourceName.trim())
     return refuse("validation", 400, "execution_source_required", ["Identify who or what initiated the order using executionSource.actorType, actorId and sourceName."]);
+  const needScope: EnvScope = internal ? "paper" : "testnet";
+  if (!can(auth, needScope))
+    return refuse("scope", 403, "environment_scope_mismatch", [internal ? "Internal paper orders need an INTERNAL PAPER session." : "Exchange testnet orders need an EXCHANGE TESTNET session. Sessions are isolated per environment."], { required_session: needScope });
   const manualCaller = !auth.agent && (auth.open || auth.master || isOperator(auth) || can(auth, "paper"));
   if (source.actorType === "manual_user" && !manualCaller) return refuse("agent_scope", 403, "manual_actor_not_authenticated", ["Manual execution requires an authenticated operator session."]);
   const assignment = tradingAssignmentByAgentId(source.actorId);
@@ -317,9 +320,6 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     if (plan.stop === null && plan.tp.every((v) => v === null)) plan = null;
   }
   if (type === "stop" && !(num(body.stopPrice) > 0)) return refuse("validation", 400, "invalid_stop_price", ["A stop order needs a positive stopPrice."]);
-  const needScope: EnvScope = internal ? "paper" : "testnet";
-  if (!can(auth, needScope))
-    return refuse("scope", 403, "environment_scope_mismatch", [internal ? "Internal paper orders need an INTERNAL PAPER session." : "Exchange testnet orders need an EXCHANGE TESTNET session. Sessions are isolated per environment."], { required_session: needScope });
   if (!auth.master && !auth.agent) {
     const rl = await rateLimit(env, "order:" + (auth.refs[needScope] || "anon"), 60, 600, now);
     if (!rl.ok) return reply({ error: "rate_limited", message: "Too many orders from this session; wait and retry." }, 429);
