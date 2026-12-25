@@ -89,13 +89,13 @@ def test_api_key_unlocks_qualification_and_validation_rules(locked):
     assert lab.status_code == 422
 
 
-def test_live_execute_returns_403_without_authorization():
+def test_global_alpha_execute_is_retired():
     s = SessionLocal()
     c = evaluate_ohlcv(s, asset_class="crypto", symbol="APIUSDT", bars=make_bars(220, seed=2, volume=50000), provider="binance_public", exchange="BINANCE")
     cid = c.candidate_id
     s.close()
     r = client.post("/api/alpha/execute", json={"candidate_id": cid, "environment": "live", "confirm_live": "I AUTHORIZE LIVE ORDER"})
-    assert r.status_code == 403 and "not authorized" in r.json()["detail"]
+    assert r.status_code == 410 and "Global Alpha execution is retired" in r.json()["detail"]
 
 
 def test_candidate_detail_and_leaderboard_roundtrip():
