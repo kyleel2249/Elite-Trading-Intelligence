@@ -38,7 +38,7 @@ test("agent automation uses gated Bitget futures live execution with internal-pa
   const runtime = read("./health.ts");
   assert.match(autopilot, /ETI_AGENT_AUTOPILOT_EXECUTION_MODE/);
   assert.match(autopilot, /demoRequested\s*\?\s*"bitget_demo"\s*:\s*liveRequested\s*\?\s*"bitget_live"\s*:\s*"internal_paper_only"/);
-  assert.match(autopilot, /broker:\s*"bitget"/);
+  assert.match(autopilot, /broker:\s*demoMode\s*\?\s*"bitget_demo"\s*:\s*"bitget"/);
   assert.match(autopilot, /broker:\s*"eti_paper"/);
   assert.match(autopilot, /liveOrdersAllowed:\s*ready/);
   assert.match(autopilot, /getOpenOrders/);
@@ -49,7 +49,7 @@ test("agent automation uses gated Bitget futures live execution with internal-pa
   assert.doesNotMatch(executableAutopilot, /\/api\/orders\/live/);
   assert.match(runtime, /autopilotLiveRequested/);
   assert.match(runtime, /mode: autopilotDemoRequested \? "bitget_demo" : autopilotLiveRequested \? "bitget_live" : "internal_paper_only"/);
-  assert.match(runtime, /liveOrdersAllowed: autopilotLiveReady/);
+  assert.match(runtime, /liveOrdersAllowed: autopilotDemoRequested \? bitgetDemoReady : autopilotLiveReady/);
   assert.match(runtime, /agentCouncilExecutionIntegrated: true/);
   assert.match(runtime, /bitgetServerSideScheduledAnalysis: true/);
 });
