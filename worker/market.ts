@@ -422,9 +422,9 @@ async function fetchHost(host: string, req: UpstreamRequest, fetchImpl: typeof f
   const url = host + req.path + "?" + new URLSearchParams(req.query).toString();
   const t0 = Date.now();
   try {
-    const site = host.includes("bitget.com") ? "https://www.bitget.com" : host.includes("bybit") || host.includes("bytick") ? "https://www.bybit.com" : null;
+    // Public exchange APIs are server-to-server endpoints; omit browser Origin/Referer
+    // headers so upstream anti-bot/WAF rules do not misclassify Worker egress.
     const headers: Record<string, string> = { accept: "application/json", "user-agent": UA };
-    if (site) { headers.origin = site; headers.referer = site + "/"; }
     const res = await fetchImpl(url, {
       headers,
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -520,7 +520,8 @@ async function runDiagnostics(env: MarketEnv, symbol: string, interval: string, 
       return { provider: id, connectionStatus: "unsupported_for_request", hosts: [], detail: e instanceof Error ? e.message : "unsupported" };
     }
     const hosts = await Promise.all(spec.hosts.map(async (host) => {
-      const raw = await fetchHost(host, req, fetchImpl);
+      const transport = host.includes("bitget.com") ? ((input: RequestInfo | URL, init?: RequestInit) => bitgetAwareFetch(input, init, fetchImpl)) : fetchImpl;
+      const raw = await fetchHost(host, req, transport);
       let candles = 0, lastOpen: number | null = null, errorClass = raw.errorClass;
       if (!errorClass) {
         try {
@@ -743,7 +744,7 @@ export function bitgetCategory(base: string, quote: string): string {
 }
 async function bitgetGet(path: string, fetchImpl: typeof fetch, fresh = false): Promise<{ list: any[] | null; status: number | null; errorClass: string | null; host: string }> {
   try {
-    const res = await bitgetAwareFetch(BITGET_BASE + path, { headers: { accept: "application/json", "user-agent": UA, origin: "https://www.bitget.com", referer: "https://www.bitget.com/" }, signal: AbortSignal.timeout(15000), cf: fresh ? { cacheTtl: 0 } : { cacheEverything: true, cacheTtl: 45 } } as RequestInit, fetchImpl);
+    const res = await bitgetAwareFetch(BITGET_BASE + path, { headers: { accept: "application/json", "user-agent": UA }, signal: AbortSignal.timeout(15000), cf: fresh ? { cacheTtl: 0 } : { cacheEverything: true, cacheTtl: 45 } } as RequestInit, fetchImpl);
     const trace = res.headers.get("x-eti-fallback-attempts");
     const host = res.headers.get("x-eti-upstream-host") || (trace ? "api.bitget.com; fallback attempts: " + trace : "api.bitget.com");
     if (!res.ok) return { list: null, status: res.status, errorClass: classifyStatus(res.status), host };
