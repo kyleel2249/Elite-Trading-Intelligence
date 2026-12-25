@@ -5,6 +5,7 @@ import { authenticate, isOperator, rateLimit } from "./auth/session.ts";
 import { AGENT_FLOOR_CSS, AGENT_FLOOR_JS } from "./agents/floor.ts";
 import { bitgetLimits } from "./bitget/limits.ts";
 import { withDefaultVars } from "./config/defaults.ts";
+import { TRADING_SYMBOLS } from "./agents/portfolio-config.ts";
 import { withD1KvCompatibility } from "./storage/d1-kv.ts";
 import { INTELLIGENCE_CSS, INTELLIGENCE_HTML, INTELLIGENCE_JS } from "./trade-desk/intelligence-ui.ts";
 import { REPORTS_HTML, REPORTS_JS } from "./trade-desk/reports-ui.ts";
@@ -62,7 +63,7 @@ async function autotrade(request: Request, env: any): Promise<Response> {
   }
   if (body?.action === "stop") {
     const previous = await readControl(kv);
-    const control = { enabled: false, mode: previous?.mode ?? "demo", symbols: previous?.symbols ?? ["BTCUSDT"], styles: previous?.styles ?? ["day_trading"], leverage: previous?.leverage ?? 1, marginMode: previous?.marginMode ?? "isolated", updatedAt: new Date().toISOString() };
+    const control = { enabled: false, mode: previous?.mode ?? "demo", symbols: TRADING_SYMBOLS, styles: previous?.styles ?? ["day_trading"], leverage: previous?.leverage ?? 1, marginMode: previous?.marginMode ?? "isolated", updatedAt: new Date().toISOString() };
     await saveControl(kv, control);
     return reply({ ok: true, control });
   }
