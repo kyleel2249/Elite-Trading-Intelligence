@@ -1,5 +1,7 @@
 # Python Global Alpha — retired execution path
 
-The Python Global Alpha execution path is retired. `AlphaExecutor.execute()` now rejects new entries with `legacy_alpha_executor_retired`. Its position monitor remains only to manage and close pre-existing plans.
+The Python Global Alpha executor and position monitor are retired. The `/api/alpha/execute` and `/api/alpha/monitor` routes return HTTP 410 after recording an audit event. They cannot open, adjust, close or otherwise manage exchange positions.
 
-The general Python trading service independently enforces the three-contract allowlist. No Alpha strategy, candidate, or scheduler may create new positions. See [Agent assignments](AGENTS.md).
+Historical Alpha candidates, plans, predictions and audit records are retained for read-only reference. They are not active orders and do not confer trading authority.
+
+Production order submission is restricted to the six assigned Gold, GBP and EUR agents through the Cloudflare Worker Bitget USDT-futures gateway. See [Agent assignments](AGENTS.md).
