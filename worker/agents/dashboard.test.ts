@@ -9,7 +9,8 @@ test("read-only agents page lists exactly the six assigned portfolio traders", (
   for (const agent of AGENT_ROSTER) {
     assert.ok(DASHBOARD_HTML.includes(agent.id), agent.id);
     assert.ok(DASHBOARD_HTML.includes(agent.name), agent.name);
-    assert.ok(DASHBOARD_HTML.includes(agent.portfolioLabel), agent.portfolioLabel);
+    assert.ok(DASHBOARD_HTML.includes(agent.mandate), agent.id);
+    assert.ok(DASHBOARD_HTML.includes(agent.inputs[0]), agent.id);
   }
   assert.match(DASHBOARD_HTML, /XAUUSDT/);
   assert.match(DASHBOARD_HTML, /GBPUSDUSDT/);
