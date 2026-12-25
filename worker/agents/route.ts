@@ -238,10 +238,10 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
           auditLogConfigured: integrity.auditLogConfigured,
           durableAuditConfigured: !!env.ETI_PORTFOLIO_DB, portfolioStorageConfigured,
           councilRunsBeforeStrategyGates: true, recordsNoTradeDecisions: true,
-          symbols, interval: config.interval, maxPerCycle: config.maxPerCycle,
+          symbols, interval: config.interval, maxPerCycle: TRADING_PORTFOLIOS.length,
           minConfidence: config.minConfidence, minAgreement: config.minAgreement,
           maxPositions: config.maxPositions, strategies,
-          minStrategyAgreement: config.minStrategyAgreement, minOmniConfidence: config.minOmniConfidence, latest,
+          minStrategyAgreement: 1, minOmniConfidence: config.minOmniConfidence, assignments: TRADING_PORTFOLIOS.map((p) => ({ portfolio: p.id, symbol: p.symbol, strategy: p.strategy, dayAgent: p.dayAgent, scalperAgent: p.scalpAgent })), latest,
         });
       }
 
