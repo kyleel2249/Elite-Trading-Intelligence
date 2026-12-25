@@ -1,0 +1,29 @@
+name: Cloudflare Worker Build Diagnostics
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/diagnose-worker-builds.mjs"
+      - ".github/workflows/cloudflare-worker-build-diagnostics.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - name: Retrieve Cloudflare Worker build settings and logs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/diagnose-worker-builds.mjs
