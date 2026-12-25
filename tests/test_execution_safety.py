@@ -78,15 +78,15 @@ async def test_shared_trading_service_rejects_symbols_outside_the_three_portfoli
 @pytest.mark.asyncio
 @pytest.mark.asyncio
 async def test_broker_new_order_not_filled_from_hint(db):
-    svc = TradingService(settings(), db)
+    svc = TradingService(settings(alpaca_paper=True), db)
     svc._paper_resolution = lambda *a, **k: None
     svc.alpaca.submit_order = AsyncMock(return_value={"id": "mock", "status": "new", "filled_qty": "0"})
     result = await svc.place_order(provider="alpaca", environment="paper", symbol="XAUUSDT", side="buy",
         qty=1, equity=10000, order_type="limit", limit_price=90, fill_price_hint=100, stop_loss=85)
-    assert result["status"] == "rejected"
+    assert result["status"] == "submitted"
     assert db.query(Position).count() == 0
-    svc.alpaca.submit_order.assert_not_awaited()
-    assert db.query(OrderRecord).one().status == "rejected"
+    svc.alpaca.submit_order.assert_awaited_once()
+    assert db.query(OrderRecord).one().status == "submitted"
 
 @pytest.mark.asyncio
 @pytest.mark.asyncio
@@ -97,7 +97,7 @@ async def test_simulated_limit_requires_crossing(db):
         qty=1, equity=10000, order_type="limit", limit_price=90, fill_price_hint=100, stop_loss=85)
     assert result["status"] == "rejected"
     assert db.query(Position).count() == 0
-    assert db.query(OrderRecord).count() == 0
+    assert db.query(OrderRecord).one().status == "rejected"
 
 def test_duplicate_execution_books_once(db):
     event(db); event(db)
@@ -199,14 +199,14 @@ async def test_binance_limit_payload_has_price_and_time_in_force():
 @pytest.mark.asyncio
 @pytest.mark.asyncio
 async def test_ambiguous_submission_retains_reconcilable_intent(db):
-    svc = TradingService(settings(), db)
+    svc = TradingService(settings(alpaca_paper=True), db)
     svc._paper_resolution = lambda *a, **k: None
     svc.alpaca.submit_order = AsyncMock(side_effect=TimeoutError("mock timeout"))
     result = await svc.place_order(provider="alpaca", environment="paper", symbol="XAUUSDT", side="buy",
                                    qty=1, equity=10000, reference_price=100, stop_loss=95)
-    assert result["status"] == "rejected", result
-    svc.alpaca.submit_order.assert_not_awaited()
-    assert db.query(OrderRecord).count() == 0
+    assert result["status"] == "submission_unknown", result
+    svc.alpaca.submit_order.assert_awaited_once()
+    assert db.query(OrderRecord).one().status == "pending"
     assert db.query(Position).count() == 0
 
 def test_pending_order_reserves_position_slot(db):
