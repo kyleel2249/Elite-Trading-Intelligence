@@ -193,7 +193,7 @@ class WorkerApiClient(
 
         // Keep all three portfolio quotes visible while the selected portfolio drives candles and council analysis.
         val additionalTickers = coroutineScope {
-            listOf("GBPUSDUSDT", "EURUSDUSDT").map { portfolioSymbol ->
+            listOf("XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT").filter { it != symbol }.map { portfolioSymbol ->
                 async {
                     val response = request("/api/market/ticker?venue=bitget&market=futures&category=USDT-FUTURES&symbol=" + enc(portfolioSymbol))
                     val workerQuote = if (response.code in 200..299) runCatching {
