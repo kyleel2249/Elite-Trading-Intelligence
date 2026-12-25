@@ -15,7 +15,10 @@ test.afterEach(() => { globalThis.fetch = realFetch; console.error = realError; 
 /** Real SQLite behind a D1-shaped adapter so the actual migration SQL and constraints are exercised. Counts statements by verb. */
 function realDb(applyMigration = true) {
   const raw = new DatabaseSync(":memory:");
-  if (applyMigration) raw.exec(readFileSync(new URL("../../migrations-market/0001_catalogue.sql", import.meta.url), "utf8"));
+  if (applyMigration) {
+    for (const file of ["0001_catalogue.sql", "0002_migration_state.sql", "0003_legacy_event_ids.sql"])
+      raw.exec(readFileSync(new URL("../../migrations-market/" + file, import.meta.url), "utf8"));
+  }
   const sql: string[] = [], batches: number[] = [];
   const db: any = {
     prepare: (q: string) => { const mk = (v: unknown[]): any => ({
