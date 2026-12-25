@@ -20,6 +20,8 @@ const headers = { "content-type":"application/json; charset=utf-8", "cache-contr
 
 export interface BitgetLiveEnv {
   BITGET_API_KEY?: string; BITGET_API_SECRET?: string; BITGET_API_PASSPHRASE?: string;
+  BITGET_DEMO_API_KEY?: string; BITGET_DEMO_API_SECRET?: string; BITGET_DEMO_API_PASSPHRASE?: string; BITGET_DEMO_TRADING?: string;
+  ETI_BITGET_DEMO_ENABLED?: string; ETI_BITGET_DEMO_EGRESS_VERIFIED?: string;
   ETI_BITGET_LIVE_ENABLED?: string; ETI_BITGET_EGRESS_VERIFIED?: string; ETI_BITGET_MAX_LEVERAGE?: string; ETI_BITGET_MAX_NOTIONAL_USDT?: string; ETI_MAX_ORDER_QUANTITY?: string;
   ETI_KILL_SWITCH?: string; ETI_EXECUTION_LOG?: { get(k:string):Promise<string|null>; put(k:string,v:string,o?:any):Promise<void> };
 }
@@ -37,7 +39,7 @@ export async function bitgetPost(env:BitgetLiveEnv,path:string,payload:Record<st
   }
   const body=json(payload),ts=String(signedNow(deps));
   const sign=await bitgetSign(c.secret!,ts,"POST",path,"",body);
-  const requestHeaders={"ACCESS-KEY":c.key!,"ACCESS-SIGN":sign,"ACCESS-TIMESTAMP":ts,"ACCESS-PASSPHRASE":c.passphrase!,"Content-Type":"application/json","locale":"en-US"};
+  const requestHeaders={"ACCESS-KEY":c.key!,"ACCESS-SIGN":sign,"ACCESS-TIMESTAMP":ts,"ACCESS-PASSPHRASE":c.passphrase!,"Content-Type":"application/json","locale":"en-US",...(env.BITGET_DEMO_TRADING==="true"?{"paptrading":"1"}:{})};
   const first=bitgetBase(env),hosts=[first,first===BASE?"https://capi.bitget.com":BASE];let last:Sent|null=null;
   for(const host of hosts){
     try {
@@ -53,6 +55,8 @@ export async function bitgetPost(env:BitgetLiveEnv,path:string,payload:Record<st
 const response=(body:unknown,status=200)=>new Response(json(body),{status,headers});
 export async function placeBitgetLiveOrder(env:BitgetLiveEnv,body:any,deps:BitgetLiveDeps={}):Promise<Response>{
   const now=(deps.now??Date.now)(),at=new Date(now).toISOString(),kv=env.ETI_EXECUTION_LOG;
+  const demo=env.BITGET_DEMO_TRADING==="true";
+  const keyPrefix=demo?"exec:bitget-demo":"exec:live";
   const operationalConfig=readOperationalConfig(env as any);
   const rawReferenceTimestamp=num(body?.referencePriceTimestamp);
   const referenceTimestamp=Number.isFinite(rawReferenceTimestamp)&&rawReferenceTimestamp>0
@@ -67,8 +71,8 @@ export async function placeBitgetLiveOrder(env:BitgetLiveEnv,body:any,deps:Bitge
   const source=body?.executionSource;
   const maxQty=num(env.ETI_MAX_ORDER_QUANTITY??"100");
   if(env.ETI_KILL_SWITCH==="true")return response({ok:false,error:"execution_disabled",broker_contacted:false},423);
-  if(env.ETI_BITGET_LIVE_ENABLED!=="true")return response({ok:false,error:"bitget_live_disabled",broker_contacted:false,message:"Set ETI_BITGET_LIVE_ENABLED=true after verifying the Bitget API key is trade-enabled and withdrawal-disabled."},423);
-  if(env.ETI_BITGET_EGRESS_VERIFIED!=="true")return response({ok:false,error:"bitget_worker_egress_unverified",broker_contacted:false,message:"Bitget live execution is fail-closed until private API connectivity from Cloudflare Workers is verified. Public market data uses the browser-direct adapter; never expose Bitget API secrets in the browser."},423);
+  if(demo ? env.ETI_BITGET_DEMO_ENABLED!=="true" : env.ETI_BITGET_LIVE_ENABLED!=="true")return response({ok:false,error:demo?"bitget_demo_disabled":"bitget_live_disabled",broker_contacted:false,message:demo?"Configure dedicated Bitget Demo API credentials and enable the Demo adapter.":"Bitget live trading is disabled."},423);
+  if(demo ? env.ETI_BITGET_DEMO_EGRESS_VERIFIED!=="true" : env.ETI_BITGET_EGRESS_VERIFIED!=="true")return response({ok:false,error:demo?"bitget_demo_egress_unverified":"bitget_worker_egress_unverified",broker_contacted:false,message:"Private API connectivity for this Bitget environment has not been verified. No order was sent."},423);
   if(!kv)return response({ok:false,error:"audit_log_not_configured",broker_contacted:false},503);
   if(!bitgetCreds(env as any).complete)return response({ok:false,error:"credentials_missing",broker_contacted:false,missing:bitgetCreds(env as any).missing},503);
   if(!(MARKETS as string[]).includes(market)||!/^[A-Z0-9]{5,24}$/.test(symbol)||!["buy","sell"].includes(side)||!["market","limit"].includes(type)||!Number.isFinite(qty)||qty<=0||!Number.isFinite(maxQty)||maxQty<=0||qty>maxQty||!/^eti[a-f0-9]{8,32}$/i.test(clientOid)||body?.riskConfirmed!==true)
@@ -115,16 +119,16 @@ export async function placeBitgetLiveOrder(env:BitgetLiveEnv,body:any,deps:Bitge
   const maxNotional=num(env.ETI_BITGET_MAX_NOTIONAL_USDT??"1000");
   const estimatedNotional=(market==="spot"||margin)&&type==="market"&&side==="buy"?quoteAmount:qty*(type==="limit"?price:referencePrice);
   if(!(Number.isFinite(maxNotional)&&maxNotional>0)||!(estimatedNotional>0)||estimatedNotional>maxNotional)return response({ok:false,error:"notional_limit",message:"Provide a valid reference price and keep estimated order notional within ETI_BITGET_MAX_NOTIONAL_USDT ("+maxNotional+").",estimatedNotional:Number.isFinite(estimatedNotional)?estimatedNotional:null,maxNotional},400);
-  if(await kv.get("exec:live:id:"+clientOid))return response({ok:false,error:"duplicate_client_order_id",message:"This clientOrderId is already recorded; check Bitget order history before retrying."},409);
-  const pending={outcome:"unknown",broker:"bitget",environment:"live",mode:"live",symbol,side,type,quantity:qty,referencePrice:Number.isFinite(referencePrice)?referencePrice:null,estimatedNotional,clientOrderId:clientOid,market,at,executionSource:source,stage:"pending",brokerContacted:false,...(body?.reduceOnly===true?{reduceOnly:true}:{}),...(body?.tradeSide==="close"?{tradeSide:"close"}:{})};
+  if(await kv.get(keyPrefix+":id:"+clientOid))return response({ok:false,error:"duplicate_client_order_id",message:"This clientOrderId is already recorded; check Bitget order history before retrying."},409);
+  const pending={outcome:"unknown",broker:demo?"bitget_demo":"bitget",environment:demo?"bitget_demo":"live",mode:demo?"demo":"live",symbol,side,type,quantity:qty,referencePrice:Number.isFinite(referencePrice)?referencePrice:null,estimatedNotional,clientOrderId:clientOid,market,at,executionSource:source,stage:"pending",brokerContacted:false,...(body?.reduceOnly===true?{reduceOnly:true}:{}),...(body?.tradeSide==="close"?{tradeSide:"close"}:{})};
   if(!reduceOnly&&tradeSide!=="close"){const stuck=await unresolvedUnknown(kv,"bitget");if(stuck)return response({ok:false,error:"execution_unknown_pending",message:unknownMessage(stuck)},409);}
   // Reserve before any exchange call. Keep an indeterminate reservation if a network response is lost.
-  await kv.put("exec:live:id:"+clientOid,"pending",{expirationTtl:90*86400});
-  await kv.put("exec:live:rec:"+at+":"+clientOid,json(pending),{expirationTtl:90*86400});
+  await kv.put(keyPrefix+":id:"+clientOid,"pending",{expirationTtl:90*86400});
+  await kv.put(keyPrefix+":rec:"+at+":"+clientOid,json(pending),{expirationTtl:90*86400});
   const record=async(outcome:string,extra:Record<string,unknown>)=>{
     const r={...pending,outcome,brokerContacted:true,...extra};
-    await kv.put("exec:live:rec:"+at+":"+clientOid,json(r),{expirationTtl:90*86400});
-    await kv.put("exec:live:id:"+clientOid,outcome,{expirationTtl:90*86400});
+    await kv.put(keyPrefix+":rec:"+at+":"+clientOid,json(r),{expirationTtl:90*86400});
+    await kv.put(keyPrefix+":id:"+clientOid,outcome,{expirationTtl:90*86400});
     return r;
   };
   // Futures account configuration is explicit and confirmed before the order call.
@@ -161,5 +165,5 @@ export async function placeBitgetLiveOrder(env:BitgetLiveEnv,body:any,deps:Bitge
     return response({ok:false,outcome:result.outcome,error:sent.definite?"broker_rejected":"broker_outcome_unknown",detail:sent.data,broker:"bitget",broker_contacted:true,audit_recorded:true,message:sent.definite?"Bitget rejected this order.":"Bitget's response was not definitive. Check Bitget order history before retrying; the client order ID remains reserved."},502);
   }
   await record("executed",{stage:"order",brokerOrderId:sent.data?.orderId??null,brokerStatus:"accepted",brokerResponse:sent.data});
-  return response({ok:true,outcome:"executed",broker:"bitget",mode:"live",environment:"live",simulated:false,exchangeOrderPlaced:true,brokerOrderId:sent.data?.orderId??null,brokerStatus:"accepted",order:sent.data,market,symbol,side,type,quantity:qty,leverage:futures?lev:null,marginMode:futures?marginMode:null,executedAt:at,live_trading:true,audit_recorded:true,notice:"Bitget accepted the live order. Confirm final fill status in Bitget order history; an acknowledgement is not a guaranteed fill."},201);
+  return response({ok:true,outcome:"executed",broker:demo?"bitget_demo":"bitget",mode:demo?"demo":"live",environment:demo?"bitget_demo":"live",simulated:false,exchangeOrderPlaced:true,brokerOrderId:sent.data?.orderId??null,brokerStatus:"accepted",order:sent.data,market,symbol,side,type,quantity:qty,leverage:futures?lev:null,marginMode:futures?marginMode:null,executedAt:at,live_trading:true,audit_recorded:true,notice:"Bitget accepted the live order. Confirm final fill status in Bitget order history; an acknowledgement is not a guaranteed fill."},201);
 }
