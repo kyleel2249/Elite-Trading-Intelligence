@@ -168,14 +168,8 @@ function candles(n: number): Kline[] { const rnd = lcg(7), out: Kline[] = []; le
 const depthAround = (p: number): Depth => ({ bids: Array.from({ length: 30 }, (_, i) => [p * (1 - 0.0004 - i * 0.0004), 50] as [number, number]), asks: Array.from({ length: 30 }, (_, i) => [p * (1 + 0.0004 + i * 0.0004), 50] as [number, number]) });
 
 test("separate Futures agent page and endpoints are retired", async () => {
-  let baseCalls = 0, handlerCalls = 0;
-  const app = withFutures({ fetch: () => { baseCalls++; return new Response("base"); } } as any, {
-    loadMarket: async () => { handlerCalls++; throw new Error("retired route must not load market data"); },
-    loadProviders: async () => ({ supplied: {}, status: [] }),
-    loadState: async () => st(),
-    loadFilters: async () => ({ stepSize: 0.001, tickSize: 0.01, minNotional: 5 }),
-    now: () => NOW,
-  });
+  let baseCalls = 0;
+  const app = withFutures({ fetch: () => { baseCalls++; return new Response("base"); } } as any);
   const env: any = { ETI_EXECUTION_TOKEN: "x".repeat(32), ETI_FUTURES_ENABLED: "true", ETI_FUTURES_MAX_NOTIONAL_USD: "1000" };
   assert.equal(await (await app.fetch(new Request("https://e.test/other"), env)).text(), "base");
   const page = await app.fetch(new Request("https://e.test/agents/futures"), env);
@@ -185,6 +179,5 @@ test("separate Futures agent page and endpoints are retired", async () => {
     assert.equal(response.status, 410);
     assert.equal(((await response.json()) as any).error, "legacy_futures_agent_retired");
   }
-  assert.equal(handlerCalls, 0);
   assert.equal(baseCalls, 1);
 });
