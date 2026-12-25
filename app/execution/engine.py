@@ -126,6 +126,8 @@ class ExecutionEngine:
                                    mode=mode.value)
         if mode == Mode.ASSISTED:
             return await self._propose(acct, intent)
+        if mode == Mode.AUTONOMOUS:
+            return self._fail(acct.account_id, ["Legacy account-level autonomous execution is retired; only the six registered portfolio agents may trade automatically"], mode=mode.value)
         if not acct.policy.autonomous_enabled:
             return self._fail(acct.account_id, ["Autonomous execution has not been explicitly enabled for this account"],
                               mode=mode.value)
