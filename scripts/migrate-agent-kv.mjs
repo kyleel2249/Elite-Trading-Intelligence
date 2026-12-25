@@ -1,7 +1,8 @@
 import { pathToFileURL } from "node:url";
 
 const PAGE_SIZE = 500;
-const INSERT_BATCH_SIZE = 25;
+const INSERT_BATCH_SIZE = 10;
+const MIGRATION_MARKER = "__sigmael_migration:agent-kv:v1";
 
 export function queryResults(payload) {
   if (payload?.success !== true) throw new Error("Cloudflare D1 query failed: " + JSON.stringify(payload?.errors ?? []).slice(0, 1000));
@@ -57,6 +58,12 @@ async function migrate() {
     return queryResults(body);
   };
 
+  const marker = await query(target.uuid, "SELECT value FROM eti_kv WHERE key = ?", [MIGRATION_MARKER]);
+  if (marker.length) {
+    console.log("Agent KV migration already verified; no D1 copy is needed.");
+    return;
+  }
+
   const now = Date.now();
   let cursor = "";
   let copied = 0;
@@ -91,6 +98,9 @@ async function migrate() {
   const required = Number(sourceCount[0]?.count ?? 0);
   const available = Number(targetCount[0]?.count ?? 0);
   if (available < required) throw new Error("Agent KV migration verification failed: destination active row count is below source count");
+  await query(target.uuid,
+    "INSERT INTO eti_kv (key, value, expires_at) VALUES (?, ?, NULL) ON CONFLICT(key) DO UPDATE SET value = excluded.value, expires_at = NULL",
+    [MIGRATION_MARKER, String(now)]);
   console.log(JSON.stringify({ migration: "agent-kv-to-d1", copied, sourceActiveRows: required, destinationActiveRows: available, verified: true }));
 }
 
