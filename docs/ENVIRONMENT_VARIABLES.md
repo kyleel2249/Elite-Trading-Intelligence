@@ -16,8 +16,8 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ALPACA_API_KEY` | secret | Alpaca paper-trading and market-data key id (paper only). |
 | `ALPACA_DATA_FEED` | config | Alpaca data feed (`iex` default; `sip` needs a paid subscription). |
 | `ALPACA_SECRET_KEY` | secret | Alpaca secret paired with ALPACA_API_KEY. |
-| `ALPHA_EQUITY_WATCHLIST` | config | Comma-separated equity symbols for Global Alpha. |
-| `ALPHA_SUBREQUEST_BUDGET` | config | Cap on outbound sub-requests per Global Alpha run. |
+| `ALPHA_EQUITY_WATCHLIST` | legacy | Global Alpha scheduled trading is disabled. |
+| `ALPHA_SUBREQUEST_BUDGET` | legacy | Global Alpha scheduled trading is disabled. |
 | `BACKEND_URL` | config | Origin of the Python backend (`https://host`, no path, credentials, query or fragment). Required for the custodial wallet at /wallet/chain (the Worker forwards /api/chain/* to it with a timeout, a GET retry and a header allowlist) and used as the generic fallback for routes the Worker does not implement. Check it at GET /api/chain-view/backend. The deploy workflow syncs it from a GitHub variable or secret named `BACKEND_URL`. |
 | `BINANCE_API_KEY` | secret | Binance spot **testnet** key (trade-only). |
 | `BINANCE_FUTURES_API_KEY` | secret | Binance futures **testnet** key. |
@@ -164,12 +164,12 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ETI_GAINZ_ADMIN_TOKEN` | secret | Optional dedicated bearer token for the GainzAlgo Intelligence Centre; falls back to `ETI_EXECUTION_TOKEN` when absent. |
 | `ETI_SESSION_SECRET` | secret | Signs ETI session tokens. |
 | `ETI_SESSION_SECRET_PREVIOUS` | secret | Previous signing secret, accepted during rotation. |
-| `ETI_UNIVERSE_BATCH` | config | Symbols scanned per scheduled universe run. |
+| `ETI_UNIVERSE_BATCH` | legacy | The broad-universe scheduled scanner is disabled. |
 | `ETI_UNIVERSE_ENABLED` | legacy | The broad-universe scheduled scanner has been disabled. |
-| `ETI_UNIVERSE_MAX_SPREAD_BPS` | config | Skip symbols with a wider spread. |
-| `ETI_UNIVERSE_MAX_SYMBOLS` | config | Cap on symbols in the universe. |
+| `ETI_UNIVERSE_MAX_SPREAD_BPS` | legacy | The broad-universe scheduled scanner is disabled. |
+| `ETI_UNIVERSE_MAX_SYMBOLS` | legacy | The broad-universe scheduled scanner is disabled. |
 | `ETI_UNIVERSE_MIN_QUOTE_VOLUME` | config | Skip symbols below this 24h quote volume. |
-| `ETI_UNIVERSE_STRATEGY` | config | Strategy used by the universe scan. |
+| `ETI_UNIVERSE_STRATEGY` | legacy | The broad-universe scheduled scanner is disabled. |
 | `FRED_API_KEY` | secret | FRED macro-data key (feature skipped when absent). |
 | `FRED_SERIES_JSON` | config | Extra FRED series as JSON. |
 | `MARKET_PROVIDER_ORDER` | config | Comma-separated market-data provider priority. |
