@@ -66,6 +66,18 @@ test("[d1] end to end through the API: state says d1; migration from KV is maste
 });
 
 
+
+test("[d1] expired portfolio KV values do not trigger read-time deletes and are pruned daily", async () => {
+  const db = sqliteD1(), st = new PortfolioStore(db, "internal_paper");
+  await st.kvPut("temporary", { value: 1 }, 60);
+  await db.prepare("UPDATE pf_kv SET exp = 1 WHERE env = 'internal_paper' AND k = 'temporary'").run();
+  db.queries.length = 0;
+  assert.deepEqual(await st.kvGet("temporary", { fallback: true }), { fallback: true });
+  assert.equal(db.queries.filter(sql => /^DELETE FROM pf_kv/.test(sql)).length, 0, "expired reads stay read-only");
+  assert.equal(await st.pruneExpiredKv(2), 1);
+  assert.equal(db.queries.filter(sql => /^DELETE FROM pf_kv/.test(sql)).length, 1, "scheduled maintenance performs one cleanup");
+});
+
 test("[d1] agent KV uses migrated schema and bounded keyset pagination without runtime DDL", async () => {
   const db = sqliteD1();
   await db.prepare("CREATE TABLE eti_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, expires_at INTEGER)").run();
