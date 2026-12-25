@@ -21,7 +21,7 @@ async def test_live_rejected_when_disabled():
     result = await svc.place_order(
         provider="binance",
         environment="live",
-        symbol="BTCUSDT",
+        symbol="XAUUSDT",
         side="buy",
         qty=0.01,
         equity=10000.0,
