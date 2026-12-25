@@ -108,7 +108,7 @@ export async function handlePaper(req: Request, env: PaperEnv, deps: PaperDeps =
 
   const symbol = symbolOf();
   if (!validSymbol(symbol)) return reply({ error: "invalid_symbol" }, 400);
-  if (path === "/api/paper/evaluate" && body?.execute === true && !isAllowedPortfolioSymbol(symbol)) return reply({ error: "portfolio_not_enabled", allowedSymbols: TRADING_SYMBOLS }, 403);
+  if (path === "/api/paper/evaluate" && body?.execute === true) return reply({ error: "legacy_autonomous_trader_retired", message: "New paper entries must be submitted by one of the six registered portfolio agents or an authenticated manual order.", allowedSymbols: TRADING_SYMBOLS }, 403);
   if (path === "/api/paper/tick") { const r = await tickSymbol(engine, env, symbol, now); return reply(r.body, r.status); }
 
   const strategy = String(body?.strategy ?? "intraday") as Strategy;
@@ -138,7 +138,7 @@ export async function evaluateSymbol(engine: PaperEngine, env: PaperEnv, symbol:
   const plan = runOmnisignal({ symbol, strategy, candles: inputs.candles, depth: inputs.depth, now }, { roundTripCostBps: costBpsFrom(env), ...opts, ...expectancyOptions(await expectancyFor(env, strategy, symbol, now)) });
   const out: Record<string, unknown> = { symbol, strategy, parameters: { version, name }, plan, executed: false, event: null, submitsOrder: false };
   if (!execute) return { status: 200, body: out };
-  if (!isAllowedPortfolioSymbol(symbol)) return { status: 403, body: { ...out, error: "portfolio_not_enabled", allowedSymbols: TRADING_SYMBOLS, submitsOrder: false } };
+  return { status: 403, body: { ...out, error: "legacy_autonomous_trader_retired", message: "Only the six registered portfolio agents may open autonomous positions.", allowedSymbols: TRADING_SYMBOLS, submitsOrder: false } };
   if (envKill) { out.event = { type: "REJECTED", reasons: ["Emergency kill switch (ETI_KILL_SWITCH) is active"] }; return { status: 423, body: out }; }
   if (plan.decision === "BUY" || plan.decision === "SELL") {
     let m; try { m = await loadMinuteBars(env, symbol, null, now); } catch { m = { bars: [], price: null, provider: "unknown" }; }
@@ -178,7 +178,9 @@ const ROTATION_KEY = "eti:paper:rotation";
  *  Opening new positions additionally requires ETI_PAPER_AUTOEXECUTE=true and no kill switch; managing open positions never stops.
  *  With ETI_PAPER_SYMBOLS=ALL the symbols come from the scanned market universe, a few per run in rotation, so every pair is covered over time. */
 export async function runPaperCycle(env: PaperEnv, deps: PaperDeps = {}): Promise<CycleSummary> {
-  const now = (deps.now ?? Date.now)(), at = new Date(now).toISOString(), cfg = cycleConfig(env), limit = cycleLimit(env);
+  const now = (deps.now ?? Date.now)(), at = new Date(now).toISOString();
+  return { ran: false, reason: "legacy_generic_paper_cycle_retired", at, items: [] };
+  const cfg = cycleConfig(env), limit = cycleLimit(env);
   if (!env.ETI_EXECUTION_LOG) return { ran: false, reason: "ETI_EXECUTION_LOG KV binding is not configured", at, items: [] };
   const kv = env.ETI_EXECUTION_LOG as unknown as KVWithList, engine = await PaperEngine.create(new KVPaperStore(kv), paperConfigFrom(env), now);
   const open = engine.state.positions.map(p => p.symbol);
