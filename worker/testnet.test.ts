@@ -47,50 +47,14 @@ test("guards: auth, method, kill switch, bad input, missing config", async () =>
   for (const bad of [undefined, { ...good, symbol: "x" }, { ...good, strategy: "bogus" }, { ...good, accountId: "a b" }, { ...good, riskUsd: 0 }, { ...good, maxNotionalUsd: -1 }, { ...good, riskUsd: "5" }]) assert.equal((await run(req(bad), envOf(), w)).status, 400);
   assert.equal(w.calls.filter(c => c.url.includes("/signals")).length, 0);
 });
-test("live accounts, halted accounts and unreachable API never reach order submission", async () => {
-  let w = world(0.25, { environment: "live", halted: false }); let r = await run(req(good), envOf(), w);
-  assert.equal(r.status, 403); assert.equal((await j(r)).error, "live_accounts_not_supported_here");
-  w = world(0.25, { environment: "paper", halted: true, halted_reason: "Unprotected position" }); r = await run(req(good), envOf(), w); assert.equal(r.status, 409);
-  w = world(0.25, null as any); r = await run(req(good), envOf(), w); assert.equal(r.status, 404);
-  w = world(0.25, undefined, undefined, false); r = await run(req(good), envOf(), w); assert.equal(r.status, 503);
-  for (const x of [w]) assert.equal(x.calls.filter(c => c.url.includes("/signals")).length, 0);
-});
-test("a BUY plan is sized, carries stop and 40/30/30 targets, and is submitted idempotently", async () => {
-  const w = world(); const r = await run(req(good), envOf(), w), b = await j(r);
-  assert.equal(r.status, 200, JSON.stringify(b).slice(0, 300));
-  assert.equal(b.decision, "BUY", "fixture should yield an actionable plan");
-  assert.equal(b.submitted, true);
-  const sent = w.calls.find(c => c.url.endsWith("/api/execution/signals"))!, body = JSON.parse(String(sent.init!.body)), hdr = new Headers(sent.init!.headers);
-  assert.equal(hdr.get("x-api-key"), "gate"); assert.equal(body.side, "buy"); assert.equal(body.order_type, "limit"); assert.equal(body.account_id, "acct1");
-  assert.ok(body.stop_loss > 0 && body.stop_loss < body.limit_price);
-  assert.deepEqual(body.take_profits.map((t: any) => t.fraction), [0.4, 0.3, 0.3]);
-  assert.ok(body.take_profits[0].price > body.limit_price && body.take_profits[0].price < body.take_profits[2].price);
-  assert.ok(body.qty * body.limit_price <= 5000 + 1e-6, "notional cap respected"); assert.ok(body.qty * (body.limit_price - body.stop_loss) <= 50 * 1.01, "risk cap respected");
-  assert.match(body.signal_id, /^omni-XAUUSDT-intraday-/); assert.match(body.thesis, /uncalibrated/);
-  assert.equal(b.calibration.status, "uncalibrated");
-});
-test("non-BUY decisions and spot-short plans are never submitted", async () => {
-  const w = world(-0.25); const r = await run(req(good), envOf(), w), b = await j(r);
-  assert.equal(b.submitted, false); assert.equal(w.calls.filter(c => c.url.includes("/signals")).length, 0);
-});
-test("an engine failure or unreachable engine is reported, never claimed as success", async () => {
-  let w = world(0.25, undefined, { status: 500, body: { detail: "boom" } }); let r = await run(req(good), envOf(), w); let b = await j(r);
-  if (b.decision === "BUY") { assert.equal(r.status, 502); assert.equal(b.submitted, false); }
-  w = world(); const flaky = async (i: any, init?: any) => { if (String(i).endsWith("/signals")) throw new TypeError("net"); return w.fetchImpl(i, init); };
-  globalThis.fetch = w.fetchImpl; r = await handleTestnetExecute(req(good), envOf(), { fetchImpl: flaky as any, now: () => NOW }); b = await j(r);
-  if (b.decision === "BUY") { assert.equal(r.status, 502); assert.match(b.message, /outcome is unknown/); assert.ok(b.signalId); }
-});
-test("without any separate execution engine, a BUY plan still executes in-Worker as a simulated paper order and is audited", async () => {
-  const w = world(), env = envOf({ ETI_EXECUTION_API_URL: undefined, ETI_EXECUTION_API_TOKEN: undefined, ETI_READINESS_GATE: "off" });
-  const r = await run(req(good), env, w), b = await j(r);
-  assert.equal(b.decision, "BUY", "fixture should yield an actionable plan");
-  assert.equal(r.status, 200, JSON.stringify(b.execution).slice(0, 500));
-  assert.equal(b.submitted, true); assert.equal(b.path, "in_worker");
-  assert.equal(b.execution.simulated, true); assert.equal(b.execution.exchangeOrderPlaced, false);
-  assert.equal(b.protectiveOrders.placed, false, "stop/targets are not claimed as placed");
-  assert.ok(b.plan.stopLoss > 0 && b.plan.takeProfits.length === 3);
-  assert.equal(w.calls.filter(c => c.url.includes("api.test")).length, 0, "no separate service is contacted");
-  // the same signal is refused (idempotent signal id), not executed twice
-  const again = await j(await run(req(good), env, world()));
-  assert.equal(again.submitted, false); assert.equal(again.execution.error, "duplicate_client_order_id");
+test("the standalone Omnisignal testnet executor is retired after authentication and input validation", async () => {
+  const w = world();
+  const valid = await run(req(good), envOf(), w);
+  assert.equal(valid.status, 410);
+  const body = await j(valid); assert.equal(body.error, "legacy_testnet_executor_retired"); assert.equal(body.submitsOrder, false);
+  assert.equal(w.calls.length, 0, "retired execution does not request market data or contact the Python execution API");
+  assert.equal((await run(req(good, { token: null }), envOf(), w)).status, 401);
+  assert.equal((await run(req(good, { method: "GET" }), envOf(), w)).status, 405);
+  assert.equal((await run(req(good), envOf({ ETI_KILL_SWITCH: "true" }), w)).status, 423);
+  assert.equal((await run(req({ ...good, symbol: "x" }), envOf(), w)).status, 400);
 });
