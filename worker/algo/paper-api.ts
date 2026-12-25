@@ -64,12 +64,13 @@ export async function handlePaper(req: Request, env: PaperEnv, deps: PaperDeps =
   if (!(path in known)) return reply({ error: "not_found" }, 404);
   { const a = await authenticate(req, env, now); if (!can(a, "paper")) return reply({ error: a.scopes.size ? "environment_scope_mismatch" : "unauthorized", message: "The paper-trading API needs an INTERNAL PAPER session or the master execution token." }, a.scopes.size ? 403 : 401); }
   if (req.method !== known[path]) return reply({ error: "method_not_allowed", allowed: known[path] }, 405);
+  const body: any = req.method === "POST" ? await req.json().catch(() => null) : {};
+  if (req.method === "POST" && (body === null || typeof body !== "object")) return reply({ error: "invalid_json_body" }, 400);
+  if (path === "/api/paper/evaluate" && body?.execute === true) return reply({ error: "legacy_autonomous_trader_retired", message: "New entries are restricted to the six registered portfolio agents or authenticated manual orders.", allowedSymbols: TRADING_SYMBOLS }, 403);
   if (!env.ETI_EXECUTION_LOG) return reply({ error: "audit_log_not_configured", message: "Bind the ETI_EXECUTION_LOG KV namespace; paper state and audit trail are stored there." }, 503);
   const kv = env.ETI_EXECUTION_LOG as unknown as KVWithList, store = new KVPaperStore(kv);
   const envKill = env.ETI_KILL_SWITCH === "true";
   const engine = await PaperEngine.create(store, paperConfigFrom(env), now);
-  const body: any = req.method === "POST" ? await req.json().catch(() => null) : {};
-  if (req.method === "POST" && (body === null || typeof body !== "object")) return reply({ error: "invalid_json_body" }, 400);
   const symbolOf = () => String(body?.symbol ?? "BTCUSDT").toUpperCase();
   const validSymbol = (s: string) => /^[A-Z0-9]{5,20}$/.test(s);
 
@@ -106,7 +107,6 @@ export async function handlePaper(req: Request, env: PaperEnv, deps: PaperDeps =
 
   const symbol = symbolOf();
   if (!validSymbol(symbol)) return reply({ error: "invalid_symbol" }, 400);
-  if (path === "/api/paper/evaluate" && body?.execute === true) return reply({ error: "legacy_autonomous_trader_retired", message: "New paper entries must be submitted by one of the six registered portfolio agents or an authenticated manual order.", allowedSymbols: TRADING_SYMBOLS }, 403);
   if (path === "/api/paper/tick") { const r = await tickSymbol(engine, env, symbol, now); return reply(r.body, r.status); }
 
   const strategy = String(body?.strategy ?? "intraday") as Strategy;
