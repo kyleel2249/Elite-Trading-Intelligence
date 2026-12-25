@@ -20,7 +20,7 @@ test("agents authenticate with no token; an outside request cannot pose as one",
 });
 
 test("live orders: agents pass the auth gate without a token, anonymous callers do not", async () => {
-  const body = { broker: "bitget", symbol: "XAUUSDT", side: "buy", type: "market", quantity: 0.01, clientOrderId: "agent-live-0001", riskConfirmed: true, executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader" } };
+  const body = { broker: "bitget", symbol: "XAUUSDT", side: "buy", type: "market", quantity: 0.01, clientOrderId: "agent-live-0001", riskConfirmed: true, executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, interval: "15m" };
   const agent = await entry.fetch(order("/api/orders/live", body, internalRequest), env());
   assert.ok(![401, 403].includes(agent.status), "agent got " + agent.status);
   assert.equal((await entry.fetch(order("/api/orders/live", body), env())).status, 401);
