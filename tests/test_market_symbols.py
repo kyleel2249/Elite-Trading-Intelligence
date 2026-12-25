@@ -112,17 +112,22 @@ def client():
     return TestClient(app)
 
 
-def test_symbols_endpoint_filters_and_paginates(client, monkeypatch):
-    async def fake(provider, settings=None, refresh=False, transport=None):
-        rows = [{"provider": "binance", "symbol": f"T{i:03d}USDT", "base": f"T{i:03d}", "quote": "USDT", "name": None,
-                 "asset_class": "crypto", "exchange": "BINANCE"} for i in range(250)]
-        return rows, {"status": "ok", "count": len(rows), "message": None, "host": None, "fetched_at": None}
-    monkeypatch.setattr(sym, "get_source", fake)
-    r = client.get("/api/market/symbols", params={"provider": "binance", "limit": 100, "offset": 200}).json()
-    assert r["total"] == 250 and len(r["items"]) == 50 and r["sources"]["binance"]["status"] == "ok"
-    assert client.get("/api/market/symbols", params={"provider": "binance", "q": "T007"}).json()["total"] == 1
+def test_symbols_endpoint_returns_only_the_fixed_portfolios_without_exchange_sync(client, monkeypatch):
+    def fail(*args, **kwargs):
+        raise AssertionError("fixed portfolio endpoint must not call exchange discovery")
+    monkeypatch.setattr(sym, "ensure_sync_started", fail)
+    monkeypatch.setattr(sym, "get_source", fail)
+    r = client.get("/api/market/symbols", params={"provider": "bitget", "limit": 100, "offset": 0}).json()
+    assert r["total"] == 3
+    assert {row["symbol"] for row in r["items"]} == {"XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"}
+    assert {row["portfolio"] for row in r["items"]} == {"gold", "gbp", "eur"}
+    assert r["sync"]["enabled"] is False
+    assert client.get("/api/market/symbols", params={"provider": "binance"}).json()["total"] == 0
+    assert client.get("/api/market/symbols", params={"provider": "bitget", "q": "GBP"}).json()["total"] == 1
     assert client.get("/api/market/symbols", params={"limit": 501}).status_code == 422
     assert client.get("/api/market/symbols", params={"provider": "kraken"}).status_code == 422
+    status = client.get("/api/market/symbols/sync-status").json()
+    assert status["enabled"] is False and status["symbols"] == ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"]
 
 
 KLINES = [[1700000000000 + i * 3600000, "1", "2", "0.5", "1.5", "10", 1700003599999 + i * 3600000, "0", 1, "0", "0", "0"]
