@@ -92,7 +92,7 @@ def test_only_local_environments_are_open_and_unknown_names_cannot_be_configured
         assert client.post("/api/alpha/monitor").status_code == 503, env
     for env in ("development", "test", "local"):
         _use(monkeypatch, app_env=env, api_key=None, alpha_role_keys=None)
-        assert client.post("/api/alpha/monitor").status_code == 200, env
+        assert client.post("/api/alpha/monitor").status_code == 410, env
 
 
 def test_invalid_role_entries_grant_nothing(monkeypatch):
