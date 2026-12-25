@@ -61,29 +61,28 @@ test("margin needs a symbol; futures use productType; positions only for futures
   assert.match(u, /mix\/order\/fills\?.*productType=COIN-FUTURES/);
 });
 
-test("sync is idempotent, paginates, covers every market and reports per-market failures", async () => {
+test("trade-history sync is bounded to the three active USDT-futures contracts and is idempotent", async () => {
   const kv = kvStore();
   const env = { ...ENV, ETI_EXECUTION_LOG: kv };
-  let calls = 0;
+  const calls: string[] = [];
   const fetchImpl = (async (u: string) => {
-    calls++;
-    if (u.includes("/api/v3/market/instruments?category=MARGIN")) return ok([{symbol:"BTCUSDT",baseCoin:"BTC",quoteCoin:"USDT",status:"online",isCrossBorrowable:true,isIsolatedBaseBorrowable:true}]);
-    if (u.includes("/margin/isolated/")) return new Response(JSON.stringify({ code: "40014", msg: "no permission" }));
-    const t = Date.now() - 1000;
-    if (u.includes("/spot/trade/fills")) return ok([{ tradeId: "s1", symbol: "BTCUSDT", orderId: "o", side: "buy", priceAvg: "1", size: "1", amount: "1", feeDetail: { feeCoin: "USDT", totalFee: "0" }, cTime: String(t) }]);
-    if (u.includes("/mix/order/fills")) return ok({ fillList: [{ tradeId: "m-" + u.match(/productType=([A-Z-]+)/)![1], symbol: "BTCUSDT", orderId: "o", side: "buy", price: "1", baseVolume: "1", quoteVolume: "1", cTime: String(t) }] });
-    if (u.includes("/margin/crossed/fills")) return ok({ fills: [{ tradeId: "c1", symbol: "BTCUSDT", orderId: "o", side: "sell", priceAvg: "1", size: "1", amount: "1", cTime: String(t) }] });
-    return ok([]);
+    calls.push(u);
+    const symbol = new URL(u).searchParams.get("symbol") || "";
+    return ok({ fillList: [{ tradeId: "fill-" + symbol, symbol, orderId: "o-" + symbol, side: "buy", price: "1", baseVolume: "1", quoteVolume: "1", cTime: String(Date.now() - 1000) }] });
   }) as any;
   const r1: any = await syncAll(env, { fetchImpl });
-  assert.equal(r1.ok, false);
-  assert.deepEqual(r1.results.map((x: any) => [x.market, x.added ?? x.error]), [["spot", 1], ["margin-crossed", 1], ["margin-isolated", "bitget_40014"], ["usdt-futures", 1], ["usdc-futures", 1], ["coin-futures", 1]]);
+  assert.equal(r1.ok, true);
+  assert.deepEqual(r1.results.map((x: any) => [x.market, x.added]), [["usdt-futures", 3]]);
+  assert.deepEqual(calls.map(u => new URL(u).searchParams.get("symbol")).sort(), ["EURUSDUSDT", "GBPUSDUSDT", "XAUUSDT"]);
+  calls.length = 0;
   const r2: any = await syncAll(env, { fetchImpl });
-  assert.equal(r2.results.find((x: any) => x.market === "spot").added, 0);     // same fill is not stored twice
+  assert.equal(r2.results[0].added, 0);
+  assert.equal(calls.length, 3);
   const res = await handleBitget(new Request("https://eti.test/api/bitget/trades?market=usdt-futures", { headers: { authorization: "Bearer tok" } }), env);
   assert.equal(res.status, 200);
-  assert.equal((await res.json() as any).fills.length, 1);
-  assert.ok(calls > 6);
+  assert.equal((await res.json() as any).fills.length, 3);
+  const blocked = await syncAll(env, { fetchImpl }, ["spot" as any]);
+  assert.equal((blocked as any).error, "market_not_enabled");
 });
 
 test("margin symbol discovery is automatic and no manual symbol variable is required", async () => {
