@@ -123,41 +123,60 @@ jobs:
           }
           failed=0
           probe region "$ETI_BASE_URL/api/market/region" || failed=1
-          probe bybit-symbols "$ETI_BASE_URL/api/market/symbols?market=all" || failed=1
-          probe bybit-spot-ticker "$ETI_BASE_URL/api/market/ticker?symbol=BTCUSDT" || failed=1
-          probe bybit-futures-ticker "$ETI_BASE_URL/api/market/ticker?symbol=BTCUSDT&market=futures" || failed=1
           probe dashboard "$ETI_BASE_URL/" || failed=1
           probe bitget-adapter "$ETI_BASE_URL/bitget-client.js" || failed=1
+
+          validate_analysis() {
+            local symbol="$1" interval="$2" output="$3"
+            SYMBOL="$symbol" INTERVAL="$interval" node -e '
+              const fs = require("node:fs");
+              const x = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              const candles = Number(x.dataQuality?.candles);
+              const atr14 = Number(x.dataQuality?.atr14);
+              if (!x.decision || !Array.isArray(x.reports) || x.reports.length !== 12 || candles < 100 || !(atr14 > 0)) {
+                console.error("Portfolio analysis is incomplete:", JSON.stringify({
+                  symbol: process.env.SYMBOL, interval: process.env.INTERVAL,
+                  hasDecision: !!x.decision, reports: x.reports?.length ?? 0, candles, atr14,
+                  error: x.error, detail: x.detail,
+                }));
+                process.exit(1);
+              }
+              console.log("PASS:", process.env.SYMBOL, process.env.INTERVAL, "Bitget futures · 12 modules ·", candles, "candles · ATR14", atr14);
+            ' "$output"
+          }
+
+          for symbol in XAUUSDT GBPUSDUSDT EURUSDUSDT; do
+            for interval in 15m 1m; do
+              name="${symbol,,}-${interval}-analysis"
+              output="diagnostics/${name}.json"
+              passed=0
+              for attempt in 1 2 3 4 5; do
+                code="$(curl --location --silent --show-error --connect-timeout 10 --max-time 45 -o "$output" -w '%{http_code}' -H 'content-type: application/json' -d "{\\"symbol\\":\\"$symbol\\",\\"interval\\":\\"$interval\\",\\"provider\\":\\"bitget\\",\\"market\\":\\"futures\\",\\"account\\":{\\"equityUsd\\":10000,\\"availableUsd\\":10000,\\"positionQuantity\\":0,\\"dailyPnlPct\\":0,\\"drawdownPct\\":0,\\"openRiskPct\\":0}}" "$ETI_BASE_URL/api/agents/analyze" || true)"
+                if [ "$code" = "200" ] && validate_analysis "$symbol" "$interval" "$output"; then
+                  passed=1
+                  break
+                fi
+                echo "::warning::${symbol} ${interval} analysis returned HTTP ${code} or incomplete market data on attempt ${attempt}."
+                sleep $((attempt * 3))
+              done
+              if [ "$passed" -ne 1 ]; then
+                echo "::error::${symbol} ${interval} Bitget market analysis remained unavailable after five attempts."
+                failed=1
+              fi
+            done
+          done
+
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
-          const read = name => JSON.parse(fs.readFileSync(`diagnostics/${name}.json`, 'utf8'));
+          const region = JSON.parse(fs.readFileSync('diagnostics/region.json', 'utf8'));
           const errors = [];
-          try {
-            const region = read('region');
-            if (region.transport !== 'unified-cloudflare-worker-rest-gateway') errors.push('Unexpected exchange transport configuration');
-          } catch (error) { errors.push(`Region response invalid: ${error.message}`); }
-          try {
-            const catalogue = read('bybit-symbols');
-            const categories = Array.isArray(catalogue.categories) ? catalogue.categories : [];
-            if (catalogue.provider !== 'bybit' || !Array.isArray(catalogue.symbols) || !catalogue.symbols.length ||
-                !['spot','linear','inverse'].every(value => categories.includes(value))) {
-              errors.push('Bybit symbol catalogue is empty, malformed, or missing a market category');
-            }
-          } catch (error) { errors.push(`Bybit catalogue invalid: ${error.message}`); }
-          for (const name of ['bybit-spot-ticker','bybit-futures-ticker']) {
-            try {
-              const ticker = read(name);
-              if (!(Number(ticker.lastPrice) > 0) || !(Number(ticker.highPrice) >= Number(ticker.lowPrice))) {
-                errors.push(`${name} contains invalid market values`);
-              }
-            } catch (error) { errors.push(`${name} invalid: ${error.message}`); }
-          }
+          if (region.transport !== 'unified-cloudflare-worker-rest-gateway') errors.push('Unexpected exchange transport configuration');
           if (errors.length) {
             fs.writeFileSync('diagnostics/root-cause.txt', errors.join('\\n') + '\\n');
             console.error(errors.join('\\n'));
             process.exitCode = 1;
           } else {
-            fs.writeFileSync('diagnostics/root-cause.txt', 'Production transport, Bybit catalogue, spot/futures tickers and dashboard probes passed.\\n');
+            fs.writeFileSync('diagnostics/root-cause.txt', 'Gold, GBP and EUR Bitget futures analysis probes and dashboard checks completed.\\n');
           }
           NODE
           exit "$failed"
