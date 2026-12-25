@@ -84,7 +84,9 @@ export async function loadSignalInputs(
 }
 /** Closed 1-minute bars (used for position management) and the latest fresh 1m close as a live reference price. */
 export async function loadMinuteBars(env: MarketEnv, symbol: string, providerParam: string | null, now: number, market: "spot" | "futures" = "spot", fetchImpl: typeof fetch = createMarketFetcher(env, fetch)): Promise<{ bars: Kline[]; price: number | null; provider: string }> {
-  const selected = providerParam === "bitget" && market === "futures" ? "bitget_mix" : providerParam === "binance" && market === "futures" ? "binance_usdm" : providerParam;
+  // ETI_PAPER_VENUE=bitget: demo futures are simulated on the same prices live orders trade at.
+  const venue = providerParam === null && market === "futures" && (env as any).ETI_PAPER_VENUE === "bitget" ? "bitget" : providerParam;
+  const selected = venue === "bitget" && market === "futures" ? "bitget_mix" : venue === "binance" && market === "futures" ? "binance_usdm" : venue;
   const category = selected === "bitget_mix" ? bitgetProductFor(symbol) : selected === "okx" && market === "futures" ? "swap" : undefined;
   const r = await getMarketData("klines", { symbol, interval: "1m", limit: 300, market, category }, providerOrder(env, selected), fetchImpl), rows = r.data as Kline[], ms = TF_SECONDS["1m"] * 1000;
   const closed = rows.filter(k => k[0] + ms <= now), last = rows.at(-1);

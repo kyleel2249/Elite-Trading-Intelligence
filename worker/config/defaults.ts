@@ -11,6 +11,10 @@ export const DEFAULT_VARS: Readonly<Record<string, string>> = Object.freeze({
   "BITGET_REGION": "sa-east-1",
   "BITGET_BASE_URL": "https://api.bitget.com",
   "BITGET_ACCOUNT_MODE": "uta",
+  // Demo futures simulation: Bitget prices and standard USDT-M fees.
+  "ETI_PAPER_VENUE": "bitget",
+  "ETI_PERP_FEE_TAKER_BPS": "6",
+  "ETI_PERP_FEE_MAKER_BPS": "2",
   "ETI_EDGE": "native",
   "ETI_EVENT_FEED_URL": "https://finnhub.io/api/v1/calendar/economic",
   "ETI_FX_CANDLES_URL": "https://api.twelvedata.com/time_series",
