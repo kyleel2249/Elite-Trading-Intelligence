@@ -244,7 +244,8 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     let liveBody: any;
     try { liveBody = await req.json(); } catch { return reply({ error: "invalid_json" }, 400); }
     const liveSymbol = typeof liveBody?.symbol === "string" ? liveBody.symbol.toUpperCase() : "";
-    if (!isAllowedPortfolioSymbol(liveSymbol)) return reply({ error: "portfolio_not_enabled", allowedSymbols: ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"], broker_contacted: false }, 403);
+    const liveCloseOnly = liveBody?.tradeSide === "close" || liveBody?.reduceOnly === true;
+    if (!isAllowedPortfolioSymbol(liveSymbol) && !liveCloseOnly) return reply({ error: "portfolio_not_enabled", allowedSymbols: ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"], broker_contacted: false }, 403);
     if (!auth.agent && !isOperator(auth) && (liveBody?.broker === "bitget" || liveBody?.broker === "oanda")) {
       const checked = await checkPublicLiveOrder(env as any, liveBody, now, deps.priceOf);
       if (!checked.ok) return reply({ ok: false, error: checked.error, message: checked.message, broker_contacted: false }, checked.status);
@@ -273,7 +274,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     return reply({ ok: false, outcome: "rejected", error, stage, message: reasons[0], reasons, broker_contacted: false, exchangeOrderPlaced: false, audit_recorded: recorded, ...extra }, status);
   };
 
-  if (!isAllowedPortfolioSymbol(symbol)) return refuse("portfolio_scope", 403, "portfolio_not_enabled", ["Only Gold (XAUUSDT), GBP (GBPUSDUSDT) and EUR (EURUSDUSDT) are enabled trading portfolios."]);
+  if (!isAllowedPortfolioSymbol(symbol) && !(internal && side === "sell")) return refuse("portfolio_scope", 403, "portfolio_not_enabled", ["New entries are restricted to Gold (XAUUSDT), GBP (GBPUSDUSDT) and EUR (EURUSDUSDT). Existing paper holdings may only be sold to close."]);
   const sourceTypes = ["manual_user", "strategy", "system", "automation"];
   if (!source || !sourceTypes.includes(source.actorType) || typeof source.actorId !== "string" || !source.actorId.trim() || typeof source.sourceName !== "string" || !source.sourceName.trim())
     return refuse("validation", 400, "execution_source_required", ["Identify who or what initiated the order using executionSource.actorType, actorId and sourceName."]);
