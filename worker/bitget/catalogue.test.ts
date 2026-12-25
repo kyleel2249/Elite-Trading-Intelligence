@@ -53,6 +53,17 @@ const setup = () => { const world = newWorld(), ctl = { down: new Set<string>(),
 const count = (raw: DatabaseSync, cat: string) => (raw.prepare("SELECT pair_count n FROM eti_bitget_catalogue WHERE category=?").get(cat) as any)?.n;
 const T0 = Date.UTC(2026, 10, 18, 12, 0, 0);
 
+
+test("market catalogue never falls back to the authoritative portfolio database", async () => {
+  const { db, sql } = realDb(), { fetchImpl } = setup();
+  const run = await runBitgetCatalogueSync({ ETI_PORTFOLIO_DB: db }, { fetchImpl, now: () => T0 });
+  assert.equal(run.persisted, false);
+  assert.equal(run.storageError, "d1_not_bound");
+  assert.equal(sql.length, 0, "market catalogue must not issue queries against portfolio D1");
+  const status = await catalogueStatus({ ETI_PORTFOLIO_DB: db }, T0);
+  assert.equal(status.status, 503);
+});
+
 test("first sync persists all five categories as the baseline: correct counts, no listing events, run ok", async () => {
   const { db, raw } = realDb(), { fetchImpl } = setup();
   const run = await runBitgetCatalogueSync({ ETI_MARKET_DB: db }, { fetchImpl, now: () => T0 });
