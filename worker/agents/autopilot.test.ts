@@ -137,7 +137,7 @@ test("autopilot preflights Commander, confidence and Risk Manager before paper o
   assert.equal(calls[0].path, "/api/agents/analyze", "the full council must run before strategy gates");
   assert.equal(calls[1].path, "/api/analysis/liquidity-fvg", "fusion gate must be evaluated");
   assert.equal(calls.slice(2, 3).every(x => x.path === "/api/omnisignal"), true, "the active profile strategy must be consulted");
-  assert.equal(calls[0].body.provider, "bybit");
+  assert.equal(calls[0].body.provider, "bitget");
   assert.equal(calls[0].body.market, "futures");
   assert.equal(calls[0].body.execution, undefined, "preflight must remain read-only");
   assert.equal(calls[0].body.record, true, "automatic council decisions must be durably recorded");
@@ -191,13 +191,13 @@ test("autopilot preserves classified analysis failures and skips downstream call
   const calls: string[] = [];
   const app = { fetch: async (req: Request) => {
     const path = new URL(req.url).pathname; calls.push(path);
-    return Response.json({ error: "market_data_unavailable", detail: ["bybit:timeout"], submitsOrder: false }, { status: 503 });
+    return Response.json({ error: "market_data_unavailable", detail: ["bitget:timeout"], submitsOrder: false }, { status: 503 });
   } };
   const result = await runAgentAutopilotCycle(env, app, 2_250_000);
   assert.equal(result.submitted, 0);
   assert.equal(calls.length, 3, "each fixed portfolio is independently preflighted; failed councils skip FVG and strategy calls");
   assert.equal(result.outcomes[0].reason, "agent_analysis_unavailable");
-  assert.deepEqual(result.outcomes[0].analysisFailure, { httpStatus: 503, error: "market_data_unavailable", detail: ["bybit:timeout"], dataQuality: null });
+  assert.deepEqual(result.outcomes[0].analysisFailure, { httpStatus: 503, error: "market_data_unavailable", detail: ["bitget:timeout"], dataQuality: null });
   assert.equal(result.outcomes[0].downstreamChecksSkipped, true);
 });
 
