@@ -201,6 +201,13 @@ async def public_history(
         elif provider == "twelvedata":
             raw = await hx.fetch_twelvedata(sym, interval, limit, extra.twelvedata_key())
         else:
+            configured = (
+                bool(settings.oanda_api_token and settings.oanda_account_id)
+                if provider == "oanda"
+                else bool(settings.alpaca_api_key and settings.alpaca_secret_key)
+            )
+            if not configured:
+                raise HTTPException(status_code=503, detail=f"{provider.upper()} is not configured (credentials missing), so it cannot be charted")
             client = OandaClient(settings) if provider == "oanda" else AlpacaClient(settings)
             if not client.configured:
                 raise HTTPException(status_code=503, detail=f"{provider.upper()} is not configured (credentials missing), so it cannot be charted")
