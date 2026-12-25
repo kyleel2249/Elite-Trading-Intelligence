@@ -122,18 +122,24 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
             ?: throw TradeException("No verified price for $symbol.")
     }
 
-    suspend fun price(symbol: String): Double = withContext(Dispatchers.IO) {
+    suspend fun price(symbol: String): Double {
+        if (!TradeRules.isAllowedPortfolioSymbol(symbol)) throw TradeException("Only Gold, GBP and EUR portfolios are enabled.")
+        return withContext(Dispatchers.IO) {
         try {
             tickerNow(symbol)
         } catch (e: IOException) {
             throw UnreachableException()
         }
     }
+    }
 
-    suspend fun leverageRange(symbol: String): LeverageRange = io("Network unavailable.") {
+    suspend fun leverageRange(symbol: String): LeverageRange {
+        if (!TradeRules.isAllowedPortfolioSymbol(symbol)) throw TradeException("Only Gold, GBP and EUR portfolios are enabled.")
+        return io("Network unavailable.") {
         val row = bitget("contracts?productType=usdt-futures&symbol=$symbol").optJSONObject(0)
         val max = row?.optString("maxLever")?.toIntOrNull() ?: throw TradeException("Bitget leverage range unavailable.")
         LeverageRange((row.optString("minLever").toIntOrNull() ?: 1).coerceAtLeast(1), max)
+        }
     }
 
     /** Forex perpetuals Bitget currently lists as tradable. */
@@ -151,12 +157,15 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
             .takeIf { it.close.isFinite() && it.high.isFinite() && it.low.isFinite() }
     }.sortedBy { it.openedAt }
 
-    suspend fun candles(symbol: String, interval: String): List<NativeCandle> = io("Network unavailable.") {
+    suspend fun candles(symbol: String, interval: String): List<NativeCandle> {
+        if (!TradeRules.isAllowedPortfolioSymbol(symbol)) throw TradeException("Only Gold, GBP and EUR portfolios are enabled.")
+        return io("Network unavailable.") {
         val fromWorker = runCatching {
             val reply = request("/api/market/klines?" + query(symbol) + "&interval=$interval&limit=96")
             if (reply.ok) parseCandles(JSONArray(reply.body)) else emptyList()
         }.getOrDefault(emptyList())
         fromWorker.ifEmpty { parseCandles(bitget("candles?productType=usdt-futures&symbol=$symbol&granularity=$interval&limit=96")) }
+        }
     }
 
     private fun session(): String {
@@ -256,8 +265,8 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
 
     private fun agentBody(action: String, symbols: List<String>, styles: Collection<DeskStyle>) = JSONObject()
         .put("action", action)
-        .put("symbols", JSONArray(symbols))
-        .put("styles", JSONArray(styles.map { it.wire }))
+        .put("symbols", JSONArray(TradeRules.PORTFOLIO_SYMBOLS))
+        .put("styles", JSONArray(DeskStyle.entries.map { it.wire }))
         .put("leverage", leverage)
         .put("marginMode", marginMode)
 
