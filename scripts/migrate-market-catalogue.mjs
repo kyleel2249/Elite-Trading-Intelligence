@@ -86,8 +86,8 @@ async function migrate() {
     if (!rows.length) break;
     for (const group of chunkRows(rows)) {
       const params = group.flatMap(r => [String(r.id), String(r.at), String(r.category), String(r.change), String(r.symbol)]);
-      const insert = { sql: "INSERT INTO eti_bitget_catalogue_events (id, at, category, change, symbol) VALUES " + group.map(() => "(?, ?, ?, ?, ?)").join(", ") + " ON CONFLICT(id) DO NOTHING", params };
-      const verify = { sql: "SELECT COUNT(*) AS count FROM eti_bitget_catalogue_events WHERE id IN (" + group.map(() => "?").join(", ") + ")", params: group.map(r => String(r.id)) };
+      const insert = { sql: "INSERT INTO eti_bitget_catalogue_events (legacy_id, at, category, change, symbol) VALUES " + group.map(() => "(?, ?, ?, ?, ?)").join(", ") + " ON CONFLICT(legacy_id) DO NOTHING", params };
+      const verify = { sql: "SELECT COUNT(*) AS count FROM eti_bitget_catalogue_events WHERE legacy_id IN (" + group.map(() => "?").join(", ") + ")", params: group.map(r => String(r.id)) };
       const result = await batch(target.uuid, [insert, verify]);
       copied.events += Number(result[0]?.meta?.changes ?? 0);
       if (Number(result[1]?.results?.[0]?.count ?? 0) !== group.length) throw new Error("Market catalogue event migration verification failed");
