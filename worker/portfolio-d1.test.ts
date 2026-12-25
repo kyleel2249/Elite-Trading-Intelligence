@@ -16,7 +16,11 @@ const ev = (id: string, at: number): any => ({ id, at, t: "init", startingBalanc
 
 test("[d1] schema is idempotent, duplicate ids are ignored by the primary key, head counter moves, order is (at, id)", async () => {
   const db = sqliteD1(), st = new PortfolioStore(db, "internal_paper"), h0 = await st.head(); assert.equal(h0, "none");
-  assert.equal(await st.append(ev("b", 20)), true); assert.equal(await st.append(ev("b", 20)), false, "same id again: ignored"); assert.equal(await st.append(ev("a", 20)), true); assert.equal(await st.append(ev("c", 10)), true);
+  assert.equal(await st.append(ev("b", 20)), true);
+  const afterFirstAppend = await st.head();
+  assert.equal(await st.append(ev("b", 20)), false, "same id again: ignored");
+  assert.equal(await st.head(), afterFirstAppend, "duplicate event does not write/increment the D1 head");
+  assert.equal(await st.append(ev("a", 20)), true); assert.equal(await st.append(ev("c", 10)), true);
   assert.equal((await st.events()).events.map((e: any) => e.id).join(","), "c,a,b");
   assert.notEqual(await st.head(), h0);
   for (const s of SCHEMA) await db.prepare(s).run(); // re-applying the migration is harmless
