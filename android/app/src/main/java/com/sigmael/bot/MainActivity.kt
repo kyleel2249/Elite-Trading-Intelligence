@@ -135,7 +135,7 @@ private fun SigmaelApp() {
         if (checking) return
         checking = true
         scope.launch {
-            val result = runCatching { workerApi.loadDashboard("BTCUSDT") }
+            val result = runCatching { workerApi.loadDashboard("XAUUSDT") }
             result.onSuccess { loaded ->
                 dashboard = loaded
                 val available = loaded.ticker != null || loaded.providers.isNotEmpty()
@@ -390,7 +390,7 @@ private fun ReportsScreen(dashboard: NativeDashboard?) {
             val source = dashboard ?: error("Public market data not loaded")
             fun snapshot(tf: String, maxAge: Long): MarketSnapshot {
                 val bars = source.timeframeCandles[tf].orEmpty().map { MarketBar(it.openedAt, it.open, it.high, it.low, it.close, it.volume) }
-                return MarketSnapshot(source.ticker?.symbol ?: "BTCUSDT", tf, source.ticker?.provider ?: "bybit",
+                return MarketSnapshot(source.ticker?.symbol ?: "XAUUSDT", tf, source.ticker?.provider ?: "bybit",
                     bars, source.receivedAtMillis, maxAge)
             }
             MultiTimeframeEngine.evaluate(
@@ -452,7 +452,7 @@ private fun MarketPanel(dashboard: NativeDashboard?) {
         Column(Modifier.fillMaxWidth().padding(17.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(ticker?.symbol ?: "BTCUSDT", fontSize = 12.sp, color = Muted, fontWeight = FontWeight.Bold)
+                    Text(ticker?.symbol ?: "XAUUSDT", fontSize = 12.sp, color = Muted, fontWeight = FontWeight.Bold)
                     Text("PERPETUAL · LIVE PUBLIC FEED", fontSize = 9.sp, color = Muted, letterSpacing = .8.sp)
                 }
                 Text(ticker?.provider?.uppercase() ?: "NO FEED", fontSize = 10.sp, color = Accent, fontWeight = FontWeight.Bold)
