@@ -52,7 +52,7 @@ export const PORTFOLIO_HTML = `
 `;
 
 export const PLAN_HTML = `
-<div class="planbox" id="planBox"><div class="row"><label>Stop loss<input id="planStop" type="number" step="any" min="0"></label><label>TP1<input id="planTp1" type="number" step="any" min="0"></label><label>TP2<input id="planTp2" type="number" step="any" min="0"></label><label>TP3<input id="planTp3" type="number" step="any" min="0"></label></div><div class="execution-actions" style="margin-top:6px;padding:0"><button type="button" id="planFromSignal" title="Copy the current ETI engine entry/stop/targets (long setups only)">Use ETI signal levels</button><button type="button" id="planClear">Clear</button></div><div id="planNote" class="muted" style="font-size:11px;margin-top:4px">Internal paper exits automatically at the stop and TP1/TP2/TP3 (40/30/30, stop first). On exchange testnet these levels are alert-only.</div></div>
+<div class="planbox" id="planBox"><div class="row"><label>TP1<input id="planTp1" type="number" step="any" min="0"></label><label>TP2<input id="planTp2" type="number" step="any" min="0"></label><label>TP3<input id="planTp3" type="number" step="any" min="0"></label></div><div class="execution-actions" style="margin-top:6px;padding:0"><button type="button" id="planFromSignal" title="Copy the current ETI engine targets (long setups only)">Use ETI signal targets</button><button type="button" id="planClear">Clear</button></div><div id="planNote" class="muted" style="font-size:11px;margin-top:4px">No stop loss: TPSL (trailing profit stop loss) is automatic and arms only in profit. Internal paper also takes TP1/TP2/TP3 (40/30/30). On exchange testnet the TP levels are alert-only.</div></div>
 `;
 
 export const PORTFOLIO_JS = `
@@ -149,7 +149,7 @@ function pfRender(){
  if(s.disabled||s.unavailable){$('pfNotes').innerHTML='<div class="pfnote">'+pfEsc(s.message)+'</div>';['pfKpis','pfOrders','pfPositions','pfClosed','pfStats'].forEach(i=>$(i).innerHTML='');return;}
  $('pfSource').textContent=s.source||'';
  let notes='';
- if(s.environment==='exchange_testnet')notes+='<div class="pfinfo">Exchange testnet: fills and prices are exactly what the broker reported. ETI does not track the testnet cash balance (use Reconcile). Stop and take-profit levels here are alert-only; close manually.</div>';
+ if(s.environment==='exchange_testnet')notes+='<div class="pfinfo">Exchange testnet: fills and prices are exactly what the broker reported. ETI does not track the testnet cash balance (use Reconcile). Take-profit levels here are alert-only; close manually.</div>';
  else notes+='<div class="pfinfo">Internal Paper: simulated by ETI against a persistent ledger. Fills use live public prices plus the configured slippage and fee; resting orders fill only when a closed 1-minute bar trades through their price. No exchange is contacted.</div>';
  (s.alerts||[]).forEach(a=>{notes+='<div class="pfnote">'+pfEsc(a.message)+'</div>';});
  if(s.marksStale&&s.marksStale.length)notes+='<div class="pfnote">No fresh price for '+pfEsc(s.marksStale.join(', '))+': showing the last known mark, unrealized P&amp;L may be out of date.</div>';
@@ -186,9 +186,9 @@ function pfRenderOrders(){
 function pfRenderPositions(){
  const s=pf.state,L=pfLive();if(!s||!L)return;
  if(!L.rows.length){$('pfPositions').innerHTML='<div class="empty">No open positions. A holding appears here only after a fill.</div>';return;}
- let h='<table><thead><tr><th>Symbol</th><th class="num">Quantity</th><th class="num">Avg entry</th><th class="num">Mark</th><th class="num">Value</th><th class="num">Unrealized</th><th class="num">Realized (net)</th><th class="num">Stop</th><th class="num">TP1</th><th class="num">TP2</th><th class="num">TP3</th><th>Status</th><th>Held</th><th></th></tr></thead><tbody>';
+ let h='<table><thead><tr><th>Symbol</th><th class="num">Quantity</th><th class="num">Avg entry</th><th class="num">Mark</th><th class="num">Value</th><th class="num">Unrealized</th><th class="num">Realized (net)</th><th class="num">TPSL</th><th class="num">TP1</th><th class="num">TP2</th><th class="num">TP3</th><th>Status</th><th>Held</th><th></th></tr></thead><tbody>';
  L.rows.forEach(r=>{const p=r.p,tp=i=>p.levels.tp[i]==null?'—':(p.levels.hit[i]?'✓ ':'')+pfNum(p.levels.tp[i],2);
-  h+='<tr><td>'+pfEsc(p.symbol)+'<div class="muted">'+pfEsc(p.venue)+'</div></td><td class="num">'+pfQty(p.qty)+(p.reservedQty?'<div class="muted">'+pfQty(p.reservedQty)+' in sell orders</div>':'')+'</td><td class="num">'+pfNum(p.avgEntry,2)+'</td><td class="num" title="'+(r.m.src==='chart'?'live chart price':r.m.src==='stale'?'last known, no fresh price':'server price')+'">'+pfNum(r.m.px,2)+(r.m.src==='stale'?' <span class="neg">stale</span>':'')+'</td><td class="num">'+pfMoney(r.v)+'</td><td class="num '+pfCls(r.u)+'">'+pfMoney(r.u,true)+'<div>'+(r.pct==null?'':(r.pct>0?'+':'')+pfNum(r.pct,2)+'%')+'</div></td><td class="num '+pfCls(p.realizedNet)+'">'+pfMoney(p.realizedNet,true)+'</td><td class="num">'+(p.levels.stop==null?'—':pfNum(p.levels.stop,2))+'</td><td class="num">'+tp(0)+'</td><td class="num">'+tp(1)+'</td><td class="num">'+tp(2)+'</td><td><span class="pfchip open">Open</span></td><td>'+pfDur(Date.now()-p.openedAt)+'</td><td><button class="mini" data-levels="'+pfEsc(p.symbol)+'">Levels</button> <button class="mini danger" data-close="'+pfEsc(p.symbol)+'">Close</button></td></tr>';});
+  h+='<tr><td>'+pfEsc(p.symbol)+'<div class="muted">'+pfEsc(p.venue)+'</div></td><td class="num">'+pfQty(p.qty)+(p.reservedQty?'<div class="muted">'+pfQty(p.reservedQty)+' in sell orders</div>':'')+'</td><td class="num">'+pfNum(p.avgEntry,2)+'</td><td class="num" title="'+(r.m.src==='chart'?'live chart price':r.m.src==='stale'?'last known, no fresh price':'server price')+'">'+pfNum(r.m.px,2)+(r.m.src==='stale'?' <span class="neg">stale</span>':'')+'</td><td class="num">'+pfMoney(r.v)+'</td><td class="num '+pfCls(r.u)+'">'+pfMoney(r.u,true)+'<div>'+(r.pct==null?'':(r.pct>0?'+':'')+pfNum(r.pct,2)+'%')+'</div></td><td class="num '+pfCls(p.realizedNet)+'">'+pfMoney(p.realizedNet,true)+'</td><td class="num">'+'auto'+'</td><td class="num">'+tp(0)+'</td><td class="num">'+tp(1)+'</td><td class="num">'+tp(2)+'</td><td><span class="pfchip open">Open</span></td><td>'+pfDur(Date.now()-p.openedAt)+'</td><td><button class="mini" data-levels="'+pfEsc(p.symbol)+'">Levels</button> <button class="mini danger" data-close="'+pfEsc(p.symbol)+'">Close</button></td></tr>';});
  $('pfPositions').innerHTML=h+'</tbody></table>';
 }
 function pfFilters(){const q=new URLSearchParams();[['symbol','pfFSymbol'],['from','pfFFrom'],['to','pfFTo'],['strategy','pfFStrategy'],['result','pfFResult'],['source','pfFSource']].forEach(a=>{const v=$(a[1]).value.trim();if(v)q.set(a[0],v);});return q;}
@@ -257,10 +257,10 @@ async function pfCancel(id){
 function pfOpenLevels(symbol){
  const s=pf.state,p=s&&s.positions.find(x=>x.symbol===symbol),e=$('pfLev');if(!p)return;pf.levEdit=symbol;
  const v=x=>x==null?'':x;
- e.innerHTML='<b>'+pfEsc(symbol)+' levels</b><label>Stop<input id="lvStop" type="number" step="any" value="'+v(p.levels.stop)+'"></label><label>TP1<input id="lvTp1" type="number" step="any" value="'+v(p.levels.tp[0])+'"></label><label>TP2<input id="lvTp2" type="number" step="any" value="'+v(p.levels.tp[1])+'"></label><label>TP3<input id="lvTp3" type="number" step="any" value="'+v(p.levels.tp[2])+'"></label><button id="lvSave" class="active mini">Save levels</button><button id="lvCancel" class="mini">Close</button><span id="lvMsg" class="muted"></span>';
+ e.innerHTML='<b>'+pfEsc(symbol)+' levels</b><label>TP1<input id="lvTp1" type="number" step="any" value="'+v(p.levels.tp[0])+'"></label><label>TP2<input id="lvTp2" type="number" step="any" value="'+v(p.levels.tp[1])+'"></label><label>TP3<input id="lvTp3" type="number" step="any" value="'+v(p.levels.tp[2])+'"></label><button id="lvSave" class="active mini">Save levels</button><button id="lvCancel" class="mini">Close</button><span id="lvMsg" class="muted"></span>';
  e.classList.add('on');
  $('lvCancel').onclick=()=>e.classList.remove('on');
- $('lvSave').onclick=async()=>{const g=id=>$(id).value===''?null:Number($(id).value);const {r,d}=await pfCall('/api/portfolio/plan',{environment:pf.env,symbol,stop:g('lvStop'),tp1:g('lvTp1'),tp2:g('lvTp2'),tp3:g('lvTp3')});$('lvMsg').textContent=r.ok?'Saved.':(d.message||d.error||'Failed');if(r.ok){pfKick();setTimeout(()=>e.classList.remove('on'),600);}};
+ $('lvSave').onclick=async()=>{const g=id=>$(id).value===''?null:Number($(id).value);const {r,d}=await pfCall('/api/portfolio/plan',{environment:pf.env,symbol,tp1:g('lvTp1'),tp2:g('lvTp2'),tp3:g('lvTp3')});$('lvMsg').textContent=r.ok?'Saved.':(d.message||d.error||'Failed');if(r.ok){pfKick();setTimeout(()=>e.classList.remove('on'),600);}};
 }
 /* ---- chart trade layer: markers are keyed by fill timestamp and snapped to the candle that contains it ---- */
 function pfCandleIdx(t){
@@ -328,8 +328,8 @@ function pfWireChart(){
 }
 /* ---- order-form extras: protective levels and stop-loss orders ---- */
 function pfPlanFromForm(){
- const g=id=>$(id).value===''?null:Number($(id).value),pl={stop:g('planStop'),tp1:g('planTp1'),tp2:g('planTp2'),tp3:g('planTp3')};
- return pl.stop==null&&pl.tp1==null&&pl.tp2==null&&pl.tp3==null?null:pl;
+ const g=id=>$(id).value===''?null:Number($(id).value),pl={tp1:g('planTp1'),tp2:g('planTp2'),tp3:g('planTp3')};
+ return pl.tp1==null&&pl.tp2==null&&pl.tp3==null?null:pl;
 }
 function pfSyncOrderForm(){
  const t=$('orderType').value;$('stopPriceWrap').style.display=t==='stop'?'flex':'none';
@@ -341,7 +341,7 @@ function pfUseSignal(){
  if(!(typeof sigValid==='function'&&sigValid())){n.textContent='No ETI signal is loaded for '+$('orderSymbol').value+' yet.';return;}
  const L=sig.chart.levels;
  if(L.direction!==1){n.textContent='The latest ETI setup is SELL/short. ETI spot trading is long-only, so there are no long levels to copy.';return;}
- $('planStop').value=L.stopLoss;$('planTp1').value=L.targets[0]!=null?L.targets[0]:'';$('planTp2').value=L.targets[1]!=null?L.targets[1]:'';$('planTp3').value=L.targets[2]!=null?L.targets[2]:'';
+ $('planTp1').value=L.targets[0]!=null?L.targets[0]:'';$('planTp2').value=L.targets[1]!=null?L.targets[1]:'';$('planTp3').value=L.targets[2]!=null?L.targets[2]:'';
  n.textContent='Copied the ETI engine levels (entry '+fp(L.entry)+'). They apply to BUY orders only.';
 }
 async function pfLoadExchangeActivity(){
@@ -398,7 +398,7 @@ function pfInit(){
  $('pfFClear').onclick=()=>{['pfFSymbol','pfFFrom','pfFTo','pfFStrategy','pfFResult','pfFSource'].forEach(id=>{$(id).value='';});pfApplyFilters();};
  $('portfolioPanel').addEventListener('click',e=>{const t=e.target;if(!t.dataset)return;if(t.dataset.cancel)pfCancel(t.dataset.cancel);else if(t.dataset.close)pfClose(t.dataset.close);else if(t.dataset.levels)pfOpenLevels(t.dataset.levels);});
  $('orderType').addEventListener('change',pfSyncOrderForm);pfSyncOrderForm();
- $('planFromSignal').onclick=pfUseSignal;$('planClear').onclick=()=>{['planStop','planTp1','planTp2','planTp3'].forEach(id=>{$(id).value='';});};
+ $('planFromSignal').onclick=pfUseSignal;$('planClear').onclick=()=>{['planTp1','planTp2','planTp3'].forEach(id=>{$(id).value='';});};
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)pfKick();});
  window.addEventListener('online',pfKick);window.addEventListener('offline',()=>pfSetStatus('off','Offline'));
  setInterval(()=>{const c=candles.length?candles[candles.length-1][4]:null;if(c!==pf.lastPx){pf.lastPx=c;if(pf.state&&!pf.state.disabled&&pf.state.positions){pfRenderKpis();pfRenderPositions();}}},1000);

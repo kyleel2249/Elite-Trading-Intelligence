@@ -13,7 +13,7 @@ label{display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:2px
 table{width:100%;border-collapse:collapse;font-size:12px}td,th{border-bottom:1px solid var(--bd);padding:4px;text-align:left;vertical-align:top;word-break:break-word}ul{margin:4px 0;padding-left:18px}
 </style></head><body>
 <h1>ETI Futures Control <span class='badge warning'>TESTNET ONLY</span></h1>
-<div class='mut'>Read-only. Values come from the live gateway. "Run monitor now" may place a protective STOP_MARKET for a position ETI opened; it never opens or closes positions. Nothing is stored in this page's memory only.</div>
+<div class='mut'>Read-only. Values come from the live gateway. "Run monitor now" may place a TPSL (trailing profit stop) for a position ETI opened, once it is in profit; it never opens or closes positions. Nothing is stored in this page's memory only.</div>
 <h2>Access</h2><div class='row'><button id='load'>Load everything</button><span id='when' class='mut'></span></div>
 <div id='err' class='card' style='display:none;border-color:var(--bad)'></div>
 <h2>Gateway status</h2><div id='status' class='card mut'>Not loaded.</div>

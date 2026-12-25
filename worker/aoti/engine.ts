@@ -3,6 +3,7 @@
  * Discovery and risk decisions are deterministic. Unknown security evidence fails closed.
  * This module never signs a transaction or submits a live DEX swap.
  */
+import { advanceTrail } from "../trade-desk/tpsl.ts";
 import { buildAdvancedVolumeProfile } from "../analysis/advanced-volume-profile.ts";
 
 export const AOTI_CHAINS = ["solana","ethereum","base","bsc","arbitrum","polygon","optimism"] as const;
@@ -197,6 +198,8 @@ export async function persistAotiScan(db:any,result:Awaited<ReturnType<typeof sc
   }
   await db.prepare("INSERT INTO eti_aoti_events(id,event_type,reason,payload_json,created_at) VALUES(?,?,?,?,?)").bind("scan:"+result.observedAt,"SCAN","scheduled_market_scan",JSON.stringify({count:result.count,provider:result.provider}),result.observedAt).run().catch(()=>{});
 }
+/** DEX round trip (swap fees and slippage) is far dearer than a futures venue, and prices swing more. */
+const AOTI_TPSL={callbackPct:10,costPct:2,minProfitPct:0.5};
 export async function runAotiCycle(env:AotiEnv,now=Date.now(),fetcher:typeof fetch=fetch){
   if(!aotiConfig(env).enabled||!env.ETI_PORTFOLIO_DB)return {enabled:false,scanned:0,eligible:0,reason:"AOTI disabled or D1 binding unavailable"};
   const result=await scanAotiPairs(fetcher,now,aotiConfig(env).maxCandidates);
@@ -219,12 +222,14 @@ export async function manageAotiPaperPositions(env:AotiEnv,now=Date.now(),fetche
       const security=await securityFor(chain,row.address,fetcher,now);
       const gate=evaluateSecurity(security,now),liquidity=Number(pair?.liquidity?.usd||0),liquidityIncident=Number(p.initialLiquidityUsd||0)>0&&liquidity<Number(p.initialLiquidityUsd)*.6;
       const high=Math.max(Number(p.highWaterPrice||p.entryPrice),price),change=(price-Number(p.entryPrice))/Number(p.entryPrice),age=now-Number(p.openedAt);
+      // TPSL only: no hard stop. Arms once the trail itself clears the entry plus DEX costs.
+      const trail=advanceTrail(p.tpsl,Number(p.entryPrice),"long",price,AOTI_TPSL);p.tpsl=trail;
       let closePct=0,reason="mark_to_market",eventType="PAPER_MARK";
       if(gate.status==="FAIL"||liquidityIncident){closePct=Number(row.remaining_pct);reason=liquidityIncident?"pool_liquidity_drop_over_40pct":"security_gate_failed_after_entry";eventType="PAPER_SECURITY_EXIT";}
-      else if(change<=-.12){closePct=Number(row.remaining_pct);reason="hard_stop_12pct";eventType="PAPER_STOP";}
       else if(!p.takeProfit2xDone&&change>=1){closePct=Math.min(40,Number(row.remaining_pct));p.takeProfit2xDone=true;reason="take_profit_2x";eventType="PAPER_TP";}
       else if(p.takeProfit2xDone&&!p.takeProfit4xDone&&change>=3){closePct=Math.min(30,Number(row.remaining_pct));p.takeProfit4xDone=true;reason="take_profit_4x";eventType="PAPER_TP";}
       else if(p.takeProfit2xDone&&p.takeProfit4xDone&&price<=high*.75){closePct=Number(row.remaining_pct);reason="runner_trailing_stop_25pct";eventType="PAPER_TRAIL";}
+      else if(trail.stop&&price<=trail.stop&&!(p.takeProfit2xDone&&p.takeProfit4xDone)){closePct=Number(row.remaining_pct);reason="tpsl_trailing_profit_stop";eventType="PAPER_TRAIL";}
       else if(age>=25*60_000){closePct=Number(row.remaining_pct);reason="time_stop_25_minutes";eventType="PAPER_TIME_EXIT";}
       const realized=Number(row.realized_pnl_usd)+Number(row.notional_usd)*change*closePct/100,remaining=Math.max(0,Number(row.remaining_pct)-closePct),status=remaining<=0.0001?"closed":"open";
       const next={...p,lastPrice:price,highWaterPrice:high,remainingPct:remaining,realizedPnlUsd:realized,status,securityGate:gate.status,lastSecurityCheck:now,lastLiquidityUsd:liquidity};

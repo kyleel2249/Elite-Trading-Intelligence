@@ -101,26 +101,25 @@ test("one position per symbol, a position cap, and no stacking", async () => {
   const again = await eng.open({ ...plan, generatedAt: new Date(NOW + 1).toISOString() }, mid(plan), NOW + 1); assert.equal(again.type, "REJECTED"); assert.match(again.reasons![0], /already open/);
   const capped = await eng.open(other, mid(plan), NOW + 2); assert.equal(capped.type, "REJECTED"); assert.match(capped.reasons![0], /Max open positions/);
 });
-test("stop-loss closes the whole position at a loss and blocks immediate re-entry", async () => {
-  const plan = buyPlan(), { eng } = await mk(), before = eng.state.equity;
-  await eng.open(plan, mid(plan), NOW); const p = eng.state.positions[0], stop = p.stop;
-  const ev = await eng.onBar(plan.symbol, bar(p, { low: stop - 0.01, high: p.entry }));
-  assert.deepEqual(ev.map(e => e.type), ["STOP", "CLOSED"]); assert.equal(eng.state.positions.length, 0); assert.ok(eng.state.closed[0].pnl < 0); assert.ok(eng.state.equity < before);
-  const re = await eng.open({ ...plan, generatedAt: new Date(NOW + 120_000).toISOString(), expiresAt: new Date(NOW + 9e6).toISOString() }, mid(plan), NOW + 120_000);
-  assert.equal(re.type, "REJECTED"); assert.match(re.reasons![0], /cooldown/);
-});
-test("stop-first rule: a bar touching both stop and TP1 is a stop-out", async () => {
+test("there is no stop loss: a fall below the planned level leaves the position open", async () => {
   const plan = buyPlan(), { eng } = await mk(); await eng.open(plan, mid(plan), NOW); const p = eng.state.positions[0];
-  const ev = await eng.onBar(plan.symbol, bar(p, { low: p.stop - 0.01, high: p.targets[0].price + 1 }));
-  assert.ok(ev.some(e => e.type === "STOP")); assert.ok(!ev.some(e => e.type === "TP1"));
+  const ev = await eng.onBar(plan.symbol, bar(p, { low: p.stop - 5, high: p.entry }));
+  assert.deepEqual(ev, []); assert.equal(eng.state.positions.length, 1); assert.equal(p.tpsl!.stop, null);
 });
-test("TP1 books a partial, moves the stop to break-even, and the stop never loosens afterwards", async () => {
-  const plan = buyPlan(), { eng } = await mk(); await eng.open(plan, mid(plan), NOW); const p = eng.state.positions[0], init = p.stop, qty = p.qty;
-  const ev = await eng.onBar(plan.symbol, bar(p, { high: p.targets[0].price + 0.001, low: p.entry }));
-  assert.deepEqual(ev.map(e => e.type), ["TP1", "BREAKEVEN"]);
-  assert.ok(Math.abs(p.remainingQty - qty * 0.6) < 1e-9); assert.ok(p.stop >= p.entry && p.stop > init);
-  let last = p.stop;
-  for (const high of [p.entry + 0.1, p.targets[1].price + 0.001, p.entry, p.entry - 0.05]) { await eng.onBar(plan.symbol, bar(p, { ts: NOW + 120_000, high, low: Math.max(p.entry, last + 0.001) })); if (eng.state.positions[0]) { assert.ok(eng.state.positions[0].stop >= last, "stop only tightens"); last = eng.state.positions[0].stop; } }
+test("TPSL never arms and exits inside the same bar", async () => {
+  const plan = buyPlan(), { eng } = await mk(); await eng.open(plan, mid(plan), NOW); const p = eng.state.positions[0]; p.targets = [];
+  const ev = await eng.onBar(plan.symbol, bar(p, { low: p.entry * 0.9, high: p.entry * 1.02 }));
+  assert.ok(!ev.some(e => e.type === "TPSL")); assert.ok(p.tpsl!.stop! > p.entry);
+});
+test("TPSL arms only past breakeven and charges, only ratchets up, and exits in profit", async () => {
+  const plan = buyPlan(), { eng } = await mk(); await eng.open(plan, mid(plan), NOW); const p = eng.state.positions[0];
+  await eng.onBar(plan.symbol, bar(p, { high: p.entry * 1.001, low: p.entry })); assert.equal(p.tpsl!.stop, null, "too little profit to arm");
+  await eng.onBar(plan.symbol, bar(p, { ts: NOW + 120_000, high: p.entry * 1.012, low: p.entry * 1.01 }));
+  const armed = p.tpsl!.stop!; assert.ok(armed > p.entry * 1.0025);
+  await eng.onBar(plan.symbol, bar(p, { ts: NOW + 180_000, high: armed * 1.001, low: armed * 1.0001 }));
+  assert.ok(p.tpsl!.stop! >= armed, "never loosens");
+  const ev = await eng.onBar(plan.symbol, bar(p, { ts: NOW + 240_000, high: armed, low: p.entry * 0.99 }));
+  assert.deepEqual(ev.map(e => e.type), ["TPSL", "CLOSED"]); assert.ok(eng.state.closed[0].pnl > 0);
 });
 test("reaching TP3 closes the trade, books the partials in order, and feeds the performance report", async () => {
   const plan = buyPlan(), { eng } = await mk(); await eng.open(plan, mid(plan), NOW); const p = eng.state.positions[0], risk = p.riskAmount;
@@ -131,11 +130,12 @@ test("reaching TP3 closes the trade, books the partials in order, and feeds the 
 });
 test("daily loss limit and consecutive-loss protection pause new entries", async () => {
   const plan = buyPlan(), b = { ...plan, symbol: "BBBUSDT" }, c = { ...plan, symbol: "CCCUSDT" };
+  const lose = async (e: PaperEngine) => { const p = e.state.positions[0]; await e.closeManual(p.clientOrderId, p.entry * 0.98, 1, NOW); };
   const { eng } = await mk({ maxDailyLossPct: 0.0001, maxOpenPositions: 5 });
-  await eng.open(plan, mid(plan), NOW); await eng.onBar(plan.symbol, bar(eng.state.positions[0], { low: eng.state.positions[0].stop - 1 }));
+  await eng.open(plan, mid(plan), NOW); await lose(eng);
   const r = await eng.open(b, mid(plan), NOW + 10); assert.equal(r.type, "REJECTED"); assert.match(r.reasons![0], /Daily loss limit/);
   const { eng: e2 } = await mk({ maxConsecutiveLosses: 1, maxDailyLossPct: 50, maxOpenPositions: 5 });
-  await e2.open(plan, mid(plan), NOW); await e2.onBar(plan.symbol, bar(e2.state.positions[0], { low: e2.state.positions[0].stop - 1 }));
+  await e2.open(plan, mid(plan), NOW); await lose(e2);
   const r2 = await e2.open(c, mid(plan), NOW + 10); assert.equal(r2.type, "REJECTED"); assert.match(r2.reasons![0], /consecutive losses/);
 });
 test("a store failure surfaces instead of silently losing state", async () => {
@@ -156,10 +156,10 @@ test("KV-backed store round-trips state and writes TTL'd audit entries", async (
 test("the consecutive-loss pause expires, and a further loss re-triggers it", async () => {
   const plan = buyPlan(), PAUSE = 3_600_000, { eng } = await mk({ maxConsecutiveLosses: 1, maxDailyLossPct: 50, reentryCooldownMs: 0, lossPauseMs: PAUSE });
   await eng.open(plan, mid(plan), NOW); const t1 = NOW + 60_000;
-  await eng.onBar(plan.symbol, { ts: t1, high: eng.state.positions[0].entry, low: eng.state.positions[0].stop - 1, close: 1 });
+  await eng.closeManual(eng.state.positions[0].clientOrderId, eng.state.positions[0].entry * 0.98, 1, t1);
   const fresh = (ts: number): OmnisignalResult => ({ ...plan, generatedAt: new Date(ts).toISOString(), expiresAt: new Date(ts + 9e6).toISOString() });
   const blocked = await eng.open(fresh(t1 + 1000), mid(plan), t1 + 1000); assert.equal(blocked.type, "REJECTED"); assert.match(blocked.reasons![0], /paused until/);
   const resumed = await eng.open(fresh(t1 + PAUSE + 1000), mid(plan), t1 + PAUSE + 1000); assert.equal(resumed.type, "OPENED", "entries resume once the pause has elapsed");
-  const t2 = t1 + PAUSE + 60_000; await eng.onBar(plan.symbol, { ts: t2, high: eng.state.positions[0].entry, low: eng.state.positions[0].stop - 1, close: 1 });
+  const t2 = t1 + PAUSE + 60_000; await eng.closeManual(eng.state.positions[0].clientOrderId, eng.state.positions[0].entry * 0.98, 1, t2);
   const again = await eng.open(fresh(t2 + 1000), mid(plan), t2 + 1000); assert.equal(again.type, "REJECTED"); assert.match(again.reasons![0], /paused until/);
 });

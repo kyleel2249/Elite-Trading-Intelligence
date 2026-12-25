@@ -21,8 +21,8 @@ test("intent classification distinguishes BUY, SELL, SHORT and COVER", () => {
 test("hard checks accept a well-formed short and reject unsafe variants", () => {
   const ok = futuresHardChecks(short, st(), caps); assert.ok(ok.ok); if (ok.ok) { assert.equal(ok.intent, "SHORT"); assert.ok(ok.estLiquidation! > 104); }
   assert.ok(reasons(futuresHardChecks(short, st({ positionAmt: 2, entryPrice: 100 }), caps)).includes("opposing_order_must_be_reduce_only"), "a plain sell against a long must never open/flip into a short");
-  assert.ok(reasons(futuresHardChecks({ ...short, stopPrice: undefined }, st(), caps)).includes("protective_stop_price_required"));
-  assert.ok(reasons(futuresHardChecks({ ...short, stopPrice: 98 }, st(), caps)).includes("protective_stop_price_required"), "short stop must be above entry");
+  assert.ok(futuresHardChecks({ ...short, stopPrice: undefined }, st(), caps).ok, "no stop price is required: TPSL only");
+  assert.ok(reasons(futuresHardChecks({ ...short, stopPrice: 98 }, st(), caps)).includes("invalid_stop_price"), "a sizing reference must still be on the right side");
   assert.ok(reasons(futuresHardChecks({ ...short, leverage: 4 }, st(), caps)).includes("leverage_above_cap"));
   assert.ok(reasons(futuresHardChecks({ ...short, quantity: 11 }, st(), caps)).includes("notional_above_cap"));
   assert.ok(reasons(futuresHardChecks({ ...short, limitPrice: 105, stopPrice: 107 }, st(), caps)).includes("limit_price_far_from_mark"));

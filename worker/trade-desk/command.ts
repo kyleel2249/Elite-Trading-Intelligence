@@ -1,3 +1,5 @@
+import { tpslConfig } from "./tpsl.ts";
+import { recentTpslActions } from "./tpsl-live.ts";
 /** Trade page command centre: one snapshot of agents, positions, orders, executions and PnL, plus position close / order cancel. */
 import { buildTextPdf } from "../reports/pdf.ts";
 import { REPORT_TYPES, reportBody } from "./reports.ts";
@@ -285,7 +287,11 @@ export async function commandCentre(request: Request, env: any): Promise<Respons
     }
     const team = (book as any).locked ? null : await workforce(env, wantLive ? "live" : "demo", control, (book as any).positions ?? []).catch(() => null);
     const timeline = (book as any).locked ? null : await activityFeed(env, wantLive ? "live" : "demo", (book as any).positions ?? [], (book as any).closed ?? []).catch(() => null);
-    return reply({ timeline, team, at: Date.now(), mode: wantLive ? "live" : "demo", agents: { control, last, heartbeat, lastSuccess }, killSwitch: env.ETI_KILL_SWITCH === "true", liveBlockers: liveBlockers(env), book });
+    // The log records live-account orders, so only the operator viewing the live account receives it.
+    let log: any[] | null = null;
+    if (wantLive && operator) log = await recentTpslActions(env).catch(() => null);
+    const tpsl = { config: tpslConfig(env), log };
+    return reply({ tpsl, timeline, team, at: Date.now(), mode: wantLive ? "live" : "demo", agents: { control, last, heartbeat, lastSuccess }, killSwitch: env.ETI_KILL_SWITCH === "true", liveBlockers: liveBlockers(env), book });
   }
   if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
   const body: any = await request.json().catch(() => null);

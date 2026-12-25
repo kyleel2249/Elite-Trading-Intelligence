@@ -57,7 +57,6 @@ export async function buildState(env: PortfolioEnv, deps: EngineDeps, environmen
   const alerts = P.positions.flatMap(p => {
     const a: { symbol: string; kind: string; level: number; message: string }[] = [];
     if (p.markPrice !== null && !p.markStale) {
-      if (p.levels.stop !== null && p.markPrice <= p.levels.stop) a.push({ symbol: p.symbol, kind: "stop_level_reached", level: p.levels.stop, message: environment === "exchange_testnet" ? p.symbol + " is at or below its stop. Testnet levels are alert-only: close the position manually." : p.symbol + " is at or below its stop; the engine exits on the next minute bar." });
       p.levels.tp.forEach((tp, i) => { if (tp !== null && !p.levels.hit[i] && p.markPrice! >= tp) a.push({ symbol: p.symbol, kind: "tp" + (i + 1) + "_level_reached", level: tp, message: p.symbol + " reached TP" + (i + 1) + (environment === "exchange_testnet" ? " (alert only: take profit manually)." : ".") }); });
     }
     return a;

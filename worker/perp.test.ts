@@ -80,20 +80,38 @@ test("paper: limit rests, fills as maker only when a bar trades through it, neve
   const L = (await perpLedger(perpStore(env, "perp_paper"), "perp_paper")).ledger; assert.equal(L.orders[id].status, "filled"); assert.equal(L.positions.XAUUSDT.avgEntry, 95); assert.ok(Math.abs(L.fees - 2 * 95 * 2 / 1e4) < 1e-9); // maker fee
   assert.equal((await matchPaper(env, deps(96, touch, t + 240_000), t + 240_000)).fills, 0); // each bar considered once
 });
-test("paper: stop-market triggers on touch with slippage, gaps fill at the open, and a stop beats a limit in the same bar", async () => {
-  const env = mkEnv(), t = T0; await placePaper(env, deps(100), inp({ qty: 2, leverage: 2 }), t);
-  const s: any = await placePaper(env, deps(100), inp({ side: "sell", type: "stop", stopPrice: 95, qty: 2, reduceOnly: true }), t); assert.equal(s.ok, true);
-  const lim: any = await placePaper(env, deps(100), inp({ side: "sell", type: "limit", limitPrice: 104, qty: 2, reduceOnly: true }), t); assert.equal(lim.ok, true);
-  await matchPaper(env, deps(94, [bar(t + 60_000, 100, 105, 90, 94)], t + 180_000), t + 180_000);
+test("paper: stop-market entry orders trigger on touch with slippage and gaps fill at the open", async () => {
+  const env = mkEnv(), t = T0;
+  const s: any = await placePaper(env, deps(100), inp({ symbol: "XAUUSDT", side: "sell", type: "stop", stopPrice: 95, qty: 2, leverage: 2 }), t); assert.equal(s.ok, true);
+  await matchPaper(env, deps(94, [bar(t + 60_000, 100, 101, 90, 94)], t + 180_000), t + 180_000);
   const L = (await perpLedger(perpStore(env, "perp_paper"), "perp_paper")).ledger; assert.equal(L.orders[s.order.orderId].status, "filled"); assert.ok(Math.abs(L.orders[s.order.orderId].avgFillPrice! - 95 * (1 - 0.0005)) < 1e-9);
-  assert.equal(L.orders[lim.order.orderId].status, "cancelled"); assert.equal(L.orders[lim.order.orderId].statusReason, "reduce_only_no_position"); assert.equal(Object.keys(L.positions).length, 0);
-  const env2 = mkEnv(); await placePaper(env2, deps(100), inp({ qty: 1, leverage: 2 }), t); const s2: any = await placePaper(env2, deps(100), inp({ side: "sell", type: "stop", stopPrice: 95, qty: 1, reduceOnly: true }), t);
+  const env2 = mkEnv(), s2: any = await placePaper(env2, deps(100), inp({ symbol: "XAUUSDT", side: "sell", type: "stop", stopPrice: 95, qty: 1, leverage: 2 }), t);
   await matchPaper(env2, deps(80, [bar(t + 60_000, 90, 91, 80, 85)], t + 180_000), t + 180_000); assert.ok((await perpLedger(perpStore(env2, "perp_paper"), "perp_paper")).ledger.orders[s2.order.orderId].avgFillPrice! <= 90);
+});
+test("paper: stop-loss orders are refused and a resting stop that would reduce a position is cancelled", async () => {
+  const env = mkEnv(), t = T0, early: any = await placePaper(env, deps(100), inp({ symbol: "XAUUSDT", side: "sell", type: "stop", stopPrice: 95, qty: 1, leverage: 2 }), t); assert.equal(early.ok, true);
+  await placePaper(env, deps(100), inp({ symbol: "XAUUSDT", qty: 1, leverage: 2 }), t);
+  for (const o of [{ reduceOnly: true }, { reduceOnly: false }]) assert.equal(((await placePaper(env, deps(100), inp({ symbol: "XAUUSDT", side: "sell", type: "stop", stopPrice: 95, leverage: 2, ...o }), t)) as any).code, "stop_loss_removed");
+  await matchPaper(env, deps(90, [bar(t + 60_000, 100, 100, 90, 90)], t + 180_000), t + 180_000);
+  const L = (await perpLedger(perpStore(env, "perp_paper"), "perp_paper")).ledger; assert.equal(L.orders[early.order.orderId].statusReason, "stop_loss_removed"); assert.equal(L.positions.XAUUSDT.qty, 1);
+});
+test("paper: TPSL arms only in profit, then closes long and short positions above breakeven and charges", async () => {
+  for (const side of ["buy", "sell"] as const) {
+    const env = mkEnv(), t = T0, at = (i: number) => t + i * 60_000, up = (v: number) => side === "buy" ? v : 200 - v;
+    await placePaper(env, deps(100), inp({ symbol: "XAUUSDT", side, qty: 2, leverage: 2 }), t);
+    const mk = (i: number, o: number, h: number, l: number, c: number) => side === "buy" ? bar(at(i), o, h, l, c) : bar(at(i), up(o), up(l), up(h), up(c));
+    const run = (bars: any[], price: number, i: number) => matchPaper(env, deps(up(price), bars, at(i)), at(i));
+    assert.equal((await run([mk(1, 100, 100, 97, 98)], 98, 3)).fills, 0); // a loss never arms it
+    assert.equal((await run([mk(3, 98, 110, 98, 110)], 110, 5)).fills, 0); // arms, cannot fire on the same bar
+    assert.equal((await run([mk(5, 110, 110, 105, 106)], 106, 7)).fills, 1);
+    const L = (await perpLedger(perpStore(env, "perp_paper"), "perp_paper")).ledger;
+    assert.equal(Object.keys(L.positions).length, 0); assert.ok(L.closed[0].net > 0); assert.equal(L.closed[0].result, "win");
+  }
 });
 test("paper: a short is liquidated when a bar reaches its liquidation price, before stops and limits", async () => {
   const env = mkEnv(), t = T0; const r: any = await placePaper(env, deps(100), inp({ side: "sell", qty: 5, leverage: 10 }), t); assert.equal(r.ok, true);
   const liq = (await perpLedger(perpStore(env, "perp_paper"), "perp_paper")).ledger.positions.XAUUSDT.liqPrice; assert.ok(liq > 100 && liq < 112);
-  const stop: any = await placePaper(env, deps(100), inp({ side: "buy", type: "stop", stopPrice: 105, qty: 5, reduceOnly: true }), t);
+  const stop: any = await placePaper(env, deps(100), inp({ side: "buy", type: "limit", limitPrice: 99.5, qty: 5, reduceOnly: true }), t);
   const m = await matchPaper(env, deps(130, [bar(t + 60_000, 100, liq + 5, 99, 120)], t + 180_000), t + 180_000); assert.equal(m.liquidations, 1);
   const L = (await perpLedger(perpStore(env, "perp_paper"), "perp_paper")).ledger; assert.equal(L.closed[0].liquidated, true); assert.equal(L.orders[stop.order.orderId].status, "cancelled"); assert.equal(Object.keys(L.positions).length, 0);
   assert.ok(L.cash! < 10000 && L.cash! > 9940); // lost about the margin, never more than the wallet

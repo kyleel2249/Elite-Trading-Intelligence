@@ -221,3 +221,13 @@ These names may still exist in older Worker deployments or type declarations. Th
 
 - `ETI_MARKET_GATEWAY_URL` (optional): Base URL of the read-only external market relay used when Cloudflare Worker egress is blocked by Bitget. The relay must expose the restricted `/proxy` routes for the Gold, GBP and EUR USDT-futures symbols only.
 - `ETI_MARKET_GATEWAY_TOKEN` (optional secret): Shared token sent in `x-eti-market-gateway-auth` when the external relay is configured to require authentication. If unset, the relay must enforce its own public-read-only allowlist and rate limit.
+
+## TPSL (trailing profit stop)
+
+TPSL is the only stop. It arms only in profit, past breakeven plus charges. No stop loss is placed.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ETI_TPSL_CALLBACK_PCT` | 0.5 | How far the stop trails behind the best price, percent (max 10; Binance testnet accepts 0.1 to 5). |
+| `ETI_TPSL_COST_PCT` | 0.25 | Assumed round-trip charges: fees, slippage, funding. |
+| `ETI_TPSL_MIN_PROFIT_PCT` | 0.1 | Profit kept above charges. |

@@ -59,7 +59,7 @@ test("manager excludes trades with unknown fees from allocation qualification", 
   assert.ok(swing.reasons.includes("trades_with_unknown_fees_excluded_from_sample"));
 });
 
-test("manager blocks readiness when position marks or protective stops are missing", () => {
+test("manager blocks readiness when position marks are missing", () => {
   const ledger = emptyLedger("internal_paper");
   ledger.startingBalance = 10_000; ledger.cash = 9_000;
   ledger.positions.BTCUSDT = {
@@ -72,7 +72,7 @@ test("manager blocks readiness when position marks or protective stops are missi
   const result = buildPortfolioManager(ledger, 2_000_000);
   assert.equal(result.controls.executionReady, false);
   assert.deepEqual(result.controls.staleMarkSymbols, ["BTCUSDT"]);
-  assert.deepEqual(result.controls.missingStopSymbols, ["BTCUSDT"]);
+  assert.deepEqual(result.controls.missingStopSymbols, []);
   assert.equal(result.venues[0].venue, "bybit");
   assert.equal(result.venues[0].scope, "selected_ledger_only");
 });

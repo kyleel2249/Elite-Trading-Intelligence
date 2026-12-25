@@ -116,14 +116,14 @@ test("input validation and read-only analysis data failure", async () => {
   assert.equal((await json(down)).decision, "DATA_UNRELIABLE");
 });
 const minute = (t: number, o: number, h: number, l: number, c: number) => [t, String(o), String(h), String(l), String(c), "10", 0, "0", 1, "0", "0", "0"];
-test("tick applies closed 1m bars once: a stop-out closes the trade, feeds performance, and a repeat tick is a no-op", async () => {
+test("tick applies closed 1m bars once: a TPSL exit closes the trade, feeds performance, and a repeat tick is a no-op", async () => {
   const env = mkEnv(), o = await openOnce(env); assert.equal(o.executed, true);
   const pos = (await json(await call(env, "/api/paper/status"))).openPositions[0], t0 = Math.ceil(pos.openedAt / 60000) * 60000;
   world.clock = t0 + 10 * 60000;
-  world.minuteOverride = iv => (iv === "1m" ? [minute(t0 - 60000, PX, 999, 1, PX) /* pre-fill bar: must be ignored */, minute(t0, PX, PX + 0.2, PX - 0.1, PX), minute(t0 + 60000, PX, PX + 0.1, pos.stop - 1, pos.stop), minute(t0 + 9 * 60000, 100, 100, 100, 100)] : null);
+  world.minuteOverride = iv => (iv === "1m" ? [minute(t0 - 60000, PX, 999, 1, PX) /* pre-fill bar: must be ignored */, minute(t0, PX, PX * 1.012, PX - 0.1, PX * 1.011), minute(t0 + 60000, PX * 1.011, PX * 1.011, PX * 0.99, PX), minute(t0 + 9 * 60000, 100, 100, 100, 100)] : null);
   const tick = await json(await call(env, "/api/paper/tick", "POST", { symbol: "XAUUSDT" }));
-  assert.deepEqual(tick.events.map((e: any) => e.type), ["STOP", "CLOSED"]); assert.equal(tick.position, null); assert.equal(tick.barsPending, 3, "pre-fill bar excluded; processing stops once the position closes");
-  const st = await json(await call(env, "/api/paper/status")); assert.equal(st.openPositions.length, 0); assert.equal(st.closedTrades, 1); assert.ok(st.equity < 10000);
+  assert.deepEqual(tick.events.map((e: any) => e.type).slice(-2), ["TPSL", "CLOSED"]); assert.equal(tick.position, null); assert.equal(tick.barsPending, 3, "pre-fill bar excluded; processing stops once the position closes");
+  const st = await json(await call(env, "/api/paper/status")); assert.equal(st.openPositions.length, 0); assert.equal(st.closedTrades, 1); assert.ok(st.equity > 10000, "the TPSL exit is a profit");
   const perf = await json(await call(env, "/api/paper/performance")); assert.equal(perf.trades, 1); assert.equal(perf.windows.all.status, "insufficient_sample"); assert.equal(perf.windows.all.winRate, null); assert.ok(perf.windows.all.winRateInterval95);
   const again = await json(await call(env, "/api/paper/tick", "POST", { symbol: "XAUUSDT" })); assert.deepEqual(again.events, []); assert.match(again.message, /No open paper position/);
 });

@@ -308,7 +308,7 @@ async function loadSignal(){
  var h='<div class="decision '+(tradeable?col:'mut')+'">'+(tradeable?esc(d.label):'NO TRADE')+'</div>';
  h+='<div class="mut">'+esc(d.symbol)+' · '+esc(d.interval)+' · conviction <b>'+esc(String(d.conviction).toUpperCase())+'</b> · regime '+esc(d.regime&&d.regime.state)+'</div>';
  if(!tradeable)h+='<div class="empty" style="margin:8px 0">The quality gate stands aside. Directional lean: <b class="'+col+'">'+esc(d.label)+'</b> at '+esc(d.conviction)+' conviction. Levels below are reference only, not a recommendation.</div>';
- h+='<table>'+lvl(0,tradeable?'Entry':'Reference entry',d.entry)+lvl(0,'Stop loss',d.stopLoss)+(d.targets||[]).map(function(t){return lvl(0,'Take-profit '+t.target+' ('+t.rewardRisk+'R)',t.price);}).join('')+'</table>';
+ h+='<table>'+lvl(0,tradeable?'Entry':'Reference entry',d.entry)+lvl(0,'Invalidation (not an order)',d.stopLoss)+(d.targets||[]).map(function(t){return lvl(0,'Take-profit '+t.target+' ('+t.rewardRisk+'R)',t.price);}).join('')+'</table>';
  var v=d.historicalValidation||{};
  h+='<div class="foot">Confluence score '+esc(d.score)+' (heuristic, not a probability). Replay win rate on this chart: '+(v.winRate==null?'withheld (n='+esc(v.sampleCount)+', under 20)':esc(v.winRate)+'% (n='+esc(v.sampleCount)+')')+'. Simulation excludes fees and slippage.</div>';
  var ps=d.positionSizing;h+='<div class="foot">Sizing: '+(ps&&ps.suggestedRiskPercent>0?'up to '+esc(ps.suggestedRiskPercent)+'% of equity at risk':'none suggested')+(ps?' ('+esc(ps.basis)+')':'')+'</div>';

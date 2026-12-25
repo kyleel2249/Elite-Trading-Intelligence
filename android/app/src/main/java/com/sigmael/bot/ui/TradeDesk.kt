@@ -97,7 +97,6 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
     var limit by mutableStateOf(false)
     var quantity by mutableStateOf("")
     var limitPrice by mutableStateOf("")
-    var stopLoss by mutableStateOf("")
     var takeProfit by mutableStateOf("")
     var message by mutableStateOf("")
         private set
@@ -185,7 +184,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
         if (symbol == active) return
         active = symbol
         // Prices typed for one pair are meaningless for another.
-        limitPrice = ""; stopLoss = ""; takeProfit = ""; quantity = ""
+        limitPrice = ""; takeProfit = ""; quantity = ""
         clearMarket()
         save()
     }
@@ -219,7 +218,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
         if (busy || !orderEntry) return
         val ticket = OrderTicket(
             active, mode, buy, limit, TradeRules.positive(quantity), TradeRules.positive(limitPrice),
-            TradeRules.positive(stopLoss), TradeRules.positive(takeProfit)
+            TradeRules.positive(takeProfit)
         )
         val problem = TradeRules.problem(ticket, price)
         if (problem != null) message = problem else pending = Pending.Order(ticket)
@@ -388,16 +387,14 @@ fun TradeDesk(state: TradeDeskState) {
                 }
                 Field("Quantity (base asset)", state.quantity) { state.quantity = it }
                 if (state.limit) Field("Limit price", state.limitPrice) { state.limitPrice = it }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Field("Stop loss", state.stopLoss, Modifier.weight(1f)) { state.stopLoss = it }
-                    Field("Take profit", state.takeProfit, Modifier.weight(1f)) { state.takeProfit = it }
-                }
+                Field("Take profit (optional)", state.takeProfit) { state.takeProfit = it }
+                Text("TPSL is automatic: a trailing stop that arms only in profit, beyond breakeven and all charges. No stop loss is used.", fontSize = 11.sp, color = Muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Action(if (state.mode == DeskMode.LIVE) "Buy / Long" else "Buy", Positive, !state.busy, Modifier.weight(1f)) { state.review(true) }
                     Action(if (state.mode == DeskMode.LIVE) "Sell / Short" else "Sell", Negative, !state.busy, Modifier.weight(1f)) { state.review(false) }
                 }
                 Text(
-                    if (state.mode == DeskMode.LIVE) "Live orders open a position and require stop loss and take profit. Close positions in Bitget."
+                    if (state.mode == DeskMode.LIVE) "Live orders open a position and are managed by TPSL once in profit. A losing position stays open until you close it in Bitget or it is liquidated."
                     else "Paper sell closes paper holdings; it cannot open a short.",
                     fontSize = 11.sp, color = Muted
                 )

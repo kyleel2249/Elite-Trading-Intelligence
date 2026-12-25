@@ -23,34 +23,24 @@ function harness(o: { positions?: any[]; openOrders?: any[] | null; audit?: any[
 }
 const orders = (h: ReturnType<typeof harness>) => h.calls.filter((c) => c.m === "POST" && c.u.endsWith("/fapi/v1/order"));
 
-test("monitor places a protective STOP_MARKET for an unprotected ETI-opened long, using the audited stop", async () => {
-  const h = harness({ positions: [pos()], audit: [entry()] }), r = await h.run();
-  assert.equal(r.ran, true); assert.equal(r.actions.length, 1); assert.equal(r.actions[0].ok, true); assert.equal(r.actions[0].stopPrice, 98);
-  const o = orders(h); assert.equal(o.length, 1);
-  for (const part of ["type=STOP_MARKET", "side=SELL", "closePosition=true", "stopPrice=98", "workingType=MARK_PRICE"]) assert.ok(o[0].body.includes(part), part);
-  assert.ok(!o[0].body.includes("quantity"), "closePosition orders carry no quantity");
-  assert.ok(h.calls.every((c) => c.u.startsWith("https://testnet.binancefuture.com")));
-  assert.ok([...h.kv.keys()].some((k) => k.startsWith("order:") && JSON.parse(h.kv.get(k)!).intent === "PROTECT")); assert.ok(h.kv.has("futures:monitor"));
+test("monitor places a reduce-only trailing TPSL that activates past breakeven and charges", async () => {
+  for (const [amt, side, sign] of [["1", "SELL", 1], ["-1", "BUY", -1]] as const) {
+    const h = harness({ positions: [pos({ positionAmt: amt })] }), r = await h.run(), o = orders(h);
+    assert.equal(r.actions[0].action, "place_tpsl"); assert.equal(o.length, 1);
+    for (const part of ["type=TRAILING_STOP_MARKET", "side=" + side, "reduceOnly=true", "callbackRate=0.5", "quantity=1"]) assert.ok(o[0].body.includes(part), part);
+    const price = Number(new URLSearchParams(o[0].body).get("activationPrice"));
+    assert.ok((price * (1 - sign * 0.005) - 100) * sign > 0.25, "one callback below activation is still past charges");
+  }
 });
 
-test("monitor protects shorts with a BUY stop and skips already-protected positions", async () => {
-  const s = harness({ positions: [pos({ positionAmt: "-1" })], audit: [entry({ side: "sell", stopPrice: 102 })] }), r = await s.run();
-  assert.equal(r.actions[0].stopPrice, 102); assert.ok(orders(s)[0].body.includes("side=BUY"));
-  const p = harness({ positions: [pos()], audit: [entry()], openOrders: [{ symbol: "BTCUSDT", type: "STOP_MARKET", side: "SELL", closePosition: true }] }); await p.run();
-  assert.equal(orders(p).length, 0);
-});
-
-test("monitor never invents a stop: no record, breached stop, unconfirmed orders, kill switch", async () => {
-  let h = harness({ positions: [pos()], audit: [] }), r = await h.run();
-  assert.equal(orders(h).length, 0); assert.ok(r.alerts.some((a) => a.code === "unprotected_no_stop_on_record" && a.level === "critical"));
-  h = harness({ positions: [pos()], audit: [entry({ stopPrice: 101 })] }); r = await h.run();
-  assert.equal(orders(h).length, 0); assert.ok(r.alerts.some((a) => a.code === "stop_already_breached"));
-  h = harness({ positions: [pos()], audit: [entry()], openOrders: null }); r = await h.run();
+test("monitor cancels stop-loss orders, keeps a good TPSL, and does nothing when orders are unknown or killed", async () => {
+  const trail = { symbol: "BTCUSDT", type: "TRAILING_STOP_MARKET", side: "SELL", activatePrice: "101", orderId: 1 };
+  let h = harness({ positions: [pos()], openOrders: [trail, { symbol: "BTCUSDT", type: "STOP_MARKET", side: "SELL", orderId: 7, stopPrice: "98" }] }), r = await h.run();
+  assert.equal(orders(h).length, 0); assert.deepEqual(r.actions.map((a) => a.action), ["remove_stop_loss"]); assert.ok(h.calls.some((c) => c.m === "DELETE"));
+  h = harness({ positions: [pos()], openOrders: null }); r = await h.run();
   assert.equal(orders(h).length, 0); assert.ok(r.alerts.some((a) => a.code === "open_orders_unavailable"));
-  h = harness({ positions: [pos()], audit: [entry()], kill: true }); r = await h.run();
-  assert.equal(orders(h).length, 0); assert.ok(r.alerts.some((a) => a.code === "unprotected_kill_switch_active"));
-  h = harness({ positions: [pos()], audit: [entry({ side: "sell" })] }); r = await h.run();
-  assert.equal(orders(h).length, 0, "a short-side record must not protect a long");
+  h = harness({ positions: [pos()], kill: true }); r = await h.run();
+  assert.equal(orders(h).length, 0); assert.ok(r.alerts.some((a) => a.code === "tpsl_blocked_by_kill_switch"));
 });
 
 test("monitor raises liquidation-distance alerts and is a no-op when disabled", async () => {

@@ -2,13 +2,15 @@
  * Open positions from every book: what the exchange reports (live), and every simulated or testnet book (demo).
  * Each position carries one TPSL status, read from where the TPSL actually lives. Nothing here creates, edits or cancels a TPSL.
  */
+import { describeTrail, tpslActivation, tpslConfig } from "./tpsl.ts";
+import { compliantTrailing } from "./tpsl-live.ts";
 import { KVPaperStore, PaperEngine, DEFAULT_PAPER_CONFIG } from "../algo/paper.ts";
 import { loadMinuteBars } from "../algo/market-inputs.ts";
 import { bitgetGetSigned, getFills, getPositions } from "../bitget/api.ts";
 import { openStore } from "../portfolio/store.ts";
 import { oandaConfigured, oandaOpenTrades } from "../oanda.ts";
 
-export type TpslState = "active" | "partial" | "none" | "unknown" | "alert_only";
+export type TpslState = "active" | "waiting" | "partial" | "none" | "unknown" | "alert_only";
 export interface Tpsl { state: TpslState; summary: string; trailing: string; lines: string[] }
 export interface OpenPosition {
   key: string; book: "bitget" | "oanda" | "paper" | "testnet" | "algo" | "aoti"; venue: string; symbol: string; side: "long" | "short";
@@ -55,19 +57,17 @@ async function who(kv: any, record: any, clientOrderId: string, attribution: str
 // ---------------------------------------------------------------------------------------------- Bitget (live, exchange-confirmed)
 const PLAN_NAMES: Record<string, string> = { profit_plan: "Take profit", loss_plan: "Stop loss", pos_profit: "Position take profit", pos_loss: "Position stop loss", moving_plan: "Trailing stop" };
 
-/** One TPSL status from the exchange's pending plan orders, falling back to the position's own take-profit and stop-loss fields. */
-export function liveTpsl(position: any, plans: any[] | null, side: "long" | "short"): Tpsl {
+/** One TPSL status from the exchange's pending plan orders. TPSL means a trailing order that cannot exit below breakeven plus charges. */
+export function liveTpsl(position: any, plans: any[] | null, side: "long" | "short", config = tpslConfig()): Tpsl {
   if (plans === null) return { state: "unknown", summary: "TPSL status could not be read from Bitget", trailing: "Unknown", lines: [] };
   const mine = plans.filter((o) => o.symbol === position.symbol && (!o.posSide || o.posSide === "net" || o.posSide === side) && /profit|loss|moving/.test(String(o.planType)));
   const lines = mine.map((o) => `${PLAN_NAMES[o.planType] ?? o.planType} at ${o.triggerPrice}${o.callbackRatio ? ", callback " + o.callbackRatio + "%" : ""}${positive(o.size) ? ", size " + o.size : ", whole position"} (${o.planStatus ?? "pending"})`);
-  const hasTp = mine.some((o) => /profit/.test(o.planType)) || positive(position.takeProfit) !== null;
+  const entry = Number(position.openPriceAvg), trail = mine.filter((o) => o.planType === "moving_plan");
+  const good = trail.filter((o) => compliantTrailing(o, entry, side, config));
   const hasSl = mine.some((o) => /loss/.test(o.planType)) || positive(position.stopLoss) !== null;
-  if (!mine.length && positive(position.takeProfit)) lines.push("Position take profit at " + position.takeProfit);
-  if (!mine.length && positive(position.stopLoss)) lines.push("Position stop loss at " + position.stopLoss);
-  const trail = mine.filter((o) => o.planType === "moving_plan");
-  const trailing = trail.length ? "Trailing active (" + trail.map((o) => (o.callbackRatio ? o.callbackRatio + "% callback" : "from " + o.triggerPrice)).join(", ") + ")" : "No trailing order on the exchange";
-  const state: TpslState = (hasTp && hasSl) || (trail.length && hasSl) ? "active" : hasTp || hasSl || trail.length ? "partial" : "none";
-  const summary = state === "active" ? "TPSL active on Bitget" : state === "none" ? "No TPSL on the exchange" : "Incomplete TPSL: " + (hasSl || trail.length ? "take profit missing" : "stop loss missing");
+  const trailing = good.length ? "Trails " + good[0].callbackRatio + "% once price reaches " + good[0].triggerPrice : "No trailing profit stop on the exchange yet";
+  const state: TpslState = hasSl ? "partial" : good.length ? "active" : "none";
+  const summary = hasSl ? "A stop-loss order is still on Bitget; it is removed on the next pass" : good.length ? "TPSL set on Bitget" : "No TPSL on the exchange yet";
   return { state, summary, trailing, lines };
 }
 
@@ -106,7 +106,7 @@ export async function bitgetPositions(env: any, deps: { fetchImpl?: typeof fetch
   for (const { p, productType, plans, fills } of raw) {
     const side = String(p.holdSide ?? p.posSide ?? "long").toLowerCase() === "short" ? "short" : "long";
     const size = Number(p.total ?? p.size), margin = num(p.marginSize), pnl = num(p.unrealizedPL), mark = positive(p.markPrice), liq = positive(p.liquidationPrice);
-    const openedAt = positive(p.cTime ?? p.ctime), tpsl = liveTpsl(p, plans, side);
+    const openedAt = positive(p.cTime ?? p.ctime), tpsl = liveTpsl(p, plans, side, tpslConfig(env));
     const record = await find!(p.symbol, side, openedAt);
     const attribution = record ? await who(kv, record, record.clientOrderId, "matched to the app's order by symbol, side and time") : UNKNOWN;
     const attention: string[] = [];
@@ -135,16 +135,18 @@ export async function oandaPositions(env: any, deps: { fetchImpl?: typeof fetch 
     for (const t of found.trades) {
       const units = Number(t.currentUnits), side = units >= 0 ? "long" : "short", size = Math.abs(units), openedAt = Date.parse(t.openTime) || null;
       const pnl = num(t.unrealizedPL), margin = positive(t.marginUsed), stop = positive(t.stopLossOrder?.price), target = positive(t.takeProfitOrder?.price), distance = t.trailingStopLossOrder?.distance;
-      const state: TpslState = target && (stop || distance) ? "active" : target || stop || distance ? "partial" : "none";
-      const lines = [target ? "Take profit at " + target : "", stop ? "Stop loss at " + stop : "", distance ? "Trailing stop, distance " + distance : ""].filter(Boolean);
-      const tpsl: Tpsl = { state, summary: state === "active" ? "TPSL active on OANDA" : state === "none" ? "No TPSL on the broker" : "Incomplete TPSL", trailing: distance ? "Trailing active (distance " + distance + ")" : "No trailing order on the broker", lines };
+      const state: TpslState = stop ? "partial" : distance ? "active" : "waiting";
+      const lines = [target ? "Take profit at " + target : "", stop ? "Stop loss at " + stop : "", distance ? "Trailing profit stop, distance " + distance : ""].filter(Boolean);
+      const arms = tpslActivation(Number(t.price), side, tpslConfig(env)).toPrecision(8);
+      const tpsl: Tpsl = { state, lines, summary: stop ? "A stop-loss order is still on OANDA; it is removed on the next pass" : distance ? "TPSL active on OANDA" : "TPSL waiting: arms at " + +arms,
+        trailing: distance ? "Trailing active (distance " + distance + ")" : "Not armed: the trade is not far enough in profit" };
       const record = await find!(t.instrument, side, openedAt);
       positions.push({
         key: "oanda:" + t.id, id: String(t.id), book: "oanda", venue: "OANDA " + (env.OANDA_ENVIRONMENT === "practice" ? "practice" : "live"), symbol: t.instrument, side, size,
         entry: Number(t.price), mark: found.prices[t.instrument] ?? null, pnl, pnlPct: pnl !== null && margin ? (pnl / margin) * 100 : null, leverage: null, margin, openedAt, stop, target, tpsl,
         ...(record ? await who(env.ETI_EXECUTION_LOG, record, record.clientOrderId, "matched to the app's order by symbol, side and time") : UNKNOWN),
-        exitPlan: "OANDA closes the trade when a TPSL order triggers.", executions: [`${when(openedAt ?? 0)} · opened ${size} @ ${t.price}`], orders: lines.map((l) => "TPSL · " + l),
-        attention: state === "active" ? [] : [tpsl.summary], monitored: state === "active" ? "TPSL held by the broker" : null, canClose: true, canPartial: true,
+        exitPlan: "OANDA closes the trade when the trailing profit stop or a take profit triggers. There is no stop loss.", executions: [`${when(openedAt ?? 0)} · opened ${size} @ ${t.price}`], orders: lines.map((l) => "TPSL · " + l),
+        attention: state === "partial" ? [tpsl.summary] : [], monitored: state === "active" ? "TPSL held by the broker" : "Checked every minute", canClose: true, canPartial: true,
       });
     }
     return { positions, warnings: [] as string[] };
@@ -163,24 +165,24 @@ export async function ledgerPositions(env: any, ledger: any, environment: "inter
     const current = marks[p.symbol] ?? (await price(env, p.symbol)), mark = current ?? positive(ledger.marks?.[p.symbol]), entry = Number(p.avgEntry), size = Number(p.qty), pnl = mark === null ? null : (mark - entry) * size;
     const opening = String(p.fillIds?.[0] ?? "").split("|")[0], openingOrder: any = ledger.orders?.[opening], cid = openingOrder?.clientOrderId ?? opening.replace(/^paper-/, "");
     const key = records.find((k) => k.endsWith(":" + cid)), record = key ? await parse(kv, key) : null;
-    const lv = p.levels ?? { stop: null, tp: [], hit: [] }, targets = (lv.tp ?? []) as (number | null)[];
-    const lines = [lv.stop !== null ? "Stop at " + lv.stop : "", ...targets.map((t, i) => (t === null ? "" : `TP${i + 1} at ${t} (${[40, 30, 30][i]}%) · ${lv.hit?.[i] ? "filled" : "waiting"}`))].filter(Boolean);
-    const complete = lv.stop !== null && targets.some((t) => t !== null);
-    const state: TpslState = !lines.length ? "none" : !internal ? "alert_only" : complete ? "active" : "partial";
-    const tpsl: Tpsl = { state, lines, trailing: "Fixed levels; this book does not trail",
-      summary: state === "none" ? "No TPSL set" : state === "alert_only" ? "TPSL is alert only on testnet; no exchange order" : state === "active" ? "TPSL active in the paper engine" : "Incomplete TPSL: " + (lv.stop === null ? "stop loss missing" : "take profit missing") };
-    const attention = state === "active" ? [] : [tpsl.summary];
+    const lv = p.levels ?? { stop: null, tp: [], hit: [] }, targets = (lv.tp ?? []) as (number | null)[], config = tpslConfig(env);
+    const store = internal ? openStore(env, "internal_paper") : null, trail = store ? await store.kvGet<any>("tpsl:" + p.id, null).catch(() => null) : null;
+    const lines = [internal ? describeTrail(trail, entry, "long", config) : "", ...targets.map((t, i) => (t === null ? "" : `TP${i + 1} at ${t} (${[40, 30, 30][i]}%) · ${lv.hit?.[i] ? "filled" : "waiting"}`))].filter(Boolean);
+    const state: TpslState = !internal ? (lines.length ? "alert_only" : "none") : trail?.stop ? "active" : "waiting";
+    const tpsl: Tpsl = { state, lines, trailing: trail?.stop ? "Exits at " + +trail.stop.toPrecision(8) : "Not armed: not far enough in profit",
+      summary: internal ? describeTrail(trail, entry, "long", config) : state === "none" ? "No TPSL on the testnet" : "Testnet levels are alert only; no exchange order" };
+    const attention = internal ? [] : [tpsl.summary];
     if (current === null) attention.push(mark === null ? "No current price" : "Price is not live: showing the last recorded one");
-    if (internal && state === "active" && !monitorAlive) attention.push("The scheduler that executes this TPSL has not reported recently");
+    if (internal && !monitorAlive) attention.push("The scheduler that executes this TPSL has not reported recently");
     const fills = ((ledger.fills ?? []) as any[]).filter((f) => f.positionId === p.id);
     const info = record ? await who(kv, record, cid, "from the order that opened the position") : { ...UNKNOWN, strategy: p.strategy ?? "Not recorded", agent: openingOrder?.venue ?? "Not recorded" };
     return {
       key: `${environment}:${p.symbol}`, book: internal ? "paper" : "testnet", venue: internal ? "ETI Paper (demo)" : "Exchange testnet (" + p.venue + ")", symbol: p.symbol, side: "long", size, entry, mark, pnl,
-      pnlPct: pnl === null || !entry ? null : (pnl / (entry * size)) * 100, leverage: 1, margin: entry * size, openedAt: p.openedAt ?? null, stop: lv.stop, target: targets.find((t, i) => t !== null && !lv.hit?.[i]) ?? null, tpsl, ...info,
-      exitPlan: fills.some((f) => f.side === "sell") ? "Partly exited: " + fills.filter((f) => f.side === "sell").map((f) => `${f.qty} @ ${f.price} (${ledger.orders?.[f.orderId]?.reason ?? "manual"})`).join("; ") : "No exit yet. " + (lines.length ? "The TPSL levels above define the exit." : "Exit is manual."),
+      pnlPct: pnl === null || !entry ? null : (pnl / (entry * size)) * 100, leverage: 1, margin: entry * size, openedAt: p.openedAt ?? null, stop: trail?.stop ?? null, target: targets.find((t, i) => t !== null && !lv.hit?.[i]) ?? null, tpsl, ...info,
+      exitPlan: fills.some((f) => f.side === "sell") ? "Partly exited: " + fills.filter((f) => f.side === "sell").map((f) => `${f.qty} @ ${f.price} (${ledger.orders?.[f.orderId]?.reason ?? "manual"})`).join("; ") : "No exit yet. " + (internal ? "The TPSL exits only in profit; there is no stop loss." : "Exit is manual."),
       executions: fills.map((f) => `${when(f.at)} · ${f.side} ${f.qty} @ ${f.price}${f.fee === null ? "" : " · fee " + Number(f.fee).toFixed(4)}`),
       orders: orders.filter((o) => o.symbol === p.symbol && o.createdAt >= (p.openedAt ?? 0) - 1000).map((o) => `${o.side} ${o.type} ${o.qty} · ${o.status}${o.reason ? " · " + o.reason : ""}`),
-      attention, monitored: internal && state === "active" && monitorAlive ? "Checked every minute by the paper engine" : null,
+      attention, monitored: internal && monitorAlive ? "Checked every minute by the paper engine" : null,
       canClose: true, canPartial: true,
     };
   }));
@@ -193,14 +195,15 @@ export async function algoPositions(env: any): Promise<OpenPosition[]> {
   const state = await new KVPaperStore(kv).load().catch(() => null);
   return Promise.all((state?.positions ?? []).map(async (p): Promise<OpenPosition> => {
     const mark = await price(env, p.symbol), pnl = mark === null ? null : (mark - p.entry) * p.remainingQty * p.direction, cost = p.entry * p.remainingQty;
-    const lines = ["Stop at " + p.stop, ...p.targets.map((t) => `${t.label} at ${t.price} (${Math.round(t.fraction * 100)}%) · ${t.hit ? "filled" : "waiting"}`)];
-    const trailing = p.hitTargets >= 2 ? "Trailing active, distance " + p.trailDistance : p.hitTargets >= 1 ? "Stop at break-even; trailing starts after TP2" : "Armed: break-even after TP1, trailing after TP2";
+    const config = tpslConfig(env), side = p.direction > 0 ? "long" as const : "short" as const, note = describeTrail(p.tpsl, p.entry, side, config);
+    const lines = [note, ...p.targets.map((t) => `${t.label} at ${t.price} (${Math.round(t.fraction * 100)}%) · ${t.hit ? "filled" : "waiting"}`)];
+    const trailing = p.tpsl?.stop ? "Exits at " + +p.tpsl.stop.toPrecision(8) : "Not armed: not far enough in profit";
     return {
       key: "algo:" + p.clientOrderId, id: p.clientOrderId, book: "algo", venue: "Signal engine paper", symbol: p.symbol, side: p.direction > 0 ? "long" : "short", size: p.remainingQty, entry: p.entry, mark, pnl,
-      pnlPct: pnl === null || !cost ? null : (pnl / cost) * 100, leverage: 1, margin: cost, openedAt: p.openedAt, stop: p.stop, target: p.targets.find((t) => !t.hit)?.price ?? null,
-      tpsl: { state: "active", summary: "TPSL active in the signal engine", trailing, lines },
+      pnlPct: pnl === null || !cost ? null : (pnl / cost) * 100, leverage: 1, margin: cost, openedAt: p.openedAt, stop: p.tpsl?.stop ?? null, target: p.targets.find((t) => !t.hit)?.price ?? null,
+      tpsl: { state: p.tpsl?.stop ? "active" : "waiting", summary: note, trailing, lines },
       strategy: p.engine, agent: "Signal paper engine", entryReason: "Opened from a " + p.engine + " signal with confidence " + p.confidence + ".", attribution: "from the engine's own position",
-      exitPlan: "Stop first, then TP1, TP2, TP3. " + trailing + ".", executions: [`${when(p.openedAt)} · opened ${p.qty} @ ${p.entry}`, ...p.targets.filter((t) => t.hit).map((t) => t.label + " filled at " + t.price)], orders: [],
+      exitPlan: "TPSL once armed, otherwise TP1, TP2, TP3. No stop loss. " + trailing + ".", executions: [`${when(p.openedAt)} · opened ${p.qty} @ ${p.entry}`, ...p.targets.filter((t) => t.hit).map((t) => t.label + " filled at " + t.price)], orders: [],
       attention: mark === null ? ["No current price"] : [], monitored: "Managed by the signal engine cycle", canClose: true, canPartial: true,
     };
   }));
@@ -214,13 +217,13 @@ export async function aotiPositions(env: any): Promise<OpenPosition[]> {
   return found.map((r) => {
     const p = JSON.parse(r.payload_json || "{}"), entry = Number(r.entry_price), mark = positive(r.last_price), notional = Number(r.notional_usd) * Number(r.remaining_pct) / 100;
     const pnl = mark === null || !entry ? null : notional * ((mark - entry) / entry);
-    const trailing = p.takeProfit2xDone && p.takeProfit4xDone ? "Trailing active: 25% below the high" : "Trailing starts after the 2x and 4x take profits";
+    const armed = p.tpsl?.stop ?? null, trailing = p.takeProfit2xDone && p.takeProfit4xDone ? "Trailing active: 25% below the high" : armed ? "Exits at " + +armed.toPrecision(8) : "Not armed: not far enough in profit";
     return {
       key: "aoti:" + r.id, id: String(r.id), book: "aoti" as const, venue: "Token paper (" + r.chain + ")", symbol: r.symbol, side: "long" as const, size: Number(r.quantity) * Number(r.remaining_pct) / 100, entry, mark, pnl,
-      pnlPct: pnl === null || !notional ? null : (pnl / notional) * 100, leverage: 1, margin: notional, openedAt: Number(r.opened_at), stop: entry * 0.88, target: null,
-      tpsl: { state: "active" as const, summary: "TPSL rules active in the token engine", trailing, lines: ["Stop at 12% below entry", "Take 40% at 2x, 30% at 4x", "Trail the rest 25% below the high", "Time exit after 25 minutes"] },
+      pnlPct: pnl === null || !notional ? null : (pnl / notional) * 100, leverage: 1, margin: notional, openedAt: Number(r.opened_at), stop: armed, target: null,
+      tpsl: { state: armed ? "active" as const : "waiting" as const, summary: armed ? "TPSL armed in the token engine" : "TPSL waiting for enough profit", trailing, lines: ["TPSL trails 10% once past costs; no stop loss", "Take 40% at 2x, 30% at 4x", "Trail the rest 25% below the high", "Time exit after 25 minutes"] },
       strategy: "AOTI opportunity", agent: "AOTI engine", entryReason: "Passed the AOTI market and security gates.", attribution: "from the engine's own position",
-      exitPlan: "Stop, staged take profits, trailing runner or 25-minute time exit.", executions: [`${when(Number(r.opened_at))} · opened ${r.quantity} @ ${entry}`], orders: [], attention: mark === null ? ["No current price"] : [],
+      exitPlan: "Trailing profit stop, staged take profits, trailing runner or 25-minute time exit. No stop loss.", executions: [`${when(Number(r.opened_at))} · opened ${r.quantity} @ ${entry}`], orders: [], attention: mark === null ? ["No current price"] : [],
       monitored: "Managed by the token engine cycle", canClose: true, canPartial: false, closeNote: "This engine only supports a full close.",
     };
   });

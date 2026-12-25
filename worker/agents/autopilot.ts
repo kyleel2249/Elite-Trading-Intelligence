@@ -77,6 +77,8 @@ export function readAutopilotConfig(env: AgentAutopilotEnv): AutopilotConfig {
   };
 }
 
+const ASSUMED_RISK_FRACTION = 0.02;
+
 function accountFromLedger(ledger: any, symbol: string, now: number) {
   const cash = Number(ledger.cash), start = Number(ledger.startingBalance);
   if (!Number.isFinite(cash) || !Number.isFinite(start) || start <= 0) return null;
@@ -87,11 +89,11 @@ function accountFromLedger(ledger: any, symbol: string, now: number) {
   const points = (ledger.curve ?? []).filter((p: any) => Number(p.t) >= midnight && Number(p.equity) > 0);
   const dayStart = points.length ? Number(points[0].equity) : start;
   const peak = Math.max(start, ...(ledger.curve ?? []).map((p: any) => Number(p.equity) || 0));
-  let openRiskUsd = 0, unknownStop = false;
+  let openRiskUsd = 0;
+  const unknownStop = false;
   for (const p of positions) {
-    const stop = Number(p.levels?.stop);
-    if (!(stop > 0) || !(p.avgEntry > stop)) unknownStop = true;
-    else openRiskUsd += Math.max(0, (p.avgEntry - stop) * p.qty);
+    // No stop loss is held (TPSL only), so an open position counts an assumed share of its cost as risk.
+    openRiskUsd += Math.max(0, Number(p.avgEntry || 0) * Number(p.qty || 0)) * ASSUMED_RISK_FRACTION;
   }
   return {
     equityUsd: equity, availableUsd: Math.max(0, cash),
@@ -193,7 +195,6 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   }
   const livePositions = liveState.positions.filter((p: any) => Number(p.total ?? p.size ?? p.available ?? 0) > 0);
   const livePositionSymbols = new Set(livePositions.map((p: any) => String(p.symbol ?? "").toUpperCase()));
-  const liveUnknownOpenRisk = livePositions.some((p: any) => !(Number(p.stopLossPrice ?? p.stopLoss ?? p.presetStopLossPrice ?? p.stopLossPx ?? 0) > 0));
   const liveOrderSymbols = new Set(liveState.orders.filter((o: any) => Number(o.leavesQty ?? o.qty ?? 0) > 0).map((o: any) => String(o.symbol ?? "").toUpperCase()));
   const liveActiveSymbols = new Set([...livePositionSymbols, ...liveOrderSymbols]);
   const slot = autopilotSlot(style, now);
@@ -316,7 +317,6 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         continue;
       }
       if (liveMode) {
-        if (liveUnknownOpenRisk) { recordOutcome({ symbol, status: "blocked", reason: "existing_live_position_missing_protective_stop", council: councilSummary, strategies: strategyResults }); continue; }
         const liveLock = "agent-autopilot:live-lock:" + symbol;
         if (await env.ETI_EXECUTION_LOG.get(liveLock)) { recordOutcome({ symbol, status: "skipped", reason: "live_symbol_lock_active" }); continue; }
         await env.ETI_EXECUTION_LOG.put(liveLock, clientOrderId, { expirationTtl: 55 });
@@ -334,7 +334,6 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         if (!account) { recordOutcome({ symbol, status: "blocked", reason: "paper_account_unavailable", council: councilSummary, strategies: strategyResults }); continue; }
         if (activeOrders.some((o: any) => o.symbol === symbol)) { recordOutcome({ symbol, status: "skipped", reason: "active_order_already_exists", council: councilSummary, strategies: strategyResults }); continue; }
         if (account.positionQuantity > 0) { recordOutcome({ symbol, status: "skipped", reason: "portfolio_position_already_open" }); continue; }
-        if (paperExpectedAction === "BUY" && account.unknownOpenRisk) { recordOutcome({ symbol, status: "blocked", reason: "existing_position_has_no_protective_stop", council: councilSummary, strategies: strategyResults }); continue; }
         if (paperExpectedAction === "BUY" && activePositions.length + pendingEntryCount + submitted >= maxPositions) { recordOutcome({ symbol, status: "skipped", reason: "max_open_positions", council: councilSummary, strategies: strategyResults }); continue; }
       }
       const executeBody = { ...body, execution: liveMode ? {

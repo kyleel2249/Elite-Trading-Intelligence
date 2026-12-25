@@ -123,7 +123,7 @@ function signal(){
  $('sd').textContent='Analysing…';
  return get('/api/omnisignal?symbol='+encodeURIComponent($('sym').value)+'&strategy=intraday').then(function(d){
   var p=d.plan||d,dec=String(p.decision||d.decision||'UNAVAILABLE'),t=$('sd');t.textContent=dec==='BUY'?'BUY SETUP (analysis)':dec==='SELL'?'SELL SETUP (analysis, spot cannot short)':dec==='NO_TRADE'?'NO TRADE':dec.replace(/_/g,' ');t.className='t '+(dec==='BUY'?'ok':dec==='SELL'?'bad':'warn');
-  var dl=$('sl');dl.textContent='';var rows=[['Asset',$('sym').value],['Entry zone',p.entryZone?num(p.entryZone[0])+' — '+num(p.entryZone[1]):'—'],['Stop-loss',p.stopLoss!=null?num(p.stopLoss):'—'],['Take-profit',(p.takeProfits&&p.takeProfits[0]&&p.takeProfits[0].price!=null)?num(p.takeProfits[0].price):'—'],['Evidence score',p.confidence!=null?num(p.confidence,0)+' / 100':'—']];
+  var dl=$('sl');dl.textContent='';var rows=[['Asset',$('sym').value],['Entry zone',p.entryZone?num(p.entryZone[0])+' — '+num(p.entryZone[1]):'—'],['Invalidation (not an order)',p.stopLoss!=null?num(p.stopLoss):'—'],['Take-profit',(p.takeProfits&&p.takeProfits[0]&&p.takeProfits[0].price!=null)?num(p.takeProfits[0].price):'—'],['Evidence score',p.confidence!=null?num(p.confidence,0)+' / 100':'—']];
   rows.forEach(function(r){dl.appendChild(el('dt',r[0]));dl.appendChild(el('dd',r[1]))});$('sc').style.width=Math.max(0,Math.min(100,Number(p.confidence)||0))+'%';
   $('sn').textContent=(p.reasons&&p.reasons[0])?String(p.reasons[0]):(d.error||'')+' The score ranks setups; it is not a probability of profit.';
  }).catch(function(e){$('sd').textContent='Signal unavailable';$('sd').className='t warn';$('sl').textContent='';$('sn').textContent=e.message});

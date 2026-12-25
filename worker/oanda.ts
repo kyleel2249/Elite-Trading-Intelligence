@@ -1,3 +1,4 @@
+import { beyondFloor, tpslConfig } from "./trade-desk/tpsl.ts";
 import { unresolvedUnknown, unknownMessage } from "./trade-desk/unknown.ts";
 /**
  * OANDA v20 live adapter for account-listed FX and CFD instruments (metals, energy and indices).
@@ -67,6 +68,12 @@ export async function oandaOpenTrades(env:OandaEnv,deps:OandaDeps={}):Promise<{t
 }
 export const oandaApi=(env:OandaEnv,path:string,init:RequestInit={},deps:OandaDeps={}):Promise<any>=>request(env,path,init,deps);
 /** Reduce or close one trade. Its take-profit and stop-loss orders stay attached to what remains. */
+/** Attach a trailing stop, or cancel a stop loss (`stopLoss: null`), on one open trade. */
+export async function setOandaTradeOrders(env:OandaEnv,tradeId:string,patch:Record<string,unknown>,deps:OandaDeps={}):Promise<boolean>{
+ const id=encodeURIComponent(env.OANDA_ACCOUNT_ID??"");
+ await request(env,`/v3/accounts/${id}/trades/${encodeURIComponent(tradeId)}/orders`,{method:"PUT",body:JSON.stringify(patch)},deps);
+ return true;
+}
 export async function closeOandaTrade(env:OandaEnv,tradeId:string,fraction:number,deps:OandaDeps={}){
  const id=encodeURIComponent(env.OANDA_ACCOUNT_ID??""),path=`/v3/accounts/${id}/trades/${encodeURIComponent(tradeId)}`;
  let units="ALL";
@@ -102,7 +109,6 @@ export async function placeOandaLiveOrder(env:OandaEnv,body:any,deps:OandaDeps={
  if(!env.OANDA_API_TOKEN||!env.OANDA_ACCOUNT_ID||!kv)return respond({ok:false,error:"oanda_credentials_or_audit_missing",broker_contacted:false},503);
  if(!isOandaInstrumentCode(instrument)||!["buy","sell"].includes(side)||!["limit","market"].includes(type)||!(qty>0)||!/^eti[a-f0-9]{8,32}$/i.test(oid)||body?.riskConfirmed!==true||!(reference>0))return respond({ok:false,error:"invalid_oanda_order"},400);
  if(type==="limit"&&!(price>0))return respond({ok:false,error:"invalid_limit_price"},400);
- const stop=num(body?.plan?.stop);if(body?.tradeSide!=="close"&&!(stop>0))return respond({ok:false,error:"protective_stop_required"},400);
  const source=body?.executionSource;if(!source||!["manual_user","strategy","system","automation"].includes(source.actorType)||typeof source.actorId!=="string"||!source.actorId.trim()||typeof source.sourceName!=="string"||!source.sourceName.trim())return respond({ok:false,error:"execution_source_required"},400);
  const stamp=num(body?.referencePriceTimestamp),stampMs=stamp<1e12?stamp*1000:stamp;
  if(!(stampMs>0&&stampMs<=now&&now-stampMs<=30000))return respond({ok:false,error:"market_data_stale",broker_contacted:false},409);
@@ -142,11 +148,9 @@ export async function placeOandaLiveOrder(env:OandaEnv,body:any,deps:OandaDeps={
   }
  }catch(e){return respond({ok:false,error:"oanda_open_exposure_check_failed",message:e instanceof Error?e.message:"open exposure check failed",broker_contacted:false},503);}
  const closing=body?.tradeSide==="close";
+ // TPSL only: no stop loss is attached. A take profit is optional and sent only when it is past breakeven plus charges.
  const target=num(body?.plan?.tp1);
- if(!closing){
-  if(!(stop>0&&target>0))return respond({ok:false,error:"protective_levels_required",broker_contacted:false},400);
-  if(side==="buy"?(stop>=reference||target<=reference):(stop<=reference||target>=reference))return respond({ok:false,error:"invalid_protective_level_direction",broker_contacted:false},400);
- }
+ if(!closing&&target>0&&(side==="buy"?target<=reference:target>=reference))return respond({ok:false,error:"invalid_take_profit_direction",broker_contacted:false},400);
  if(await kv.get("exec:live:id:"+oid))return respond({ok:false,error:"duplicate_client_order_id"},409);
  if(!closing){const stuck=await unresolvedUnknown(kv,"oanda");if(stuck)return respond({ok:false,error:"execution_unknown_pending",message:unknownMessage(stuck)},409);}
  await kv.put("exec:live:id:"+oid,"pending",{expirationTtl:90*86400});
@@ -163,7 +167,7 @@ export async function placeOandaLiveOrder(env:OandaEnv,body:any,deps:OandaDeps={
    fill=sent.longOrderFillTransaction??sent.shortOrderFillTransaction??null;
    created=sent.longOrderCreateTransaction??sent.shortOrderCreateTransaction??null;
   }else{
-   const order:any={type:type==="market"?"MARKET":"LIMIT",instrument,units:signedUnits,timeInForce:type==="market"?"FOK":"GTC",positionFill:"DEFAULT",clientExtensions:{id:oid},stopLossOnFill:{price:String(stop),timeInForce:"GTC"},takeProfitOnFill:{price:String(target),timeInForce:"GTC"}};
+   const order:any={type:type==="market"?"MARKET":"LIMIT",instrument,units:signedUnits,timeInForce:type==="market"?"FOK":"GTC",positionFill:"DEFAULT",clientExtensions:{id:oid},...(target>0&&beyondFloor(target,reference,side==="buy"?"long":"short",tpslConfig(env))?{takeProfitOnFill:{price:String(target),timeInForce:"GTC"}}:{})};
    if(type==="limit")order.price=String(price);
    sent=await request(env,`/v3/accounts/${account}/orders`,{method:"POST",body:json({order})},deps);
    fill=sent.orderFillTransaction??null;created=sent.orderCreateTransaction??null;

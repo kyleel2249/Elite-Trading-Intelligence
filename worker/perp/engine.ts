@@ -1,11 +1,14 @@
 /**
  * Perpetual-futures engine for ETI INTERNAL PAPER (perp_paper): ETI simulates the venue.
  *  - Market orders fill at the live Binance USDT-M price +/- slippage as taker. Limit orders rest and fill as maker when a closed 1m bar trades
- *    through them. Stop orders (stop-market) trigger when a bar touches them and fill with slippage; a bar that gaps through fills at the open.
- *  - Within one bar the order is: liquidation, then stops, then limits (the conservative assumption).
+ *    through them. Stop orders (stop-market) are entry orders only: they trigger when a bar
+ *    touches them and fill with slippage; a bar that gaps through fills at the open. No stop loss exists.
+ *  - Open positions exit through TPSL (trailing profit stop loss), which arms only in profit beyond breakeven and all charges.
+ *  - Within one bar the order is: liquidation, then TPSL, then entry stops, then limits (the conservative assumption).
  *  - Isolated margin, one-way mode, configurable maintenance rate. Funding is not simulated; fees are the configured taker/maker rates.
  * The testnet environment lives in testnet.ts and records only what the exchange reported.
  */
+import { advanceTrail, tpslConfig, type Trail } from "../trade-desk/tpsl.ts";
 import { loadMinuteBars } from "../algo/market-inputs.ts";
 import type { Kline } from "../market.ts";
 import { PortfolioStore, openStore, type KVL } from "../portfolio/store.ts";
@@ -96,6 +99,7 @@ export async function placePaper(env: PerpEnv, deps: PerpDeps, inp: PerpOrderInp
   if (inp.reduceOnly && p && inp.qty > p.qty + 1e-12) return refuse("reduce_only_rejected", "Reduce-only quantity " + inp.qty + " exceeds the open position (" + p.qty + ").");
   if (!inp.reduceOnly && p && p.side === dir && p.leverage !== inp.leverage) return refuse("leverage_conflict", "You hold a " + p.side + " " + inp.symbol + " position at " + p.leverage + "x. Use " + p.leverage + "x to add to it, or close it first to change leverage.");
   if (!inp.reduceOnly && est.notional !== null && est.notional < cfg.minNotional) return refuse("below_min_notional", "Order value " + est.notional.toFixed(2) + " USDT is below the minimum " + cfg.minNotional + " USDT.");
+  if (inp.type === "stop" && (inp.reduceOnly || (p && p.side !== dir))) return refuse("stop_loss_removed", "Stop-loss orders are not used. Open positions are protected by TPSL once they are in profit; close manually to exit earlier.");
   if (inp.type === "stop" && (inp.side === "sell" ? px <= inp.stopPrice! : px >= inp.stopPrice!)) return refuse("stop_would_trigger_immediately", "A " + (inp.side === "sell" ? "sell" : "buy") + " stop must be " + (inp.side === "sell" ? "below" : "above") + " the current price (" + px + ").");
   if (est.margin !== null && est.fee !== null && est.margin + est.fee > (est.available ?? 0) + 1e-9) return refuse("insufficient_margin", "Needs " + (est.margin + est.fee).toFixed(2) + " USDT of margin and fees, available " + (est.available ?? 0).toFixed(2) + " USDT.");
   const evSub: PerpEvent = { id: ID.sub + orderId, at, t: "submitted", orderId, clientOrderId: inp.clientOrderId, symbol: inp.symbol, side: inp.side, type: inp.type, qty: inp.qty, limitPrice: inp.limitPrice ?? null, stopPrice: inp.stopPrice ?? null, reduceOnly: inp.reduceOnly, leverage: inp.leverage, refPrice: px, venue: "eti_paper_futures", source: inp.source ?? "dashboard" };
@@ -118,7 +122,7 @@ export async function cancelPaper(env: PerpEnv, orderId: string, now: number) {
 
 /** Walk closed 1m bars since each symbol's cursor: liquidations, stops, then limits. Safe to call repeatedly. */
 export async function matchPaper(env: PerpEnv, deps: PerpDeps = {}, now = (deps.now ?? Date.now)()) {
-  const st = perpStore(env, "perp_paper"), cfg = perpConfig(env), out = { symbols: 0, fills: 0, cancelled: 0, liquidations: 0, idle: true };
+  const st = perpStore(env, "perp_paper"), cfg = perpConfig(env), trailCfg = tpslConfig(env), out = { symbols: 0, fills: 0, cancelled: 0, liquidations: 0, idle: true };
   const first = await perpLedger(st, "perp_paper"); if (!first.events.length) return out;
   const evs = [...first.events]; let L: Ledger = first.ledger;
   const apply = async (ev: PerpEvent) => { ev = { ...ev, at: nextAt(evs, ev.at) }; if (await append(st, ev)) { evs.push(ev); L = fold("perp_paper", evs); return true; } return false; };
@@ -138,9 +142,26 @@ export async function matchPaper(env: PerpEnv, deps: PerpDeps = {}, now = (deps.
         await apply({ id: ID.acc + id, at: close, t: "accepted", orderId: id, brokerOrderId: id, status: "open" });
         if (await apply({ id: ID.fill + id + "-1", at: close, t: "fill", orderId: id, fillId: "1", qty: p.qty, price: p.liqPrice, fee: 0, liquidity: "taker", verified: true, origin: "liquidation" })) { out.liquidations++; out.fills++; }
       }
+      // 2. TPSL. Its level comes only from earlier bars, so one bar cannot arm and trigger it.
+      const held = L.positions[symbol];
+      if (held && openT >= held.updatedAt && held.qty > 1e-12) {
+        const key = "tpsl:perp:" + symbol + ":" + held.openedAt, trail = await st.kvGet<Trail | null>(key, null), long = held.side === "long";
+        if (trail?.stop && trail.entry === held.avgEntry && (long ? low <= trail.stop : high >= trail.stop)) {
+          const id = "tpsl-" + symbol + "-" + close, side: Side = long ? "sell" : "buy";
+          const price = long ? Math.min(open, trail.stop) * (1 - cfg.slipBps / 1e4) : Math.max(open, trail.stop) * (1 + cfg.slipBps / 1e4);
+          await apply({ id: ID.sub + id, at: close, t: "submitted", orderId: id, clientOrderId: id, symbol, side, type: "market", qty: held.qty, reduceOnly: true, leverage: held.leverage, venue: "eti_paper_futures", reason: "trailing_profit_stop", source: "engine" });
+          await apply({ id: ID.acc + id, at: close, t: "accepted", orderId: id, brokerOrderId: id, status: "open" });
+          if (await apply({ id: ID.fill + id + "-1", at: close, t: "fill", orderId: id, fillId: "1", qty: held.qty, price, fee: price * held.qty * cfg.takerBps / 1e4, liquidity: "taker", verified: true, origin: "internal_sim" })) out.fills++;
+        } else {
+          const next = advanceTrail(trail, held.avgEntry, held.side, long ? high : low, trailCfg);
+          if (next.stop !== trail?.stop || next.best !== trail?.best) await st.kvPut(key, next, 60 * 60 * 24 * 90);
+        }
+      }
       const active = Object.values(L.orders).filter(o => isActive(o) && o.symbol === symbol && o.createdAt <= openT).sort((a, b) => a.createdAt - b.createdAt);
       const fillOrder = async (o: Order, price: number, liquidity: "maker" | "taker") => {
         const cur = L.positions[symbol], dir = dirOf(o.side);
+        // A resting stop that would reduce a position is a stop loss: cancel it instead of filling.
+        if (o.type === "stop" && (o.reduceOnly || (cur && cur.side !== dir))) { if (await apply({ id: ID.end + o.orderId, at: close, t: "cancelled", orderId: o.orderId, reason: "stop_loss_removed" })) out.cancelled++; return; }
         if (o.reduceOnly && (!cur || cur.side === dir)) { if (await apply({ id: ID.end + o.orderId, at: close, t: "cancelled", orderId: o.orderId, reason: "reduce_only_no_position" })) out.cancelled++; return; }
         const qty = o.reduceOnly && cur ? Math.min(remainingQty(o), cur.qty) : remainingQty(o);
         if (!o.reduceOnly) {
@@ -150,12 +171,12 @@ export async function matchPaper(env: PerpEnv, deps: PerpDeps = {}, now = (deps.
         }
         if (await apply({ id: ID.fill + o.orderId + "-" + close, at: close, t: "fill", orderId: o.orderId, fillId: String(close), qty, price, fee: price * qty * (liquidity === "maker" ? cfg.makerBps : cfg.takerBps) / 1e4, liquidity, verified: true, origin: "internal_sim" })) out.fills++;
       };
-      for (const o of active.filter(x => x.type === "stop" && x.stopPrice)) {           // 2. stops
+      for (const o of active.filter(x => x.type === "stop" && x.stopPrice)) {           // 3. entry stops
         if (!isActive(L.orders[o.orderId])) continue;
         if (o.side === "sell" && low <= o.stopPrice!) await fillOrder(L.orders[o.orderId], Math.min(open, o.stopPrice!) * (1 - cfg.slipBps / 1e4), "taker");
         else if (o.side === "buy" && high >= o.stopPrice!) await fillOrder(L.orders[o.orderId], Math.max(open, o.stopPrice!) * (1 + cfg.slipBps / 1e4), "taker");
       }
-      for (const o of active.filter(x => x.type === "limit" && x.limitPrice)) {         // 3. limits (fill at the limit price, a conservative assumption)
+      for (const o of active.filter(x => x.type === "limit" && x.limitPrice)) {         // 4. limits (fill at the limit price, a conservative assumption)
         if (!isActive(L.orders[o.orderId])) continue;
         if ((o.side === "buy" && low <= o.limitPrice!) || (o.side === "sell" && high >= o.limitPrice!)) await fillOrder(L.orders[o.orderId], o.limitPrice!, "maker");
       }

@@ -10,6 +10,7 @@ import { withD1KvCompatibility } from "./storage/d1-kv.ts";
 import { INTELLIGENCE_CSS, INTELLIGENCE_HTML, INTELLIGENCE_JS } from "./trade-desk/intelligence-ui.ts";
 import { REPORTS_HTML, REPORTS_JS } from "./trade-desk/reports-ui.ts";
 import { NOTIFY_JS } from "./trade-desk/notifications-ui.ts";
+import { enforceLiveTpsl } from "./trade-desk/tpsl-live.ts";
 import { collectAlerts, commandCentre, tradeIntelligence, tradeNotifications, tradeReport } from "./trade-desk/command.ts";
 import { sessionsTick, syncSession } from "./trade-desk/sessions.ts";
 import { COMMAND_CSS, COMMAND_JS } from "./trade-desk/command-ui.ts";
@@ -141,6 +142,8 @@ export default {
     const style = styleForCron(event.cron), kv = full(env).ETI_EXECUTION_LOG;
     if (!style || !kv) return main.scheduled(event, env, ctx);
     if (event.cron === "* * * * *") ctx.waitUntil(collectAlerts(full(env)));
+    // TPSL only: every live position gets its trailing profit stop, and stop-loss orders are removed.
+    if (event.cron === "* * * * *") ctx.waitUntil(enforceLiveTpsl(full(env)).catch(() => undefined));
     if (event.cron === "* * * * *") ctx.waitUntil(sessionsTick(full(env)).catch((e) => console.error("session", e instanceof Error ? e.message : e)));
     const off = { ...env, ETI_AGENT_AUTOPILOT_ENABLED: "false" };
     let control = null;

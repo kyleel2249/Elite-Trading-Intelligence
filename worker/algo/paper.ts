@@ -2,6 +2,7 @@
 // withdrawal, transfer or funding concept. Every order passes the in-process safeguards below before it opens
 // (kill switch, idempotency, valid plan and price, position/loss limits, quantity cap, simulated free-cash check).
 // There is no external risk service. It cannot grant itself permissions.
+import { advanceTrail, beyondFloor, tpslConfig, type Trail } from "../trade-desk/tpsl.ts";
 import { manageStop, type TradeLevels } from "./levels.ts";
 import type { OmnisignalResult } from "./omnisignal.ts";
 import type { ClosedTrade } from "./performance.ts";
@@ -24,6 +25,8 @@ export const DEFAULT_PAPER_CONFIG: PaperConfig = { startingEquity: 10_000, feeRa
 
 export interface PaperPosition {
   clientOrderId: string; symbol: string; direction: 1 | -1; qty: number; remainingQty: number; entry: number; stop: number; initialStop: number;
+  /** Trailing profit stop. `stop` and `initialStop` are only the planned distance used to size the trade; they never close it. */
+  tpsl?: Trail | null;
   targets: { label: "TP1" | "TP2" | "TP3"; price: number; fraction: number; hit: boolean }[]; hitTargets: number; highWater: number; trailDistance: number;
   realizedPnl: number; fees: number; slippage: number; openedAt: number; /** Close time of the last bar already applied via processBars (prevents double-processing). */ lastBarTs?: number; exitValue?: number; engine: ClosedTrade["engine"]; confidence: number; regime?: string; riskAmount: number;
 }
@@ -47,7 +50,7 @@ export class KVPaperStore implements PaperStore {
   async audit(e: AuditEntry) { await this.kv.put(`${this.prefix}audit:${e.ts}:${Math.random().toString(36).slice(2, 8)}`, JSON.stringify(e), { expirationTtl: 90 * 86400 }); }
 }
 
-export type PaperEvent = { type: "REJECTED" | "OPENED" | "DUPLICATE" | "TP1" | "TP2" | "TP3" | "BREAKEVEN" | "STOP" | "CLOSED" | "KILL_SWITCH" | "HALTED"; symbol?: string; clientOrderId?: string; reasons?: string[]; price?: number; pnl?: number };
+export type PaperEvent = { type: "REJECTED" | "OPENED" | "DUPLICATE" | "TP1" | "TP2" | "TP3" | "BREAKEVEN" | "STOP" | "TPSL" | "CLOSED" | "KILL_SWITCH" | "HALTED"; symbol?: string; clientOrderId?: string; reasons?: string[]; price?: number; pnl?: number };
 const dayOf = (ts: number) => new Date(ts).toISOString().slice(0, 10);
 
 export class PaperEngine {
@@ -148,7 +151,7 @@ export class PaperEngine {
     return true;
   }
 
-  /** Advance a position with one completed or in-progress candle. Stop-first when stop and target are both touched in a bar. */
+  /** Advance a position with one completed or in-progress candle. An armed TPSL is checked before targets; there is no stop loss. */
   async onBar(symbol: string, bar: { ts: number; high: number; low: number; close: number }): Promise<PaperEvent[]> {
     const ev: PaperEvent[] = [], s = this.state, p = s.positions.find(x => x.symbol === symbol);
     if (!p) return ev;
@@ -164,21 +167,22 @@ export class PaperEngine {
       ev.push({ type: "CLOSED", symbol, clientOrderId: p.clientOrderId, pnl: p.realizedPnl });
       this.queue({ ts: bar.ts, type: "CLOSED", symbol, clientOrderId: p.clientOrderId, detail: { pnl: p.realizedPnl, fees: p.fees, slippage: p.slippage } });
     };
-    const stopHit = d > 0 ? bar.low <= p.stop : bar.high >= p.stop;
-    if (stopHit) { closeQty(p.remainingQty, p.stop, "STOP"); ev.push({ type: "STOP", symbol, clientOrderId: p.clientOrderId, price: p.stop }); finish(true); await this.persist(); return ev; }
+    const side = d > 0 ? "long" : "short", base = tpslConfig(this.cfg as any), cost = 200 * this.cfg.feeRate + 2 * this.cfg.slippageBps / 100;
+    const trailCfg = { ...base, costPct: Math.max(base.costPct, cost) }, level = p.tpsl?.stop;
+    // Only a level set on earlier bars can trigger, so a single bar never arms and exits at once.
+    if (level && (d > 0 ? bar.low <= level : bar.high >= level)) { closeQty(p.remainingQty, level, "TPSL"); ev.push({ type: "TPSL", symbol, clientOrderId: p.clientOrderId, price: level }); finish(false); await this.persist(); return ev; }
     for (const t of p.targets) {
       if (t.hit) continue;
       const hit = d > 0 ? bar.high >= t.price : bar.low <= t.price;
-      if (!hit) break;
+      if (!hit || !beyondFloor(t.price, p.entry, side, trailCfg)) break;
       const isLast = t.label === "TP3", q = isLast ? p.remainingQty : Math.min(p.remainingQty, p.qty * t.fraction);
       closeQty(q, t.price, t.label); t.hit = true; p.hitTargets++; ev.push({ type: t.label, symbol, clientOrderId: p.clientOrderId, price: t.price });
       if (p.remainingQty <= 1e-12) { finish(false); await this.persist(); return ev; }
     }
-    // Stops only ever tighten: break-even after TP1 (covering fees), ATR-style trailing after TP2.
-    const lv = { direction: d, entry: p.entry, trailDistance: p.trailDistance } as unknown as TradeLevels;
-    const before = p.stop, m = manageStop(lv, { stop: p.stop, hitTargets: p.hitTargets, highWater: p.highWater }, d > 0 ? bar.high : bar.low, p.entry * this.cfg.feeRate * 2);
-    p.stop = m.stop; p.highWater = m.highWater;
-    if (p.stop !== before && p.hitTargets >= 1 && before === p.initialStop) ev.push({ type: "BREAKEVEN", symbol, clientOrderId: p.clientOrderId, price: p.stop });
+    const before = p.tpsl?.stop;
+    p.tpsl = advanceTrail(p.tpsl, p.entry, side, d > 0 ? bar.high : bar.low, trailCfg);
+    p.highWater = p.tpsl.best;
+    if (!before && p.tpsl.stop) ev.push({ type: "BREAKEVEN", symbol, clientOrderId: p.clientOrderId, price: p.tpsl.stop });
     await this.persist();
     return ev;
   }

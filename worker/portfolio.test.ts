@@ -27,7 +27,7 @@ test("lifecycle: BUY -> fill -> holding -> partial SELLs -> realized P&L -> full
   assert.ok(r.ok && r.order.status === "filled" && r.order.filledQty === 1);
   let l = await L(env), p = l.positions.XAUUSDT;
   assert.equal(openOrders(l).length, 0, "a filled order is no longer open");
-  assert.equal(p.qty, 1); assert.equal(p.avgEntry, 50_000); assert.deepEqual(p.levels.tp, [52_000, 54_000, 56_000]); assert.equal(p.levels.stop, 49_000);
+  assert.equal(p.qty, 1); assert.equal(p.avgEntry, 50_000); assert.deepEqual(p.levels.tp, [52_000, 54_000, 56_000]); assert.equal(p.levels.stop, null, "a stop loss in a request is dropped");
   assert.equal(l.cash!, 100_000 - 50_000 - 50, "cash = start - cost - fee");
   // live unrealized from a mark price
   price = 52_000; clock += MIN;
@@ -59,7 +59,7 @@ test("orders are not holdings: a resting limit buy reserves cash but creates no 
   await matchInternal(env, deps(), clock); l = await L(env); assert.equal(Object.keys(l.positions).length, 0, "the bar before the order existed, and one that never touched the limit, do nothing");
   bars.push(bar(2, 49_300, 49_400, 48_900, 49_000)); clock = T0 + 4 * MIN;
   const m = await matchInternal(env, deps(), clock); assert.equal(m.fills, 1);
-  l = await L(env); assert.equal(l.positions.XAUUSDT.qty, 2); assert.equal(l.positions.XAUUSDT.avgEntry, 49_000); assert.equal(l.positions.XAUUSDT.levels.stop, 48_000, "plan stored with the pending order is applied on fill");
+  l = await L(env); assert.equal(l.positions.XAUUSDT.qty, 2); assert.equal(l.positions.XAUUSDT.avgEntry, 49_000); assert.deepEqual(l.positions.XAUUSDT.levels.tp, [50_000, 51_000, 52_000], "plan stored with the pending order is applied on fill");
   assert.equal(l.orders[Object.keys(l.orders)[0]].status, "filled");
   await matchInternal(env, deps(), clock); assert.equal((await L(env)).fills.length, 1, "matching is idempotent: a bar is never applied twice");
 });
@@ -72,10 +72,14 @@ test("automatic exits: TP1/TP2/TP3 scale out 40/30/30 and the stop wins when one
   bars.push(bar(2, 50_500, 52_100, 50_400, 52_000)); clock = T0 + 3 * MIN; await matchInternal(env, deps(), clock);
   l = await L(env); assert.equal(Object.keys(l.positions).length, 0, "TP2 and TP3 hit in one bar close the rest"); assert.equal(l.closed.length, 1); assert.equal(l.closed[0].result, "win");
   assert.equal(l.fills.filter(f => f.side === "sell").length, 3);
-  // stop first
-  reset(); const env2 = mk(); await placeInternal(env2, deps(), buy({ plan: { stop: 49_000, tp: [50_500, null, null] } }), clock);
-  bars = [bar(1, 50_000, 51_000, 48_000, 50_000)]; clock = T0 + 2 * MIN; await matchInternal(env2, deps(), clock);
-  const l2 = await L(env2); assert.equal(l2.closed.length, 1); assert.equal(l2.closed[0].result, "loss"); assert.ok(l2.closed[0].exitPrice <= 49_000 + 1e-9); assert.ok(l2.closed[0].net < 0);
+  // no stop loss: a deep fall keeps the position; once in profit the TPSL exits above breakeven
+  reset(); const env2 = mk(); await placeInternal(env2, deps(), buy({ plan: { stop: 49_000, tp: [null, null, null] } }), clock);
+  bars = [bar(1, 50_000, 50_050, 45_000, 46_000)]; clock = T0 + 2 * MIN; await matchInternal(env2, deps(), clock);
+  assert.equal((await L(env2)).closed.length, 0);
+  bars.push(bar(2, 50_000, 51_000, 49_900, 50_900)); clock = T0 + 3 * MIN; await matchInternal(env2, deps(), clock);
+  assert.equal((await L(env2)).closed.length, 0, "arming bar does not exit");
+  bars.push(bar(3, 50_900, 50_900, 50_000, 50_100)); clock = T0 + 4 * MIN; await matchInternal(env2, deps(), clock);
+  const l2 = await L(env2); assert.equal(l2.closed.length, 1); assert.equal(l2.closed[0].result, "win"); assert.ok(l2.closed[0].net > 0);
 });
 
 test("cancel frees reserved cash; rejects; duplicates; day and IOC expiry", async () => {
@@ -94,14 +98,10 @@ test("cancel frees reserved cash; rejects; duplicates; day and IOC expiry", asyn
   await matchInternal(env, deps(), day.ok ? day.order.expiresAt! + MIN : 0); assert.equal((await L(env)).orders[(day as any).order.orderId].status, "expired");
 });
 
-test("sell stop-loss orders rest and trigger; a sell above the market is refused, not faked", async () => {
+test("sell stop-loss orders are refused: TPSL is the only stop", async () => {
   reset(); const env = mk(); await placeInternal(env, deps(), buy({ qty: 1 }), clock);
-  const bad = await placeInternal(env, deps(), buy({ side: "sell", type: "stop", stopPrice: 51_000, qty: 1 }), clock); assert.ok(!bad.ok && bad.code === "stop_already_triggered");
-  const st = await placeInternal(env, deps(), buy({ side: "sell", type: "stop", stopPrice: 48_000, qty: 1 }), clock); assert.ok(st.ok && st.order.status === "open");
-  assert.equal((await placeInternal(env, deps(), buy({ side: "sell", qty: 0.5 }), clock)).ok, false, "quantity reserved by the resting stop cannot be sold twice");
-  bars = [bar(1, 49_000, 49_100, 47_500, 47_800)]; clock = T0 + 2 * MIN; await matchInternal(env, deps(), clock);
-  const l = await L(env); assert.equal(l.closed.length, 1); assert.ok(l.closed[0].exitPrice <= 48_000 && l.closed[0].net < 0);
-  assert.equal(await (async () => (await placeInternal(env, deps(), buy({ side: "buy", type: "stop", stopPrice: 1 }), clock)).ok)(), false, "buy stops are not supported");
+  const r = await placeInternal(env, deps(), buy({ side: "sell", type: "stop", stopPrice: 48_000, qty: 1 }), clock);
+  assert.ok(!r.ok && r.code === "stop_loss_removed"); assert.equal(Object.keys((await L(env)).positions).length, 1);
 });
 
 test("level validation", () => {
@@ -168,11 +168,11 @@ test("reconcile: internal self-check and exchange comparison flag differences in
   const none = await reconcile(mk(), deps(), "exchange_testnet", clock); assert.equal(none.ok, false); assert.match(none.problems[0], /credentials/);
 });
 
-test("setPlan updates levels of an open position, validated against the average entry", async () => {
-  reset(); const env = mk(); assert.equal((await setPlan(env, "internal_paper", "XAUUSDT", { stop: 1 }, clock)).ok, false);
-  await placeInternal(env, deps(), buy(), clock);
-  assert.equal((await setPlan(env, "internal_paper", "XAUUSDT", { stop: 51_000 }, clock + 1)).ok, false); const ok = await setPlan(env, "internal_paper", "XAUUSDT", { stop: 49_500, tp: [51_000, 52_000, 53_000] }, clock + 2); assert.ok(ok.ok);
-  assert.equal((await L(env)).positions.XAUUSDT.levels.stop, 49_500);
+test("setPlan updates take profits, validated against the average entry, and never stores a stop loss", async () => {
+  reset(); const env = mk(); await placeInternal(env, deps(), buy(), clock);
+  assert.equal((await setPlan(env, "internal_paper", "XAUUSDT", { tp: [49_000, null, null] }, clock + 1)).ok, false);
+  assert.ok((await setPlan(env, "internal_paper", "XAUUSDT", { stop: 49_500, tp: [51_000, 52_000, 53_000] }, clock + 2)).ok);
+  assert.equal((await L(env)).positions.XAUUSDT.levels.stop, null);
 });
 
 // ---------------- HTTP surface ----------------
@@ -230,9 +230,9 @@ test("API: legacy Binance testnet entries are retired and never reach the broker
 
 test("alerts: testnet levels are alert-only", async () => {
   reset(); const env = mk({ BINANCE_API_KEY: "bk", BINANCE_SECRET_KEY: "bs" }); const testnet = await sess(env, "testnet");
-  await recordExchangeOrder(env, { broker: "binance", clientOrderId: "bn-alert-0001", symbol: "XAUUSDT", side: "buy", type: "market", qty: 1, plan: { stop: 49_500, tp: [null, null, null] } }, { orderId: 1, status: "FILLED", executedQty: "1", cummulativeQuoteQty: "50000", fills: [{ price: "50000", qty: "1", commission: "0", commissionAsset: "USDT", tradeId: 1 }] }, true, clock);
+  await recordExchangeOrder(env, { broker: "binance", clientOrderId: "bn-alert-0001", symbol: "XAUUSDT", side: "buy", type: "market", qty: 1, plan: { tp: [49_000, null, null] } }, { orderId: 1, status: "FILLED", executedQty: "1", cummulativeQuoteQty: "50000", fills: [{ price: "50000", qty: "1", commission: "0", commissionAsset: "USDT", tradeId: 1 }] }, true, clock);
   price = 49_000; const s = (await api(env, "/api/portfolio/state?environment=exchange_testnet", { cookies: testnet })).body;
-  assert.equal(s.alerts[0].kind, "stop_level_reached"); assert.match(s.alerts[0].message, /manually/); assert.equal(s.closed.length, 0, "no exit is invented");
+  assert.equal(s.alerts[0].kind, "tp1_level_reached"); assert.match(s.alerts[0].message, /manually/); assert.equal(s.closed.length, 0, "no exit is invented");
 });
 
 test("cron cycle: idle streams cost one read; active streams are processed", async () => {

@@ -77,7 +77,7 @@ export function buildPortfolioManager(ledger: Ledger, now: number, overrides: Pa
   const cfg = { ...DEFAULTS, ...overrides };
   const starting = finite(ledger.startingBalance), cash = finite(ledger.cash);
   const positions = Object.values(ledger.positions ?? {});
-  let positionValue = 0, markStaleSymbols: string[] = [], openRiskUsd = 0, unknownStopSymbols: string[] = [];
+  let positionValue = 0, markStaleSymbols: string[] = [], openRiskUsd = 0;
   const venueExposure: Record<string, number> = {};
   for (const p of positions) {
     const mark = finite(ledger.marks?.[p.symbol]);
@@ -86,9 +86,8 @@ export function buildPortfolioManager(ledger: Ledger, now: number, overrides: Pa
     positionValue += value;
     const venue = String(p.venue || "unattributed").toLowerCase();
     venueExposure[venue] = (venueExposure[venue] || 0) + value;
-    const stop = finite(p.levels?.stop);
-    if (stop === null || stop <= 0 || stop >= p.avgEntry) unknownStopSymbols.push(p.symbol);
-    else openRiskUsd += Math.max(0, (p.avgEntry - stop) * p.qty);
+    // No stop loss is held (TPSL only): count an assumed share of cost as open risk.
+    openRiskUsd += Math.max(0, p.avgEntry * p.qty) * 0.02;
   }
   const equity = cash !== null && starting !== null ? cash + positionValue : null;
   const riskPct = equity && equity > 0 ? openRiskUsd / equity * 100 : null;
@@ -102,12 +101,11 @@ export function buildPortfolioManager(ledger: Ledger, now: number, overrides: Pa
   const warnings: string[] = [];
   if (equity === null || !(equity > 0)) warnings.push("portfolio_equity_unavailable");
   if (markStaleSymbols.length) warnings.push("stale_or_missing_position_marks");
-  if (unknownStopSymbols.length) warnings.push("open_positions_missing_valid_protective_stops");
   if (riskPct !== null && riskPct >= cfg.maxPortfolioRiskPct) warnings.push("portfolio_open_risk_limit_reached");
   if (exposurePct !== null && exposurePct >= cfg.maxDeploymentPct) warnings.push("portfolio_exposure_limit_reached");
   if (ledger.anomalies?.length) warnings.push("portfolio_ledger_contains_anomalies");
   const executionReady = equity !== null && equity > 0 && markStaleSymbols.length === 0 &&
-    unknownStopSymbols.length === 0 && (riskPct ?? Infinity) < cfg.maxPortfolioRiskPct &&
+    (riskPct ?? Infinity) < cfg.maxPortfolioRiskPct &&
     (exposurePct ?? Infinity) < cfg.maxDeploymentPct && !(ledger.anomalies?.length);
   const allocatedPct = strategies.reduce((s, x) => s + x.targetWeightPct, 0);
   return {
@@ -126,7 +124,7 @@ export function buildPortfolioManager(ledger: Ledger, now: number, overrides: Pa
       exposurePct: equity && equity > 0 ? exposureUsd / equity * 100 : null,
       scope: "selected_ledger_only",
     })).sort((a, b) => b.ledgerExposureUsd - a.ledgerExposureUsd),
-    controls: { executionReady, liveOrdersAllowed: false, leverageAllowed: false, automaticReallocation: false, warnings, staleMarkSymbols: markStaleSymbols, missingStopSymbols: [...new Set(unknownStopSymbols)] },
+    controls: { executionReady, liveOrdersAllowed: false, leverageAllowed: false, automaticReallocation: false, warnings, staleMarkSymbols: markStaleSymbols, missingStopSymbols: [] as string[] },
     limitations: [
       "Allocations are recommendations only; this endpoint never submits, modifies or cancels orders.",
       "Venue exposure is derived only from fills recorded in the selected ETI ledger. External Bybit or Bitget balances and positions are not inferred.",

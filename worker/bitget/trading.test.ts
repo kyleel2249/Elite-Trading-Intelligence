@@ -70,19 +70,21 @@ test("Bitget cross and isolated margin orders use the correct classic V2 endpoin
  }
 });
 
-test("Bitget futures rejects entries without exchange-attached protection",async()=>{
- const kv=store(),env={...baseEnv,ETI_EXECUTION_LOG:kv};let calls=0;
- const r=await placeBitgetLiveOrder(env,orderBody({bitgetMarket:"usdt-futures",referencePrice:100,quantity:1}),{now:()=>1700000000000,fetchImpl:(async()=>{calls++;return ok();}) as any});
- assert.equal(r.status,400);assert.equal((await r.json() as any).error,"protective_levels_required");assert.equal(calls,0);
+test("Bitget futures entries never carry a stop loss, and a take profit only when it is past breakeven and charges",async()=>{
+ for(const [plan,tp] of [[undefined,undefined],[{stop:90,tp1:110},"110"],[{tp1:100.1},undefined]] as const){
+  const kv=store(),env={...baseEnv,ETI_EXECUTION_LOG:kv};let order:any;
+  const r=await placeBitgetLiveOrder(env,orderBody({bitgetMarket:"usdt-futures",referencePrice:100,quantity:1,plan}),{now:()=>1700000000000,fetchImpl:(async(url:any,init:any)=>{if(String(url).includes("place-order"))order=JSON.parse(init.body);return ok();}) as any});
+  assert.equal(r.status,201);assert.equal(order.presetStopLossPrice,undefined);assert.equal(order.presetStopSurplusPrice,tp);
+ }
 });
 
-test("Bitget futures rejects stop-loss and take-profit levels on the wrong side of entry",async()=>{
+test("Bitget futures rejects a take profit on the wrong side of entry",async()=>{
  const kv=store(),env={...baseEnv,ETI_EXECUTION_LOG:kv};let calls=0;
  const fetchImpl=(async()=>{calls++;return ok();}) as any;
- const longBad=await placeBitgetLiveOrder(env,orderBody({bitgetMarket:"usdt-futures",referencePrice:100,quantity:1,plan:{stop:101,tp1:110}}),{now:()=>1700000000000,fetchImpl});
- assert.equal(longBad.status,400);assert.equal((await longBad.json() as any).error,"invalid_stop_loss_direction");
- const shortBad=await placeBitgetLiveOrder(env,orderBody({bitgetMarket:"usdt-futures",side:"sell",referencePrice:100,quantity:1,plan:{stop:90,tp1:80}}),{now:()=>1700000000000,fetchImpl});
- assert.equal(shortBad.status,400);assert.equal((await shortBad.json() as any).error,"invalid_stop_loss_direction");
+ for(const [side,tp1] of [["buy",90],["sell",110]] as const){
+  const r=await placeBitgetLiveOrder(env,orderBody({bitgetMarket:"usdt-futures",side,referencePrice:100,quantity:1,plan:{tp1}}),{now:()=>1700000000000,fetchImpl});
+  assert.equal(r.status,400);assert.equal((await r.json() as any).error,"invalid_take_profit_direction");
+ }
  assert.equal(calls,0);
 });
 

@@ -315,7 +315,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
   let plan: { stop: number | null; tp: (number | null)[] } | null = null;
   if (body?.plan && typeof body.plan === "object") {
     const n = (v: unknown) => (v === undefined || v === null || v === "" ? null : Number(v));
-    plan = { stop: n(body.plan.stop), tp: [n(body.plan.tp1), n(body.plan.tp2), n(body.plan.tp3)] };
+    plan = { stop: null, tp: [n(body.plan.tp1), n(body.plan.tp2), n(body.plan.tp3)] };
     if ([plan.stop, ...plan.tp].some((v) => v !== null && (!Number.isFinite(v) || (v as number) <= 0))) return refuse("validation", 400, "invalid_levels", ["Stop and take-profit levels must be positive numbers."]);
     if (side !== "buy") return refuse("validation", 400, "invalid_levels", ["Stop/take-profit levels apply to buy orders."]);
     if (plan.stop === null && plan.tp.every((v) => v === null)) plan = null;

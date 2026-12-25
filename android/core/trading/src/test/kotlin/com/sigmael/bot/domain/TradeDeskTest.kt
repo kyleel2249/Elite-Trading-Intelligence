@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TradeDeskTest {
-    private val live = OrderTicket("XAUUSDT", DeskMode.LIVE, true, false, 0.01, null, 90.0, 110.0)
+    private val live = OrderTicket("XAUUSDT", DeskMode.LIVE, true, false, 0.01, null, 110.0)
 
     @Test
     fun onlyGoldGbpAndEurPortfoliosAreAccepted() {
@@ -45,13 +45,12 @@ class TradeDeskTest {
         assertNull(TradeRules.agentFor("BTCUSDT", true))
     }
     @Test
-    fun liveOrdersNeedCorrectlyPlacedProtection() {
+    fun liveOrdersNeedNoStopLossAndTakeProfitIsOptional() {
         assertNull(TradeRules.problem(live, 100.0))
-        assertNotNull(TradeRules.problem(live.copy(stopLoss = null), 100.0))
-        assertNotNull(TradeRules.problem(live.copy(takeProfit = null), 100.0))
-        assertNotNull(TradeRules.problem(live.copy(stopLoss = 105.0), 100.0))
+        assertNull(TradeRules.problem(live.copy(takeProfit = null), 100.0))
+        assertNotNull(TradeRules.problem(live.copy(takeProfit = 90.0), 100.0))
         assertNotNull(TradeRules.problem(live.copy(buy = false), 100.0))
-        assertNull(TradeRules.problem(live.copy(buy = false, stopLoss = 110.0, takeProfit = 90.0), 100.0))
+        assertNull(TradeRules.problem(live.copy(buy = false, takeProfit = 90.0), 100.0))
     }
 
     @Test
@@ -62,7 +61,7 @@ class TradeDeskTest {
 
     @Test
     fun demoOrdersNeedOnlyQuantityAndLimitPrice() {
-        val demo = OrderTicket("GBPUSDUSDT", DeskMode.DEMO, true, false, 1.0, null, null, null)
+        val demo = OrderTicket("GBPUSDUSDT", DeskMode.DEMO, true, false, 1.0, null, null)
         assertNull(TradeRules.problem(demo))
         assertNotNull(TradeRules.problem(demo.copy(quantity = null)))
         assertNotNull(TradeRules.problem(demo.copy(limit = true)))

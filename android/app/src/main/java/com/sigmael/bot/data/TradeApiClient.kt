@@ -204,12 +204,7 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
     private suspend fun placeDemo(ticket: OrderTicket): String =
         io("No reply from the server. Check paper history before retrying.") {
             val body = orderBody(ticket).put("broker", "eti_paper")
-            if (ticket.buy && (ticket.stopLoss != null || ticket.takeProfit != null)) {
-                val plan = JSONObject()
-                ticket.stopLoss?.let { plan.put("stop", it) }
-                ticket.takeProfit?.let { plan.put("tp1", it) }
-                body.put("plan", plan)
-            }
+            if (ticket.buy && ticket.takeProfit != null) body.put("plan", JSONObject().put("tp1", ticket.takeProfit))
             var reply = request("/api/orders", body, cookie = session())
             if (reply.code == 401) { // refused before processing, so one resend with a fresh session is safe
                 paperCookie = null
@@ -233,7 +228,7 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
                 .put("tradeSide", "open")
                 .put("referencePrice", market)
                 .put("referencePriceTimestamp", System.currentTimeMillis())
-                .put("plan", JSONObject().put("stop", ticket.stopLoss).put("tp1", ticket.takeProfit))
+                .put("plan", JSONObject().put("tp1", ticket.takeProfit))
             val reply = request("/api/orders/live", body, readTimeoutMs = 60_000)
             if (!reply.ok) throw TradeException(reply.error())
             "Bitget accepted the live order (ID " + reply.json.optString("brokerOrderId", "unknown") + "). Confirm the fill in Bitget."

@@ -43,7 +43,7 @@ test("agent automation uses gated Bitget futures live execution with internal-pa
   assert.match(autopilot, /liveOrdersAllowed:\s*ready/);
   assert.match(autopilot, /getOpenOrders/);
   assert.match(autopilot, /getPositions/);
-  assert.match(autopilot, /existing_live_position_missing_protective_stop/);
+  assert.doesNotMatch(autopilot, /existing_live_position_missing_protective_stop/);
   assert.match(autopilot, /live_order_already_open/);
   const executableAutopilot = autopilot.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "");
   assert.doesNotMatch(executableAutopilot, /\/api\/orders\/live/);

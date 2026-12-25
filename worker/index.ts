@@ -209,7 +209,7 @@ small,.muted{color:#848e9c!important}
 <div class="execution-grid">
 <label>Venue<select id="orderBroker"><option value="eti_paper">ETI Internal Paper (automatic)</option><option value="alpaca">Alpaca paper (exchange testnet)</option><option value="binance">Binance testnet (exchange)</option><option value="bitget">Bitget Live (real funds)</option></select></label>
 <label>Symbol<input id="orderSymbol" value="BTCUSDT" maxlength="24" autocomplete="off" list="symbolList"><datalist id="symbolList"></datalist></label><label id="bitgetMarketWrap" style="display:none">Bitget product<select id="orderBitgetMarket"><option value="spot">Spot</option><option value="margin-crossed">Cross margin</option><option value="margin-isolated">Isolated margin</option><option value="usdt-futures">USDT futures</option><option value="usdc-futures">USDC futures</option><option value="coin-futures">Coin futures</option></select></label><label id="bitgetLeverageWrap" style="display:none">Bitget leverage (1–150x)<input id="orderBitgetLeverage" type="number" min="1" max="150" step="1" value="10"></label><label id="bitgetMarginModeWrap" style="display:none">Futures margin mode<select id="orderBitgetMarginMode"><option value="isolated">Isolated</option><option value="crossed">Cross</option></select></label><label id="bitgetLoanTypeWrap" style="display:none">Margin borrowing<select id="orderBitgetLoanType"><option value="normal">No auto-borrow</option><option value="autoLoan">Auto-borrow</option><option value="autoRepay">Auto-repay</option><option value="autoLoanAndRepay">Auto-borrow + repay</option></select></label>
-<label>Order type<select id="orderType"><option value="market">Market</option><option value="limit">Limit</option><option value="stop">Stop-loss (sell, Internal Paper)</option></select></label>
+<label>Order type<select id="orderType"><option value="market">Market</option><option value="limit">Limit</option><option value="stop">Stop-market entry (Perp Paper only)</option></select></label>
 <label>Quantity<input id="orderQuantity" type="number" min="0" step="any" placeholder="Enter quantity"></label>
 <label>Amount (<span id="orderQuote">USDT</span>)<input id="orderAmount" type="number" min="0" step="any" inputmode="decimal" placeholder="Enter amount to trade"><small id="orderAmountNote" class="mut" aria-live="polite">Type an amount and the quantity is filled in at the reference price.</small></label>
 <label id="limitPriceWrap" style="display:none">Limit price<input id="orderLimitPrice" type="number" min="0" step="any" placeholder="Enter limit price"></label>
@@ -431,7 +431,7 @@ function renderAdvancedLiveChart(){
  if(etiLiquidityFvg&&etiLiquidityFvg.latestSweep){const sw=etiLiquidityFvg.latestSweep,ts=Math.floor(Number(sw.time)/1000);if(candles.some(v=>Math.floor(Number(v[0])/1000)===ts))marks.push({time:ts,position:sw.direction==='BUY'?'belowBar':'aboveBar',color:'#d5a8ff',shape:'circle',text:(sw.side==='buy_side'?'BSL':'SSL')+' SWEEP'});}
  marks.sort((a,b)=>a.time-b.time);liveCandle.setMarkers(marks.slice(-100));
  livePriceLines.forEach(p=>{try{liveCandle.removePriceLine(p);}catch(e){}});livePriceLines=[];
- if(sigValid()&&sig.chart&&layers.levels){const L=sig.chart.levels,levels=[['ENTRY',L.entry,C.entry],['STOP',L.stopLoss,C.down]].concat((L.targets||[]).map((p,i)=>['TP'+(i+1),p,C.up]));levels.forEach(v=>{if(Number.isFinite(Number(v[1]))&&Number(v[1])>0)livePriceLines.push(liveCandle.createPriceLine({price:Number(v[1]),color:v[2],lineWidth:1,lineStyle:2,axisLabelVisible:true,title:v[0]}));});}
+ if(sigValid()&&sig.chart&&layers.levels){const L=sig.chart.levels,levels=[['ENTRY',L.entry,C.entry],['INVALIDATION',L.stopLoss,C.down]].concat((L.targets||[]).map((p,i)=>['TP'+(i+1),p,C.up]));levels.forEach(v=>{if(Number.isFinite(Number(v[1]))&&Number(v[1])>0)livePriceLines.push(liveCandle.createPriceLine({price:Number(v[1]),color:v[2],lineWidth:1,lineStyle:2,axisLabelVisible:true,title:v[0]}));});}
  chartLines.forEach(l=>{if(Number(l.price)>0)livePriceLines.push(liveCandle.createPriceLine({price:Number(l.price),color:l.color||'#f0c674',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:l.label||'ETI level'}));});
  if(etiLiquidityFvg){const lf=etiLiquidityFvg,add=(label,price,color,style=2)=>{const n=Number(price);if(Number.isFinite(n)&&n>0)livePriceLines.push(liveCandle.createPriceLine({price:n,color,lineWidth:1,lineStyle:style,axisLabelVisible:true,title:label}));};
  (lf.pools||[]).slice(0,8).forEach(p=>add((p.side==='buy_side'?'BSL':'SSL')+' · '+p.touches+' tests',p.price,p.side==='buy_side'?'#b58cff':'#56adff',2));
@@ -580,7 +580,7 @@ function drawDepth(){
  const mid=(bids[0][0]+asks[0][0])/2;x.strokeStyle='rgba(234,242,255,.45)';x.setLineDash([3,3]);x.lineWidth=1;x.beginPath();x.moveTo(px(mid),padT-6);x.lineTo(px(mid),h-padB);x.stroke();x.setLineDash([]);
  x.fillStyle=C.muted;x.textAlign='center';x.fillText('mid '+fp(mid),px(mid),h-6);x.textAlign='left';x.fillText(fp(lo),padL,h-6);x.textAlign='right';x.fillText(fp(hi),w-padR,h-6);x.textAlign='left';
  let txt='Visible book: bids '+fmt(bt)+' vs asks '+fmt(at)+' ('+(bt/at).toFixed(2)+'x). ';
- if(sigValid()){const L=sig.chart.levels,defs=[['ENTRY',L.entry,C.entry],['STOP',L.stopLoss,C.down]].concat(L.targets.map((p,i)=>['TP'+(i+1),p,C.up]));let lowSide=0,highSide=0;
+ if(sigValid()){const L=sig.chart.levels,defs=[['ENTRY',L.entry,C.entry],['INVALIDATION',L.stopLoss,C.down]].concat(L.targets.map((p,i)=>['TP'+(i+1),p,C.up]));let lowSide=0,highSide=0;
   defs.forEach(d=>{const p=d[1],pct=(p-mid)/mid*100,inside=p>=lo&&p<=hi;
    if(inside){x.strokeStyle=d[2];x.lineWidth=1.4;x.setLineDash([5,3]);x.beginPath();x.moveTo(px(p),padT-6);x.lineTo(px(p),h-padB);x.stroke();x.setLineDash([]);x.fillStyle=d[2];x.textAlign='center';x.fillText(d[0],px(p),padT-9);x.textAlign='left';}
    else if(p<lo){edgeTag(x,'◀ '+d[0]+' '+(pct>0?'+':'')+pct.toFixed(2)+'%',d[2],padL,padT+10+lowSide*16,false);lowSide++;}
@@ -616,7 +616,7 @@ function drawComponents(){const c=$('components'),r=resize(c),x=r.x,w=r.w,h=r.h;
 function drawLadder(){const c=$('ladder'),r=resize(c),x=r.x,w=r.w,h=r.h;x.clearRect(0,0,w,h);
  if(!sigValid()){x.fillStyle=C.muted;x.font=FONT;x.fillText(sig?'Matching candles…':'Awaiting engine…',12,24);return;}
  const L=sig.chart.levels,R=Math.abs(L.entry-L.stopLoss),now=candles.length?candles[candles.length-1][4]:L.entry;
- const levels=[{k:'TP3',p:L.targets[2],c:C.up,r:'+3R'},{k:'TP2',p:L.targets[1],c:C.up,r:'+2R'},{k:'TP1',p:L.targets[0],c:C.up,r:'+1R'},{k:'ENTRY',p:L.entry,c:C.entry,r:'0'},{k:'STOP',p:L.stopLoss,c:C.down,r:'-1R'}];
+ const levels=[{k:'TP3',p:L.targets[2],c:C.up,r:'+3R'},{k:'TP2',p:L.targets[1],c:C.up,r:'+2R'},{k:'TP1',p:L.targets[0],c:C.up,r:'+1R'},{k:'ENTRY',p:L.entry,c:C.entry,r:'0'},{k:'INVALID',p:L.stopLoss,c:C.down,r:'-1R'}];
  const all=levels.map(l=>l.p).concat([now]);let lo=Math.min.apply(null,all),hi=Math.max.apply(null,all);const pad=(hi-lo)*.08||1;lo-=pad;hi+=pad;
  const top=12,bot=h-28,py=p=>bot-(p-lo)/(hi-lo)*(bot-top),x0=62,x1=w-96;
  x.fillStyle='rgba(33,214,154,.09)';x.fillRect(x0,Math.min(py(L.entry),py(L.targets[2])),x1-x0,Math.abs(py(L.entry)-py(L.targets[2])));

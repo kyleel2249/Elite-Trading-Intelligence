@@ -15,7 +15,6 @@ data class OrderTicket(
     val limit: Boolean,
     val quantity: Double?,
     val limitPrice: Double?,
-    val stopLoss: Double?,
     val takeProfit: Double?
 ) {
     val side: String get() = if (buy) "buy" else "sell"
@@ -25,7 +24,7 @@ data class OrderTicket(
         append(if (mode == DeskMode.DEMO) "PAPER" else "LIVE").append(' ').append(side.uppercase()).append(' ').append(quantity).append(' ').append(symbol).append(' ').append(type)
         if (limit) append(" @ ").append(limitPrice)
         if (mode == DeskMode.LIVE || buy) {
-            stopLoss?.let { append(" · SL ").append(it) }
+            append(" · TPSL automatic")
             takeProfit?.let { append(" · TP ").append(it) }
         }
     }
@@ -82,15 +81,11 @@ object TradeRules {
         if (!isAllowedPortfolioSymbol(ticket.symbol)) return "Only Gold, GBP and EUR portfolios are enabled."
         if (ticket.quantity == null) return "Enter a quantity."
         if (ticket.limit && ticket.limitPrice == null) return "Enter a limit price."
-        if (ticket.mode == DeskMode.LIVE) {
-            val stop = ticket.stopLoss ?: return "Live orders need a stop loss."
-            val target = ticket.takeProfit ?: return "Live orders need a take profit."
-            if (marketPrice != null) {
-                val stopOk = if (ticket.buy) stop < marketPrice else stop > marketPrice
-                val targetOk = if (ticket.buy) target > marketPrice else target < marketPrice
-                if (!stopOk) return if (ticket.buy) "Stop loss must be below the market price." else "Stop loss must be above the market price."
-                if (!targetOk) return if (ticket.buy) "Take profit must be above the market price." else "Take profit must be below the market price."
-            }
+        // TPSL (trailing profit stop) is applied by the server. No stop loss is sent; a take profit is optional.
+        val target = ticket.takeProfit
+        if (ticket.mode == DeskMode.LIVE && target != null && marketPrice != null) {
+            if (ticket.buy && target <= marketPrice) return "Take profit must be above the market price."
+            if (!ticket.buy && target >= marketPrice) return "Take profit must be below the market price."
         }
         return null
     }

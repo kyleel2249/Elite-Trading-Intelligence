@@ -16,7 +16,7 @@ function summarize(d){
 var b=d.book||{},a=b.account||{},live=d.mode==="live",ps=b.positions||[],pend=(b.pending&&b.pending.orders)||[],agents=d.agents||{},c=agents.control,last=agents.last,team=(d.team&&d.team.agents)||[];
 if(b.locked)return [{tab:"Positions",title:"Account locked",head:"Unlock to see the system state",lines:[]}];
 var long=0,short=0;ps.forEach(function(p){var v=p.size*(p.mark||p.entry);if(p.side==="long")long+=v;else short+=v});
-var known=!(b.error&&!ps.length),bare=ps.filter(function(p){return !p.tpsl||p.tpsl.state!=="active"}).length,unsure=pend.filter(function(o){return o.status==="Execution unknown"}).length;
+var known=!(b.error&&!ps.length),bare=ps.filter(function(p){return !p.tpsl||p.tpsl.state!=="active"&&p.tpsl.state!=="waiting"}).length,unsure=pend.filter(function(o){return o.status==="Execution unknown"}).length;
 function who(s){return team.filter(function(x){return x.status===s})}
 var busy=team.filter(function(x){return x.status!=="Idle"}),outs=(last&&last.outcomes)||[],ex=b.executions||[];
 var states=ex.map(function(x){return state(x.status,live)}),n=function(re){return states.filter(function(s){return re.test(s)}).length};

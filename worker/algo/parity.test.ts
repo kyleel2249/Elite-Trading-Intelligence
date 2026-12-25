@@ -1,4 +1,4 @@
-// Parity: the backtest screen and the paper engine must manage the same trade identically (same stops, partials, break-even, trailing).
+// Paper engine exits under TPSL, over the scenarios the research screen is exercised with.
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { Kline } from "../market.ts";
@@ -17,7 +17,7 @@ function screenR(dir: 1 | -1, bars: Record<number, Bar>, n = 130): number {
   assert.equal(t.length, 1);
   return t[0].r;   // costs are zero, so net R == gross R
 }
-async function paperR(dir: 1 | -1, bars: Record<number, Bar>): Promise<number> {
+async function runPaper(dir: 1 | -1, bars: Record<number, Bar>) {
   const entry = 100, dist = 1, now = T0 + 61 * H;
   const px = (r: number) => entry + dir * dist * r;
   const plan: any = { symbol: "TESTUSDT", decision: dir > 0 ? "BUY" : "SELL", generatedAt: new Date(now).toISOString(), expiresAt: new Date(now + 10 * H).toISOString(), confidence: 70, reasons: [],
@@ -28,9 +28,7 @@ async function paperR(dir: 1 | -1, bars: Record<number, Bar>): Promise<number> {
   assert.equal(ev.type, "OPENED", JSON.stringify(ev));
   const list = Object.keys(bars).map(Number).sort((a, b) => a - b).map(i => ({ ts: T0 + i * H + H / 2, high: bars[i][1], low: bars[i][2], close: bars[i][3] }));
   await eng.processBars("TESTUSDT", list);
-  assert.equal(eng.state.closed.length, 1, "paper position should be closed by the script");
-  const c = eng.state.closed[0];
-  return c.pnl / c.riskAmount;
+  return eng;
 }
 
 const SCENARIOS: Record<string, [1 | -1, Record<number, Bar>]> = {
@@ -42,17 +40,12 @@ const SCENARIOS: Record<string, [1 | -1, Record<number, Bar>]> = {
   "short: all three targets": [-1, { 61: [100, 100.2, 98.7, 99], 62: [99, 99.2, 97.7, 98], 63: [98, 98.2, 96.4, 96.5] }],
   "short: TP1 then stopped at break-even": [-1, { 61: [100, 100.5, 98.7, 99], 62: [99.5, 100.1, 99.2, 99.9] }],
 };
+// The paper engine exits on TPSL only, so the research screen (which still models a stop loss) no longer mirrors it.
 for (const [name, [dir, bars]] of Object.entries(SCENARIOS)) {
-  test(`parity: ${name}`, async () => {
-    const a = screenR(dir, bars), b = await paperR(dir, bars);
-    assert.ok(Math.abs(a - b) < 1e-9, `screen ${a.toFixed(6)}R vs paper ${b.toFixed(6)}R`);
+  test(`paper engine never realises a loss: ${name}`, async () => {
+    screenR(dir, bars);
+    const eng = await runPaper(dir, bars);
+    for (const c of eng.state.closed) assert.ok(c.pnl > 0, "only profitable exits");
+    for (const p of eng.state.positions) assert.ok(p.realizedPnl >= 0);
   });
 }
-
-test("documented divergence: through a gap the screen fills at the gap price (conservative); the paper engine fills at the stop price", async () => {
-  const bars: Record<number, Bar> = { 61: [100, 100.3, 99.5, 100], 62: [97, 97.5, 96.5, 97] };
-  const screen = screenR(1, bars), paper = await paperR(1, bars);
-  assert.ok(Math.abs(screen - -3) < 1e-9, `screen ${screen}`);
-  assert.ok(Math.abs(paper - -1) < 1e-9, `paper ${paper}`);
-  assert.ok(screen < paper, "the screen must never be more optimistic than the paper engine on a gap");
-});

@@ -17,6 +17,8 @@ export function paperCycleAlerts(s: CycleSummary): AlertEvent[] {
     for (const t of it.events ?? []) {
       if (/^TP[123]$/.test(t)) out.push(ev({ ...base, type: "take_profit_hit", severity: "info", title: `${t} reached on ${it.symbol} (paper)`, detail: "A staged target filled in the paper simulation.", dedupeKey: `${t}:${k}` }));
       else if (t === "BREAKEVEN") out.push(ev({ ...base, type: "stop_activated", severity: "info", title: `Stop moved to break-even on ${it.symbol} (paper)`, detail: "After TP1 the stop tightened to cover costs.", dedupeKey: `be:${k}` }));
+      else if (t === "TPSL") out.push(ev({ ...base, type: "stop_activated", severity: "info", title: `TPSL exit on ${it.symbol} (paper)`, detail: "The trailing profit stop closed the paper position in profit.", dedupeKey: `tpsl:${k}` }));
+      else if (t === "TPSL") out.push(ev({ ...base, type: "stop_activated", severity: "info", title: `TPSL exit on ${it.symbol} (paper)`, detail: "The trailing profit stop closed the paper position in profit.", dedupeKey: `tpsl:${k}` }));
       else if (t === "STOP") out.push(ev({ ...base, type: "stop_loss_hit", severity: "warning", title: `Stop hit on ${it.symbol} (paper)`, detail: "The paper position was stopped out.", dedupeKey: `stop:${k}` }));
       else if (t === "CLOSED") out.push(ev({ ...base, type: "position_closed", severity: "info", title: `Paper position closed: ${it.symbol}`, detail: "See /api/paper/performance for the result.", dedupeKey: `closed:${k}` }));
       else if (t === "KILL_SWITCH") out.push(ev({ ...base, type: "kill_switch", severity: "critical", title: "Kill switch engaged", detail: `Raised while managing ${it.symbol}.`, dedupeKey: `ks:${k}` }));

@@ -5,6 +5,8 @@ import { unresolvedUnknown, unknownMessage } from "../trade-desk/unknown.ts";
  * the global kill switch to be off, a unique clientOid, and riskConfirmed=true.
  */
 import { bitgetCreds, bitgetSign, bitgetGetSigned, signedNow, hintFor } from "./api.ts";
+import { bitgetLimits, clampLeverage } from "./limits.ts";
+import { beyondFloor, tpslConfig } from "../trade-desk/tpsl.ts";
 import { readOperationalConfig, isMarketDataFresh } from "../operational-config.ts";
 import { isAllowedPortfolioSymbol, tradingAssignmentByAgentId } from "../agents/portfolio-config.ts";
 
@@ -22,7 +24,7 @@ export interface BitgetLiveEnv {
 }
 export interface BitgetLiveDeps { fetchImpl?: typeof fetch; now?:()=>number }
 type Sent = { ok:true; data:any } | { ok:false; definite:boolean; status:number; data:any };
-async function post(env:BitgetLiveEnv,path:string,payload:Record<string,unknown>,deps:BitgetLiveDeps):Promise<Sent>{
+export async function bitgetPost(env:BitgetLiveEnv,path:string,payload:Record<string,unknown>,deps:BitgetLiveDeps):Promise<Sent>{
   const c=bitgetCreds(env as any); if(!c.complete) return {ok:false,definite:true,status:503,data:{code:"credentials_missing",missing:c.missing}};
   const body=json(payload),ts=String(signedNow(deps));
   const sign=await bitgetSign(c.secret!,ts,"POST",path,"",body);
@@ -94,11 +96,12 @@ export async function placeBitgetLiveOrder(env:BitgetLiveEnv,body:any,deps:Bitge
   if(reduceOnly&&(!futures||tradeSide!=="close"))return response({ok:false,error:"invalid_reduce_only"},400);
   const quoteAmount=num(body?.quoteAmount);
   const referencePrice=num(body?.referencePrice);
-  const stopPrice=num(body?.plan?.stop), takeProfit=num(body?.plan?.tp1);
+  // TPSL (trailing profit stop) is the only stop: no stop loss is ever sent. A fixed take profit is optional and is
+  // attached only when it is past breakeven plus charges; the trailing order is placed once the fill price is known.
+  const takeProfit=num(body?.plan?.tp1);
   if(body?.plan&&!futures)return response({ok:false,error:"protective_levels_require_futures"},400);
-  if(futures&&(!(stopPrice>0)||!(takeProfit>0)))return response({ok:false,error:"protective_levels_required",message:"Every live futures entry must include an exchange-attached stop loss and take profit."},400);
-  if(Number.isFinite(stopPrice)&&stopPrice>0&&(!(referencePrice>0)||(side==="buy"?stopPrice>=referencePrice:stopPrice<=referencePrice)))return response({ok:false,error:"invalid_stop_loss_direction",message:"For a long order, stop loss must be below entry; for a short order, it must be above entry."},400);
   if(Number.isFinite(takeProfit)&&takeProfit>0&&(!(referencePrice>0)||(side==="buy"?takeProfit<=referencePrice:takeProfit>=referencePrice)))return response({ok:false,error:"invalid_take_profit_direction",message:"For a long order, take profit must be above entry; for a short order, it must be below entry."},400);
+  const sendTakeProfit=takeProfit>0&&referencePrice>0&&beyondFloor(takeProfit,referencePrice,side==="buy"?"long":"short",tpslConfig(env));
   if((market==="spot"||margin)&&type==="market"&&side==="buy"&&!(quoteAmount>0))return response({ok:false,error:"quote_amount_required",message:"For Bitget market buys, send quoteAmount (the amount of quote currency to spend)."},400);
   const maxNotional=num(env.ETI_BITGET_MAX_NOTIONAL_USDT??"1000");
   const estimatedNotional=(market==="spot"||margin)&&type==="market"&&side==="buy"?quoteAmount:qty*(type==="limit"?price:referencePrice);
@@ -122,11 +125,11 @@ export async function placeBitgetLiveOrder(env:BitgetLiveEnv,body:any,deps:Bitge
     try { current=await bitgetGetSigned(env as any,"/api/v2/mix/account/account",{symbol,productType,marginCoin},{fetchImpl:deps.fetchImpl,now:deps.now}); }
     catch(e) { await record("broker_rejected",{stage:"account_config",message:e instanceof Error?e.message:"account lookup failed"}); return response({ok:false,outcome:"broker_rejected",error:"futures_account_config_unavailable",message:"Could not verify the current Bitget futures margin mode; no order was placed."},502); }
     if(String(current?.marginMode??"").toLowerCase()!==marginMode){
-      const modeSet=await post(env,"/api/v2/mix/account/set-margin-mode",{symbol,productType,marginCoin,marginMode},deps);
+      const modeSet=await bitgetPost(env,"/api/v2/mix/account/set-margin-mode",{symbol,productType,marginCoin,marginMode},deps);
       if(!modeSet.ok){await record("broker_rejected",{stage:"margin_mode",brokerResponse:modeSet.data});return response({ok:false,outcome:"broker_rejected",error:"margin_mode_rejected",detail:modeSet.data,broker_contacted:true},502);}
     }
     const leveragePayload={symbol,productType,marginCoin,...(marginMode==="isolated"&&current?.posMode==="hedge_mode"?{longLeverage:String(lev),shortLeverage:String(lev)}:{leverage:String(lev)})};
-    const levSet=await post(env,"/api/v2/mix/account/set-leverage",leveragePayload,deps);
+    const levSet=await bitgetPost(env,"/api/v2/mix/account/set-leverage",leveragePayload,deps);
     if(!levSet.ok){await record("broker_rejected",{stage:"leverage",brokerResponse:levSet.data});return response({ok:false,outcome:"broker_rejected",error:"leverage_rejected",detail:levSet.data,broker_contacted:true},502);}
   }
   let path:string,payload:Record<string,unknown>;
@@ -140,9 +143,9 @@ export async function placeBitgetLiveOrder(env:BitgetLiveEnv,body:any,deps:Bitge
   } else {
     path="/api/v2/mix/order/place-order";
     payload={symbol,productType,marginMode,marginCoin,size:String(qty),price:type==="limit"?String(price):undefined,side,tradeSide,orderType:type,force:type==="limit"?force:undefined,clientOid,reduceOnly:reduceOnly?"YES":"NO",
-      presetStopLossPrice:body?.plan?.stop?String(body.plan.stop):undefined,presetStopSurplusPrice:body?.plan?.tp1?String(body.plan.tp1):undefined};
+      presetStopSurplusPrice:sendTakeProfit?String(body.plan.tp1):undefined};
   }
-  const sent=await post(env,path,payload,deps);
+  const sent=await bitgetPost(env,path,payload,deps);
   if(!sent.ok){
     const result=await record(sent.definite?"broker_rejected":"unknown",{stage:"order",brokerResponse:sent.data,httpStatus:sent.status});
     return response({ok:false,outcome:result.outcome,error:sent.definite?"broker_rejected":"broker_outcome_unknown",detail:sent.data,broker:"bitget",broker_contacted:true,audit_recorded:true,message:sent.definite?"Bitget rejected this order.":"Bitget's response was not definitive. Check Bitget order history before retrying; the client order ID remains reserved."},502);

@@ -55,7 +55,8 @@ export function futuresHardChecks(o: FuturesOrder, s: FuturesState, c: FuturesCa
   if (pos !== 0 && s.marginType.toLowerCase() !== "isolated") r.push("existing_position_not_isolated");
   if (pos !== 0 && o.leverage !== s.leverage) r.push("leverage_mismatch_with_open_position");
   const stop = o.stopPrice, stopOk = typeof stop === "number" && stop > 0 && (o.side === "buy" ? stop < o.limitPrice : stop > o.limitPrice);
-  if (!stopOk) r.push("protective_stop_price_required");
+  // A stop price is only an optional sizing reference; it is never sent to the exchange (TPSL only).
+  if (stop !== undefined && stop !== null && !stopOk) r.push("invalid_stop_price");
   if (Math.abs(pos) * s.markPrice + notional > c.maxNotionalUsd) r.push("total_exposure_above_cap");
   if (notional / o.leverage > 0.5 * s.availableBalance) r.push("insufficient_margin_buffer");
   const same = pos !== 0, entry = same ? (Math.abs(pos) * s.entryPrice + o.quantity * o.limitPrice) / (Math.abs(pos) + o.quantity) : o.limitPrice;

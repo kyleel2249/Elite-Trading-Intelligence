@@ -7,6 +7,7 @@
  *    Stop and take-profit levels on testnet are alert-only: ETI places no unattended exchange orders.
  * Nothing here is "live": the live environment has no ledger.
  */
+import { advanceTrail, beyondFloor, tpslConfig, type Trail } from "../trade-desk/tpsl.ts";
 import { loadMinuteBars } from "../algo/market-inputs.ts";
 import { hmacHex } from "../auth/credentials.ts";
 import type { Kline } from "../market.ts";
@@ -69,8 +70,8 @@ export async function placeInternal(env: EngineEnv, deps: EngineDeps, inp: Place
   if (L0.orders[orderId]) return { ok: false, status: 409, code: "duplicate_client_order_id", message: "This clientOrderId was already used." };
   const px = await priceOf(env, deps, inp.symbol, now);
   if (inp.type === "market" && !(px && px > 0)) return { ok: false, status: 503, code: "price_unavailable", marketPrice: null, message: "No fresh public market price for " + inp.symbol + ". Internal paper fills need one (crypto symbols are supported)." };
-  if (inp.type === "stop" && inp.side !== "sell") return { ok: false, status: 400, code: "invalid_order", message: "Stop orders protect a long position, so only sell stops are supported." };
-  if (inp.type === "stop" && !(inp.stopPrice && inp.stopPrice > 0)) return { ok: false, status: 400, code: "invalid_stop_price", message: "A stop order needs a positive stopPrice." };
+  if (inp.type === "stop") return { ok: false, status: 400, code: "stop_loss_removed", message: "Stop-loss orders are not used. Every position is managed by TPSL, a trailing stop that works only in profit." };
+  if (inp.plan) inp = { ...inp, plan: { ...inp.plan, stop: null } };
   if (inp.side === "sell" && inp.plan) return { ok: false, status: 400, code: "invalid_levels", message: "Stop/take-profit levels apply to buy orders." };
   const refForLevels = inp.side === "buy" ? (inp.type === "limit" ? inp.limitPrice ?? px : px) : null;
   const lvlErr = validateLevels(inp.plan, refForLevels ?? null);
@@ -119,8 +120,10 @@ export async function matchInternal(env: EngineEnv, deps: EngineDeps = {}, now =
     if (!existing) await apply({ id: ID.sub + orderId, at, t: "submitted", orderId, clientOrderId: orderId, symbol, side: "sell", type, qty, limitPrice: type === "limit" ? price : null, stopPrice: type === "stop" ? price : null, venue: "eti_paper", refPrice: null, strategy: p.strategy, signalId: p.signalId, actorId: "eti-paper-engine", reason });
     await apply({ id: ID.acc + orderId, at, t: "accepted", orderId, brokerOrderId: orderId, status: "open" });
     const fee = price * qty * cfg.feeBps / 1e4;
-    if (await apply({ id: ID.fill + orderId + "-1", at, t: "fill", orderId, fillId: "1", qty, price, fee, feeAsset: "USDT", slippageBps: reason === "stop_loss" ? cfg.slipBps : 0, verified: true, origin: "internal_sim" })) out.fills++;
+    if (await apply({ id: ID.fill + orderId + "-1", at, t: "fill", orderId, fillId: "1", qty, price, fee, feeAsset: "USDT", slippageBps: reason === "trailing_profit_stop" ? cfg.slipBps : 0, verified: true, origin: "internal_sim" })) out.fills++;
   };
+  const base = tpslConfig(env), trailCfg = { ...base, costPct: Math.max(base.costPct, (2 * (cfg.feeBps + cfg.slipBps)) / 100) };
+  for (const o of Object.values(L.orders).filter((x) => isActive(x) && x.type === "stop" && x.venue === "eti_paper")) await end(o, "cancelled", "stop_loss_removed", now);
   const symbols = new Set<string>([...Object.values(L.orders).filter(isActive).map(o => o.symbol), ...Object.keys(L.positions)]);
   const priceBySymbol: Record<string, number> = {};
   for (const symbol of symbols) {
@@ -132,19 +135,24 @@ export async function matchInternal(env: EngineEnv, deps: EngineDeps = {}, now =
       const [openT, open, high, low] = bar, close = openT + BAR_MS; if (openT < cursor) continue;
       // 1. day-order expiry
       for (const o of Object.values(L.orders)) if (isActive(o) && o.symbol === symbol && o.expiresAt && o.expiresAt <= close) await end(o, "expired", "day_order_expired", o.expiresAt);
-      // 2. protective exits for the open position (stop first)
+      // 2. exits for the open position. TPSL first: its level comes only from earlier bars, so a bar cannot arm and trigger it at once.
       const p = L.positions[symbol];
       if (p && openT >= Math.max(p.updatedAt, p.levelsAt) && p.qty > 1e-12) {
-        const lv = p.levels;
-        if (lv.stop !== null && low <= lv.stop) {
-          const px = Math.min(open, lv.stop) * (1 - cfg.slipBps / 1e4);
-          await sell("auto-" + p.id + "-sl", symbol, "stop", p.qty, px, close, "stop_loss", p);
+        const key = "tpsl:" + p.id, trail = await st.kvGet<Trail | null>(key, null);
+        if (trail?.stop && trail.entry === p.avgEntry && low <= trail.stop) {
+          const px = Math.min(open, trail.stop) * (1 - cfg.slipBps / 1e4);
+          await sell("auto-" + p.id + "-tpsl", symbol, "market", p.qty, px, close, "trailing_profit_stop", p);
         } else {
           for (let i = 0; i < 3; i++) {
             const cur = L.positions[symbol]; if (!cur) break;
-            const tp = cur.levels.tp[i]; if (cur.levels.hit[i] || tp === null || high < tp) continue;
+            const tp = cur.levels.tp[i]; if (cur.levels.hit[i] || tp === null || high < tp || !beyondFloor(tp, cur.avgEntry, "long", trailCfg)) continue;
             const qty = i === 2 ? cur.qty : Math.min(cur.qty, cur.entryQty * TP_ALLOCATION[i]);
             if (qty > 1e-12) await sell("auto-" + cur.id + "-tp" + (i + 1), symbol, "limit", qty, Math.max(open, tp), close, "take_profit_" + (i + 1), cur);
+          }
+          const cur = L.positions[symbol];
+          if (cur) {
+            const next = advanceTrail(trail, cur.avgEntry, "long", high, trailCfg);
+            if (next.stop !== trail?.stop || next.best !== trail?.best) await st.kvPut(key, next, 60 * 60 * 24 * 90);
           }
         }
       }
@@ -190,7 +198,7 @@ export async function cancelInternal(env: EngineEnv, orderId: string, now: numbe
 export async function setPlan(env: EngineEnv, environment: Environment, symbol: string, plan: { stop?: number | null; tp?: (number | null)[] }, now: number) {
   const st = store(env, environment), { ledger: L } = await st.ledger(), p = L.positions[symbol];
   if (!p) return { ok: false as const, status: 409, code: "no_open_position", message: "There is no open " + symbol + " position to attach levels to." };
-  const merged = { stop: plan.stop === undefined ? p.levels.stop : plan.stop, tp: [0, 1, 2].map(i => plan.tp?.[i] === undefined ? p.levels.tp[i] : plan.tp![i]) };
+  const merged = { stop: null, tp: [0, 1, 2].map(i => plan.tp?.[i] === undefined ? p.levels.tp[i] : plan.tp![i]) };
   const err = validateLevels(merged, p.avgEntry); if (err) return { ok: false as const, status: 400, code: "invalid_levels", message: err };
   await st.append({ id: ID.plan + rid(), at: now, t: "plan", symbol, plan: merged });
   return { ok: true as const, levels: merged };
@@ -243,7 +251,7 @@ export async function recordExchangeOrder(env: EngineEnv, inp: ExchangeOrderInpu
   const st = store(env, "exchange_testnet"), orderId = oid(inp.broker, inp.clientOrderId);
   await st.append({ id: ID.sub + orderId, at: now, t: "submitted", orderId, clientOrderId: inp.clientOrderId, symbol: inp.symbol, side: inp.side, type: inp.type, qty: inp.qty, limitPrice: inp.limitPrice ?? null, stopPrice: null, tif: inp.tif ?? null, venue: venueOf(inp.broker), refPrice, strategy: inp.strategy ?? null, signalId: inp.signalId ?? null, actorId: inp.actorId ?? null }, { idempotent: true });
   if (!ok) { const msg = String(response?.msg ?? response?.message ?? response?.code ?? "broker_rejected").slice(0, 200); await st.append({ id: ID.end + orderId, at: now, t: "rejected", orderId, reason: msg }, { idempotent: true }); return; }
-  if (inp.plan && inp.side === "buy") await st.append({ id: ID.plan + rid(), at: now, t: "plan", symbol: inp.symbol, plan: { stop: inp.plan.stop ?? null, tp: [0, 1, 2].map(i => inp.plan!.tp?.[i] ?? null), strategy: inp.strategy ?? null, signalId: inp.signalId ?? null } });
+  if (inp.plan && inp.side === "buy") await st.append({ id: ID.plan + rid(), at: now, t: "plan", symbol: inp.symbol, plan: { stop: null, tp: [0, 1, 2].map(i => inp.plan!.tp?.[i] ?? null), strategy: inp.strategy ?? null, signalId: inp.signalId ?? null } });
   const view = inp.broker === "binance" ? parseBinanceOrder(inp.symbol, response) : parseAlpacaOrder(response);
   await applyBrokerView(st, orderId, view, now);
 }

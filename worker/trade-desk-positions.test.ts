@@ -26,12 +26,13 @@ async function withFetch(fake: typeof fetch, run: () => Promise<void>) {
   try { await run(); } finally { globalThis.fetch = real; }
 }
 
-test("TPSL status comes from the exchange orders, including trailing, and unknown is never shown as none", () => {
-  const p = { symbol: "BTCUSDT" };
-  const full = liveTpsl(p, [{ symbol: "BTCUSDT", planType: "pos_profit", triggerPrice: "120" }, { symbol: "BTCUSDT", planType: "pos_loss", triggerPrice: "90" }, { symbol: "BTCUSDT", planType: "moving_plan", triggerPrice: "115", callbackRatio: "2" }], "long");
-  assert.equal(full.state, "active");
-  assert.match(full.trailing, /Trailing active \(2% callback\)/);
-  assert.equal(liveTpsl(p, [{ symbol: "BTCUSDT", planType: "loss_plan", triggerPrice: "90" }], "long").state, "partial");
+test("TPSL status comes from the exchange orders, a stop loss is flagged, and unknown is never shown as none", () => {
+  const p = { symbol: "BTCUSDT", openPriceAvg: "100" };
+  const good = { symbol: "BTCUSDT", planType: "moving_plan", triggerPrice: "101", callbackRatio: "0.5" };
+  const full = liveTpsl(p, [good], "long");
+  assert.equal(full.state, "active"); assert.match(full.trailing, /Trails 0\.5% once price reaches 101/);
+  assert.equal(liveTpsl(p, [{ ...good, callbackRatio: "2" }], "long").state, "none", "a trail that could exit at a loss is not a TPSL");
+  assert.equal(liveTpsl(p, [good, { symbol: "BTCUSDT", planType: "loss_plan", triggerPrice: "90" }], "long").state, "partial");
   assert.equal(liveTpsl(p, [{ symbol: "BTCUSDT", planType: "pos_loss", posSide: "short", triggerPrice: "90" }], "long").state, "none");
   assert.equal(liveTpsl(p, null, "long").state, "unknown");
 });
