@@ -218,7 +218,7 @@ private fun SigmaelApp() {
                 }
             } else Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp)) {
                 when (selected) {
-                    Destination.HOME -> HomeScreen(connection, checking, dashboard, selectedSymbol, onSelectPortfolio = { symbol -> selectedSymbol = symbol; refresh(symbol) })
+                    Destination.HOME -> HomeScreen(connection, checking, dashboard, selectedSymbol, onSelectPortfolio = { symbol -> selectedSymbol = symbol })
                     Destination.TRADE -> Unit // drawn above with its own tabs
                     Destination.AGENTS -> AgentsScreen(connection, dashboard)
                     Destination.REPORTS -> { TextButton(onClick = { showIntelligence = true }) { Text("Trade intelligence and session PDF reports", color = Accent) }; ReportsScreen(dashboard) }
