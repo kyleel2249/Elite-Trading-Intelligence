@@ -47,7 +47,6 @@ import com.sigmael.bot.data.AgentStatus
 import com.sigmael.bot.data.LeverageRange
 import com.sigmael.bot.data.NativeCandle
 import com.sigmael.bot.data.TradeApiClient
-import com.sigmael.bot.data.UnreachableException
 import com.sigmael.bot.domain.DeskMode
 import com.sigmael.bot.domain.DeskStyle
 import com.sigmael.bot.domain.OrderTicket
@@ -78,10 +77,6 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
     private val prefs = app.getSharedPreferences("trade_desk", Context.MODE_PRIVATE)
 
     val pairs = mutableStateListOf<String>().apply { addAll(TradeRules.PORTFOLIO_SYMBOLS) }
-    /** Forex contracts Bitget lists that are not selected by default. */
-    val moreForex = mutableStateListOf<String>()
-    var pairNote by mutableStateOf("")
-        private set
     var active by mutableStateOf(prefs.getString("active", null)?.takeIf { it in pairs } ?: pairs.first())
         private set
     var styles by mutableStateOf(DeskStyle.entries.toSet())
@@ -104,7 +99,6 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
     var limitPrice by mutableStateOf("")
     var stopLoss by mutableStateOf("")
     var takeProfit by mutableStateOf("")
-    var newPair by mutableStateOf("")
     var message by mutableStateOf("")
         private set
     var busy by mutableStateOf(false)
@@ -124,17 +118,6 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
         api.marginMode = marginMode
         prefs.edit().putString("pairs", TradeRules.PORTFOLIO_SYMBOLS.joinToString(",")).apply()
     }
-
-    /** Adds each built-in forex pair once, so one the user removes stays removed. */
-    private fun seed(symbols: List<String>) {
-        val seeded = prefs.getStringSet("seeded", null).orEmpty()
-        val fresh = symbols.filterNot { it in seeded }
-        if (fresh.isEmpty()) return
-        fresh.filterNot { it in pairs }.take(30 - pairs.size).forEach { pairs.add(it) }
-        prefs.edit().putStringSet("seeded", seeded + fresh).putString("pairs", pairs.joinToString(",")).apply()
-    }
-
-    suspend fun refreshForex() { moreForex.clear() }
 
     private fun save() {
         prefs.edit().putString("pairs", pairs.joinToString(",")).putString("active", active)
@@ -198,7 +181,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
     }
 
     fun select(symbol: String) {
-        if (!TradeRules.isAllowedPortfolioSymbol(symbol)) { pairNote = "Only Gold, GBP and EUR portfolios are enabled."; return }
+        if (!TradeRules.isAllowedPortfolioSymbol(symbol)) return
         if (symbol == active) return
         active = symbol
         // Prices typed for one pair are meaningless for another.
@@ -214,12 +197,6 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
         save()
         sync()
     }
-
-    fun addPair() { pairNote = "Only Gold, GBP and EUR portfolios are enabled." }
-
-    fun pick(symbol: String) { select(symbol) }
-
-    fun removeActive() { pairNote = "The three configured portfolios are fixed and cannot be removed." }
 
     private fun perform(block: suspend () -> String) {
         if (busy) return
