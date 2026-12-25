@@ -19,7 +19,7 @@ async def test_legacy_account_autonomous_entries_are_rejected_before_adapter_or_
     assert result.status == "rejected"
     assert any("Legacy account-level autonomous execution is retired" in reason for reason in result.reasons)
     assert adapter_calls == []
-    assert store.list_positions("acc") == []
+    assert store.list_orders("acc") == []
 
 @pytest.mark.asyncio
 async def test_intelligence_only_mode_records_analysis_without_creating_an_order():
