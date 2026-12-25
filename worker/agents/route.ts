@@ -374,6 +374,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       }
       const symbol = symbolOf(request.method === "GET" ? url.searchParams.get("symbol") : body.symbol);
       const interval = intervalOf(request.method === "GET" ? url.searchParams.get("interval") : body.interval);
+      if (isExec && interval !== "1m" && interval !== "15m") return reply({ error: "trading_interval_not_assigned", allowedIntervals: ["1m", "15m"] }, 400);
       const benchRaw = request.method === "GET" ? url.searchParams.get("benchmark") : body.benchmark;
       const benchmark = typeof benchRaw === "string" && benchRaw ? benchRaw.toUpperCase() : null;
       if (!SYMBOL.test(symbol) || (benchmark && !SYMBOL.test(benchmark))) return reply({ error: "invalid_symbol" }, 400);
