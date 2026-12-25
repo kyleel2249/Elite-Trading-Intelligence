@@ -269,7 +269,7 @@ class OrderRequest(BaseModel):
 
 
 class ForecastScoreRequest(BaseModel):
-    symbol: str = Field("BTCUSDT", min_length=1, max_length=32, pattern=r"^[A-Za-z0-9./_-]+$")
+    symbol: str = Field("XAUUSDT", min_length=1, max_length=32, pattern=r"^[A-Za-z0-9./_-]+$")
     provider: Literal["bybit", "binance", "alpaca"] = "bybit"
     realized_price: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
 
@@ -411,7 +411,7 @@ async def feeds_news(q: str = "markets OR bitcoin OR federal reserve", settings:
 @app.get("/api/market/snapshot", dependencies=[Depends(require_persistence_auth)])
 async def market_snapshot(
     provider: str = "bybit",
-    symbol: str = "BTCUSDT",
+    symbol: str = "XAUUSDT",
     persist: bool = False,
     settings: Settings = Depends(get_settings),
     db: Session = Depends(get_db),
@@ -428,7 +428,7 @@ async def market_snapshot(
 
 @app.get("/api/market/order-book")
 async def market_order_book(
-    symbol: str = "BTCUSDT",
+    symbol: str = "XAUUSDT",
     depth: int = Query(20, ge=1, le=100),
     settings: Settings = Depends(get_settings),
 ):
@@ -442,7 +442,7 @@ async def market_order_book(
 @app.get("/api/market/history")
 async def market_history(
     provider: str = "bybit",
-    symbol: str = "BTCUSDT",
+    symbol: str = "XAUUSDT",
     interval: str = Query("1h", pattern=r"^[0-9]{1,2}[smhdwM]$"),
     limit: int = Query(100, ge=1, le=1000),
     settings: Settings = Depends(get_settings),
@@ -461,7 +461,7 @@ async def intelligence_traders():
 
 @app.get("/api/intelligence/council", dependencies=[Depends(require_persistence_auth)])
 async def run_council(
-    symbol: str = "BTCUSDT",
+    symbol: str = "XAUUSDT",
     provider: str = "bybit",
     persist: bool = False,
     settings: Settings = Depends(get_settings),
@@ -552,7 +552,7 @@ async def list_decisions(limit: int = Query(20, ge=1, le=100), db: Session = Dep
 
 @app.get("/api/intelligence/forecast", dependencies=[Depends(require_persistence_auth)])
 async def intelligence_forecast(
-    symbol: str = "BTCUSDT", provider: str = "bybit", horizon: str = "intraday",
+    symbol: str = "XAUUSDT", provider: str = "bybit", horizon: str = "intraday",
     persist: bool = False, settings: Settings = Depends(get_settings), db: Session = Depends(get_db),
 ):
     mkt = MarketService(settings)
@@ -607,7 +607,7 @@ async def forecast_accuracy(symbol: Optional[str] = None, db: Session = Depends(
 
 
 @app.get("/api/risk/evaluate")
-async def evaluate_risk_demo(symbol: str = "BTCUSDT", side: str = "buy", qty: float = 0.01,
+async def evaluate_risk_demo(symbol: str = "XAUUSDT", side: str = "buy", qty: float = 0.01,
                              environment: str = "paper", equity: float = 10000.0):
     settings = get_settings()
     snapshot = await MarketService(settings).get_snapshot("bybit", symbol)
