@@ -47,6 +47,7 @@ async function main() {
   }, null, 2));
 
   let cursor = "";
+  const tail = [];
   for (let page = 0; page < 20; page++) {
     const suffix = "/builds/builds/" + encodeURIComponent(failed.build_uuid) + "/logs" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : "");
     const response = await api(suffix);
@@ -55,9 +56,17 @@ async function main() {
       const timestamp = Array.isArray(entry) ? entry[0] : "";
       const message = Array.isArray(entry) ? entry[1] : entry;
       console.log((timestamp ? new Date(Number(timestamp) * 1000).toISOString() + " " : "") + String(message));
+      tail.push(String(message));
     }
     cursor = response.result?.cursor || "";
     if (!cursor || !lines.length) break;
+  }
+
+  // Put the end of a failed build log on the run summary, so the cause is visible without opening the raw log.
+  if (failed.build_outcome && failed.build_outcome !== "success") {
+    const text = tail.slice(-30).join("\n").replace(/[A-Za-z0-9_\-]{32,}/g, "[redacted]").slice(-3500);
+    const escaped = text.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+    console.log("::warning title=Workers Build " + failed.build_outcome + "::" + escaped);
   }
 }
 
