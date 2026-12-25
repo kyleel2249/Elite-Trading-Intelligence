@@ -9,7 +9,7 @@
  */
 import { internalRequest, isInternal } from "../auth/internal.ts";
 import { authenticate, isOperator, rateLimit } from "../auth/session.ts";
-import { AllProvidersFailed, INTERVALS, getMarketData, providerOrder, bitgetProductFor, type BitgetProductType } from "../market.ts";
+import { AllProvidersFailed, INTERVALS, createMarketFetcher, getMarketData, providerOrder, bitgetProductFor, type BitgetProductType } from "../market.ts";
 import { bitgetOnly } from "../trade-desk/instruments.ts";
 import { buildOrderFlow, normalizeDepth, normalizeTrades } from "../analysis/orderflow.ts";
 import type { MarketEnv, Ticker } from "../market.ts";
@@ -101,9 +101,10 @@ async function bearerOk(req: Request, env: ExecutionEnv): Promise<boolean> {
 /** Live read-only market snapshot. Throws AllProvidersFailed if candles cannot be obtained; never substitutes data. */
 export const loadMarket: MarketLoader = async (env, symbol, interval, opts) => {
   const order = providerOrder(env, opts.provider ?? null), failures: Record<string, string> = {};
+  const marketFetch = createMarketFetcher(env, fetch);
   const name = (e: unknown) => (e instanceof AllProvidersFailed ? "all_providers_failed" : e instanceof Error ? e.message : "unknown");
-  const kP = getMarketData("klines", { symbol, interval, limit: 300, market: opts.market, category: opts.category }, order);
-  const dP = getMarketData("depth", { symbol, interval, limit: 100, market: opts.market, category: opts.category }, order).catch((e) => { failures.depth = name(e); return null; });
+  const kP = getMarketData("klines", { symbol, interval, limit: 300, market: opts.market, category: opts.category }, order, marketFetch);
+  const dP = getMarketData("depth", { symbol, interval, limit: 100, market: opts.market, category: opts.category }, order, marketFetch).catch((e) => { failures.depth = name(e); return null; });
   const tP = getMarketData("trades", { symbol, interval, limit: 100, market: opts.market, category: opts.category }, order).catch((e) => { failures.trades = name(e); return null; });
   const bP = opts.benchmark ? getMarketData("klines", { symbol: opts.benchmark, interval, limit: 300, market: opts.market, category: opts.category }, order).catch((e) => { failures.benchmark = name(e); return null; }) : Promise.resolve(null);
   const [k, d, t, b] = await Promise.all([kP, dP, tP, bP]);
@@ -111,7 +112,7 @@ export const loadMarket: MarketLoader = async (env, symbol, interval, opts) => {
   // Forex perpetuals have a single source, so a second request would not be an independent cross-check.
   const other = bitgetOnly(symbol, opts.market) ? undefined : order.find((p) => p !== k.provider);
   if (other) {
-    try { const t = await getMarketData("ticker", { symbol, interval, limit: 1, market: opts.market, category: opts.category }, [other]); crossCheck = { provider: t.provider, price: (t.data as Ticker).lastPrice }; }
+    try { const t = await getMarketData("ticker", { symbol, interval, limit: 1, market: opts.market, category: opts.category }, [other], marketFetch); crossCheck = { provider: t.provider, price: (t.data as Ticker).lastPrice }; }
     catch (e) { failures.cross_check = name(e); }
   }
   let orderFlow: MarketInput["orderFlow"] = null;
@@ -334,7 +335,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         const fallback = (await Promise.all(listed.keys.map(async (k) => JSON.parse((await env.ETI_EXECUTION_LOG!.get(k.name)) || "null") as DecisionRecord | null))).filter((x): x is DecisionRecord => !!x);
         const recs = [...new Map([...fallback, ...durable].map((r) => [r.id, r])).values()].filter((r) => isAllowedPortfolioSymbol(r.symbol));
         const pairs = [...new Set(recs.filter((r) => r.action !== "NO_TRADE").map((r) => r.symbol + "|" + r.interval))].slice(0, 5), series = new Map<string, MarketInput["candles"]>(), failures: string[] = [];
-        await Promise.all(pairs.map(async (p) => { const [symbol, interval] = p.split("|"); try { series.set(p, (await getMarketData("klines", { symbol, interval, limit: 1000 }, providerOrder(env))).data as MarketInput["candles"]); } catch { failures.push(p); } }));
+        await Promise.all(pairs.map(async (p) => { const [symbol, interval] = p.split("|"); try { series.set(p, (await getMarketData("klines", { symbol, interval, limit: 1000 }, providerOrder(env)), createMarketFetcher(env, fetch))).data as MarketInput["candles"]); } catch { failures.push(p); } }));
         // Only score a decision when the candle history reaches back to it; otherwise it would be miscounted as unfilled.
         const covered = recs.filter((r) => { if (r.action === "NO_TRADE") return true; const c = series.get(r.symbol + "|" + r.interval); return !!c?.length && c[0][0] <= Date.parse(r.at); });
         const outcomes = covered.map((r) => evaluateDecision(r, series.get(r.symbol + "|" + r.interval) ?? []));
