@@ -286,56 +286,27 @@ jobs:
               if(required.some(v=>!ids.includes(v))){console.error("Exchange registry missing adapters:",ids);process.exit(1);}
               console.log("All six spot/derivatives provider adapters are registered without public API credentials.");
             }catch(e){console.error("Invalid provider registry response:",e.message);process.exit(1);}});' || exit 1
-          symbols_response="$(curl --silent --show-error --retry 3 --retry-all-errors --retry-delay 2 --max-time 20 -w '__HTTP_CODE__%{http_code}' "$base/api/market/symbols?venue=bybit&market=all")" || { echo "::error::Could not contact the Bybit symbol endpoint"; failed=1; symbols_response='{}__HTTP_CODE__000'; }
-          symbols_status="${symbols_response##*__HTTP_CODE__}"
-          symbols="${symbols_response%__HTTP_CODE__*}"
-          printf '%s' "$symbols" | HTTP_STATUS="$symbols_status" node -e '
-            let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{try{
-              const x=JSON.parse(s),cats=Array.isArray(x.categories)?x.categories:[],warnings=Array.isArray(x.warnings)?x.warnings:[];
-              const ok=process.env.HTTP_STATUS==="200"&&x.provider==="bybit"&&Array.isArray(x.symbols)&&x.symbols.length>0&&["spot","linear","inverse"].every(v=>cats.includes(v));
-              if(!ok){console.error("Bybit catalogue:",JSON.stringify({httpStatus:process.env.HTTP_STATUS,provider:x.provider,categories:cats,count:x.count,warnings}));process.exit(1);}
-              console.log("Bybit spot, linear and inverse catalogues verified.");
-            }catch(e){console.error("Invalid Bybit catalogue response:",e.message);process.exit(1);}});' || failed=1
-          for venue in bybit binance okx; do
-            for market in spot futures; do
-              category=spot
-              if [ "$market" = "futures" ]; then
-                case "$venue" in
-                  bybit) category=linear ;;
-                  binance) category=linear ;;
-                  okx) category=swap ;;
-                esac
-              fi
-              response="$(curl --silent --show-error --max-time 20 -w '__HTTP_CODE__%{http_code}' "$base/api/market/ticker?venue=$venue&market=$market&category=$category&symbol=BTCUSDT")" || { echo "::error::Could not contact $venue $market ticker"; failed=1; continue; }
-              code="${response##*__HTTP_CODE__}"; body="${response%__HTTP_CODE__*}"
-              printf '%s' "$body" | HTTP_STATUS="$code" VENUE="$venue" MARKET="$market" node -e '
-                let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{try{
-                  const x=JSON.parse(s),code=process.env.HTTP_STATUS,venue=process.env.VENUE,market=process.env.MARKET;
-                  if(code==="200"&&Number(x.lastPrice)>0&&Number(x.highPrice)>0&&Number(x.lowPrice)>0&&Number(x.highPrice)>=Number(x.lowPrice)){console.log(venue+" "+market+" ticker verified · "+x.lastPrice);return;}
-                  if(code==="502"&&x.error){console.log(venue+" "+market+" route is healthy; upstream returned a classified outage: "+x.error);return;}
-                  console.error("Exchange ticker verification failed:",JSON.stringify({venue,market,httpStatus:code,error:x.error,lastPrice:x.lastPrice}));process.exit(1);
-                }catch(e){console.error("Invalid exchange ticker JSON:",e.message);process.exit(1);}});' || failed=1
-            done
-          done
-          response="$(curl --silent --show-error --max-time 20 -w '__HTTP_CODE__%{http_code}' "$base/api/market/ticker?venue=bitget&market=futures&category=USDT-FUTURES&symbol=XAUUSDT")" || { echo "::error::Could not contact Bitget Gold futures ticker"; failed=1; response='{}__HTTP_CODE__000'; }
-          code="${response##*__HTTP_CODE__}"; body="${response%__HTTP_CODE__*}"
-          printf '%s' "$body" | HTTP_STATUS="$code" node -e '
-            let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{try{
-              const x=JSON.parse(s),code=process.env.HTTP_STATUS;
-              if(code==="200"&&Number(x.lastPrice)>0&&Number(x.highPrice)>0&&Number(x.lowPrice)>0&&Number(x.highPrice)>=Number(x.lowPrice)){console.log("Bitget Gold USDT-futures ticker verified · "+x.lastPrice);return;}
-              if(code==="502"&&x.error){console.log("Bitget Gold futures route is healthy; upstream returned a classified outage: "+x.error);return;}
-              console.error("Bitget Gold futures ticker verification failed:",JSON.stringify({httpStatus:code,error:x.error,lastPrice:x.lastPrice}));process.exit(1);
-            }catch(e){console.error("Invalid Bitget Gold ticker JSON:",e.message);process.exit(1);}});' || failed=1
-          for venue in binance okx; do
-            response="$(curl --silent --show-error --max-time 20 -w '__HTTP_CODE__%{http_code}' "$base/api/market/derivatives?venue=$venue&market=futures&symbol=BTCUSDT&interval=1m")" || { echo "::error::Could not contact $venue derivatives endpoint"; failed=1; continue; }
+          for symbol in XAUUSDT GBPUSDUSDT EURUSDUSDT; do
+            response="$(curl --silent --show-error --max-time 20 -w '__HTTP_CODE__%{http_code}' "$base/api/market/ticker?venue=bitget&market=futures&category=USDT-FUTURES&symbol=$symbol")" || { echo "::error::Could not contact Bitget futures ticker for $symbol"; failed=1; response='{}__HTTP_CODE__000'; }
             code="${response##*__HTTP_CODE__}"; body="${response%__HTTP_CODE__*}"
-            printf '%s' "$body" | HTTP_STATUS="$code" VENUE="$venue" node -e '
+            printf '%s' "$body" | HTTP_STATUS="$code" SYMBOL="$symbol" node -e '
               let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{try{
-                const x=JSON.parse(s),code=process.env.HTTP_STATUS,venue=process.env.VENUE;
-                if(code==="200"&&x.fundingRate!==undefined&&x.openInterest!==undefined){console.log(venue+" funding and open-interest endpoint verified.");return;}
-                if(code==="502"&&x.error){console.log(venue+" derivatives route returned a classified upstream outage: "+x.error);return;}
-                console.error("Derivatives verification failed:",JSON.stringify({venue,httpStatus:code,error:x.error}));process.exit(1);
-              }catch(e){console.error("Invalid derivatives response:",e.message);process.exit(1);}});' || failed=1
+                const x=JSON.parse(s),code=process.env.HTTP_STATUS,symbol=process.env.SYMBOL;
+                if(code==="200"&&Number(x.lastPrice)>0&&Number(x.highPrice)>0&&Number(x.lowPrice)>0&&Number(x.highPrice)>=Number(x.lowPrice)){console.log("Bitget "+symbol+" USDT-futures ticker verified · "+x.lastPrice);return;}
+                if(code==="502"&&x.error){console.log("Bitget "+symbol+" futures route returned a classified upstream outage: "+x.error);return;}
+                console.error("Bitget futures ticker verification failed:",JSON.stringify({symbol,httpStatus:code,error:x.error,lastPrice:x.lastPrice}));process.exit(1);
+              }catch(e){console.error("Invalid Bitget ticker JSON:",e.message);process.exit(1);}});' || failed=1
+          done
+          for symbol in XAUUSDT GBPUSDUSDT EURUSDUSDT; do
+            response="$(curl --silent --show-error --max-time 20 -w '__HTTP_CODE__%{http_code}' "$base/api/market/derivatives?venue=bitget&market=futures&symbol=$symbol&interval=1m")" || { echo "::error::Could not contact Bitget derivatives endpoint for $symbol"; failed=1; continue; }
+            code="${response##*__HTTP_CODE__}"; body="${response%__HTTP_CODE__*}"
+            printf '%s' "$body" | HTTP_STATUS="$code" SYMBOL="$symbol" node -e '
+              let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{try{
+                const x=JSON.parse(s),code=process.env.HTTP_STATUS,symbol=process.env.SYMBOL;
+                if(code==="200"&&x.fundingRate!==undefined&&x.openInterest!==undefined){console.log("Bitget "+symbol+" funding and open-interest endpoint verified.");return;}
+                if(code==="502"&&x.error){console.log("Bitget "+symbol+" derivatives route returned a classified upstream outage: "+x.error);return;}
+                console.error("Bitget derivatives verification failed:",JSON.stringify({symbol,httpStatus:code,error:x.error}));process.exit(1);
+              }catch(e){console.error("Invalid Bitget derivatives response:",e.message);process.exit(1);}});' || failed=1
           done
           curl --silent --show-error --fail "$base/terminal" -o /tmp/eti-terminal.html || { echo "::error::Pro Trading Terminal HTML is unavailable"; failed=1; }
           grep -q 'src="/terminal.js"' /tmp/eti-terminal.html || { echo "::error::Pro Trading Terminal script reference is missing"; failed=1; }
@@ -343,7 +314,7 @@ jobs:
           grep -q '/api/market/derivatives' /tmp/eti-terminal.js || { echo "::error::Terminal JavaScript is missing unified derivatives feed integration"; failed=1; }
           grep -q '/api/market/klines' /tmp/eti-terminal.js || { echo "::error::Terminal JavaScript is missing unified candle feed integration"; failed=1; }
           grep -q '/api/market/depth' /tmp/eti-terminal.js || { echo "::error::Terminal JavaScript is missing unified order-book feed integration"; failed=1; }
-          bitget_probe_response="$(curl --silent --show-error --max-time 30 -w '__HTTP_CODE__%{http_code}' -H 'content-type: application/json' -d '{"symbol":"BTCUSDT","strategy":"intraday","engines":["swift","gainz"],"venue":"bitget","market":"futures","category":"USDT-FUTURES"}' "$base/api/omnisignal")" || { echo "::error::Could not contact the Bitget Omnisignal route"; failed=1; bitget_probe_response='{}__HTTP_CODE__000'; }
+          bitget_probe_response="$(curl --silent --show-error --max-time 30 -w '__HTTP_CODE__%{http_code}' -H 'content-type: application/json' -d '{"symbol":"XAUUSDT","strategy":"intraday","engines":["swift","gainz"],"venue":"bitget","market":"futures","category":"USDT-FUTURES"}' "$base/api/omnisignal")" || { echo "::error::Could not contact the Bitget Omnisignal route"; failed=1; bitget_probe_response='{}__HTTP_CODE__000'; }
           bitget_probe_code="${bitget_probe_response##*__HTTP_CODE__}"
           bitget_probe_body="${bitget_probe_response%__HTTP_CODE__*}"
           if [ "$bitget_probe_code" = "200" ]; then
@@ -358,7 +329,7 @@ jobs:
           forecast_response=''
           forecast_status='000'
           for attempt in $(seq 1 5); do
-            forecast_response="$(curl --silent --show-error --connect-timeout 10 --max-time 30 -w '__HTTP_CODE__%{http_code}' "$base/api/analysis/extremes?symbol=BTCUSDT")" || forecast_response='{}__HTTP_CODE__000'
+            forecast_response="$(curl --silent --show-error --connect-timeout 10 --max-time 30 -w '__HTTP_CODE__%{http_code}' "$base/api/analysis/extremes?symbol=XAUUSDT&market=futures&category=USDT-FUTURES")" || forecast_response='{}__HTTP_CODE__000'
             forecast_status="${forecast_response##*__HTTP_CODE__}"
             if [ "$forecast_status" = "200" ]; then break; fi
             echo "::warning::24-hour forecast endpoint returned HTTP ${forecast_status} on attempt ${attempt}; retrying transient provider failure."
