@@ -100,3 +100,50 @@ jobs:
             console.log("Workers Builds API requires a user-owned Cloudflare API token with Account permissions: Workers Builds Configuration:Edit and Workers Scripts:Read. A build-token UUID or account-owned API token is not accepted for this API.");
           }
           NODE
+
+      - name: Compare Bitget USDT-futures endpoints from GitHub and the deployed Worker
+        env:
+          WORKER_BASE_URL: https://sigmael-auto-trade.cintexatechnologies.workers.dev
+        run: |
+          node <<'NODE'
+          const symbols = ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"];
+          const hosts = ["https://api.bitget.com", "https://capi.bitget.com"];
+          const variants = [
+            { name: "plain", headers: { accept: "application/json", "user-agent": "Sigmael-Market-Diagnostics/1.0" } },
+            { name: "site-headers", headers: { accept: "application/json", "user-agent": "Sigmael-Market-Diagnostics/1.0", origin: "https://www.bitget.com", referer: "https://www.bitget.com/" } },
+          ];
+          async function probe(url, headers) {
+            try {
+              const response = await fetch(url, { headers, signal: AbortSignal.timeout(12000) });
+              const body = await response.json().catch(() => ({}));
+              return { status: response.status, code: body.code, message: body.msg, candles: Array.isArray(body.data) ? body.data.length : 0 };
+            } catch (error) {
+              return { error: error.message };
+            }
+          }
+          for (const symbol of symbols) {
+            console.log("Portfolio:", symbol);
+            for (const host of hosts) {
+              for (const variant of variants) {
+                const v3 = new URL("/api/v3/market/candles", host);
+                Object.entries({ category: "USDT-FUTURES", symbol, interval: "15m", type: "market", limit: "3" }).forEach(([k, v]) => v3.searchParams.set(k, v));
+                const v2 = new URL("/api/v2/mix/market/candles", host);
+                Object.entries({ productType: "USDT-FUTURES", symbol, granularity: "15m", limit: "3" }).forEach(([k, v]) => v2.searchParams.set(k, v));
+                console.log("runner", host, "v3", variant.name, JSON.stringify(await probe(v3, variant.headers)));
+                console.log("runner", host, "v2", variant.name, JSON.stringify(await probe(v2, variant.headers)));
+              }
+            }
+            try {
+              const response = await fetch(new URL("/api/market/diag?symbol=" + encodeURIComponent(symbol) + "&interval=15m", process.env.WORKER_BASE_URL), { signal: AbortSignal.timeout(20000) });
+              const body = await response.json().catch(() => ({}));
+              const mix = body.providers?.find(x => x.provider === "bitget_mix");
+              console.log("worker", symbol, JSON.stringify({
+                status: response.status,
+                provider: mix?.provider,
+                hosts: mix?.hosts?.map(h => ({ host: h.host, ok: h.ok, status: h.status, error: h.error, candles: h.candles })),
+              }));
+            } catch (error) {
+              console.log("worker", symbol, "diagnostic error:", error.message);
+            }
+          }
+          NODE
