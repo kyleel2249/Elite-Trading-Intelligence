@@ -47,7 +47,7 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ETI_AGENT_SCHEDULE` | config | Unset (default): the agents run only when "Run agents now" is pressed. `auto`: the Cron Triggers run them again. TPSL, order matching and monitors always run on the triggers. |
 | `ETI_AGENT_AUTOPILOT_ENABLED` | config | Runtime switch for the six assigned portfolio agents. Defaults to `false`; scheduled cycles are enabled only by the saved in-app control. No saved control means no scheduled trading. |
 | `ETI_AGENT_AUTOPILOT_CONFIG` | config | Consolidated JSON configuration for confidence thresholds and the three-portfolio position cap. The trading universe and pair-to-strategy assignments are fixed in code and cannot be expanded through environment variables. |
-| `ETI_AGENT_AUTOPILOT_EXECUTION_MODE` | config | Defaults to `internal_paper`. The app switches to `bitget_live` only after explicit LIVE confirmation; Bitget flags, credentials, egress verification and risk checks are still required. Paper scalpers skip short entries because the internal paper ledger is long-only. |
+| `ETI_AGENT_AUTOPILOT_EXECUTION_MODE` | config | Defaults to `bitget_demo` when the in-app Demo control is selected. Demo uses separate Bitget Demo credentials and `paptrading: 1`; Live requires explicit LIVE confirmation and separate credentials/egress/risk gates. Legacy internal-paper remains isolated from the active Demo execution path. |
 | `ETI_AGENT_AUTOPILOT_LEVERAGE` | config | Scheduled futures leverage (default `1`, clamped to 1–20). |
 | `ETI_AGENT_AUTOPILOT_MARGIN_MODE` | config | Scheduled futures margin mode: `isolated` (default) or `crossed`. |
 | `ETI_AGENT_AUTOPILOT_MIN_CONFIDENCE` | config | Minimum Commander confidence required before an eligible order (default 0.65; heuristic, not a win probability). |
@@ -75,7 +75,14 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `BITGET_API_KEY` | secret | Bitget API key. Read permission is sufficient for account snapshots; the separate live-order route requires trade permission. Keep withdrawal permission disabled. Also accepted: `BITGET_KEY` and `BITGET_ACCESS_KEY`. |
 | `BITGET_API_SECRET` | secret | Bitget API secret. Also accepted: `BITGET_SECRET_KEY` and `BITGET_SECRET`. |
 | `BITGET_API_PASSPHRASE` | secret | Bitget API passphrase. Also accepted: `BITGET_PASSPHRASE`. |
+| `BITGET_DEMO_API_KEY` | secret | Dedicated Bitget Demo API key created while the Bitget account is in Demo mode. Never reuse the live API key. |
+| `BITGET_DEMO_API_SECRET` | secret | Secret paired with BITGET_DEMO_API_KEY. Used only with the Bitget Demo paptrading header. |
+| `BITGET_DEMO_API_PASSPHRASE` | secret | Passphrase paired with the Bitget Demo API key. |
+| `BITGET_DEMO_TRADING` | internal | Worker request-scoped selector for dedicated Demo credentials and the paptrading: 1 header. Do not set globally. |
 | `ETI_BITGET_BACKFILL_DAYS` | config | First-sync look-back for Bitget fills (1-90, default 7). |
+| `ETI_BITGET_DEMO_ENABLED` | config | `true` enables the separate Bitget Demo execution adapter after dedicated Demo credentials are configured. |
+| `ETI_BITGET_DEMO_EGRESS_VERIFIED` | config | Set to `true` only after `GET /api/bitget/verify?environment=demo` succeeds with the Demo credentials. |
+| `ETI_PAPER_VENUE` | legacy | Legacy internal-paper venue selector. The Android Demo mode and new agent Demo mode use Bitget Demo instead. |
 | `ETI_BITGET_LIVE_ENABLED` | config | `true` enables the separately authenticated Bitget live-order adapter. An authorised caller (agent, MFA administrator or API token), Bitget trade-enabled credentials, explicit order confirmation, kill-switch check, idempotency and notional/leverage limits remain required. |
 | `ETI_BITGET_EGRESS_VERIFIED` | config | Must be `true` before Bitget live orders are available. Keep unset until private Bitget API connectivity from the Cloudflare Worker is independently verified; public browser-direct market data does not satisfy this gate. |
 | `ETI_BITGET_MAX_LEVERAGE` | config | Maximum allowed Bitget futures leverage (default 150x; capped by ETI at 150x and the exchange's own contract limit). |
