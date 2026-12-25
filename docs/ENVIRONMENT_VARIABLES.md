@@ -20,8 +20,8 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ALPHA_SUBREQUEST_BUDGET` | legacy | Global Alpha scheduled trading is disabled. |
 | `BACKEND_URL` | config | Origin of the Python backend (`https://host`, no path, credentials, query or fragment). Required for the custodial wallet at /wallet/chain (the Worker forwards /api/chain/* to it with a timeout, a GET retry and a header allowlist) and used as the generic fallback for routes the Worker does not implement. Check it at GET /api/chain-view/backend. The deploy workflow syncs it from a GitHub variable or secret named `BACKEND_URL`. |
 | `BINANCE_API_KEY` | secret | Binance spot **testnet** key (trade-only). |
-| `BINANCE_FUTURES_API_KEY` | secret | Binance futures **testnet** key. |
-| `BINANCE_FUTURES_SECRET_KEY` | secret | Binance futures testnet secret. |
+| `BINANCE_FUTURES_API_KEY` | secret | Legacy Binance testnet key; retained only for reading and closing existing testnet positions. No new testnet entries are permitted. |
+| `BINANCE_FUTURES_SECRET_KEY` | secret | Legacy Binance testnet secret; retained only for reading and closing existing testnet positions. |
 | `ETI_WALLET_EXECUTION` | var | `enabled` allows external wallet withdrawals to be executed (default off; needs D1). |
 | `ETI_WALLET_RP_ID` | var | WebAuthn relying-party id for signer approvals (defaults to the request host). |
 | `ETI_WALLET_ORIGINS` | var | Comma-separated origins allowed for signer approvals (defaults to the request origin). |
@@ -87,9 +87,9 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ETI_MARKET_DB` | binding | Isolated D1 database for Bitget instrument catalogue snapshots, listing events and catalogue status. No portfolio fallback; missing binding is reported as unavailable. |
 | `ETI_EXECUTION_LOG` | binding | KV-compatible legacy store for audit/rejection/order records, idempotency, rate limits and journal fallback; D1 compatibility adapter prefers ETI_AGENT_DB. |
 | `ETI_EXECUTION_TOKEN` | secret | Optional. Token for external API clients; agents do not need it. |
-| `ETI_FUTURES_ENABLED` | config | Enables the futures testnet module. |
-| `ETI_FUTURES_MAX_LEVERAGE` | config | Hard leverage cap for futures testnet orders. |
-| `ETI_FUTURES_MAX_NOTIONAL_USD` | config | Hard notional cap for futures testnet orders. |
+| `ETI_FUTURES_ENABLED` | legacy | Does not enable new entries; the legacy Binance testnet gateway is close-only. |
+| `ETI_FUTURES_MAX_LEVERAGE` | legacy | Retained for legacy futures status/analysis; no new testnet entries are permitted. |
+| `ETI_FUTURES_MAX_NOTIONAL_USD` | legacy | Retained for legacy futures status/analysis; reduce-only closes do not depend on entry caps. |
 | `ETI_FX_CANDLES_URL` | config | Operator FX candle adapter URL. |
 | `ETI_FX_DATA_TOKEN` | secret | Token for the FX adapters. |
 | `ETI_FX_QUOTE_URL` | config | Operator FX quote adapter URL. |
