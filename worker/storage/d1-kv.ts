@@ -18,6 +18,11 @@ export class D1KvAdapter {
   async delete(key: string): Promise<void> {
     await this.db.prepare("DELETE FROM eti_kv WHERE key = ?").bind(key).run();
   }
+  /** Batch expired-key housekeeping once per day from the minute dispatcher; never on reads. */
+  async pruneExpired(now = Date.now()): Promise<number> {
+    const result = await this.db.prepare("DELETE FROM eti_kv WHERE expires_at IS NOT NULL AND expires_at <= ?").bind(now).run() as { meta?: { changes?: number } };
+    return result.meta?.changes ?? 0;
+  }
   async list(options: { prefix: string; limit?: number; cursor?: string }): Promise<{ keys: { name: string }[]; list_complete: boolean; cursor?: string }> {
     const limit = Math.max(1, Math.min(1000, Math.floor(options.limit ?? 1000)));
     const prefix = options.prefix;
