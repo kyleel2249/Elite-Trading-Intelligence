@@ -107,32 +107,32 @@ export async function handlePaper(req: Request, env: PaperEnv, deps: PaperDeps =
 
   const symbol = symbolOf();
   if (!validSymbol(symbol)) return reply({ error: "invalid_symbol" }, 400);
-  if (path === "/api/paper/tick") { const r = await tickSymbol(engine, env, symbol, now); return reply(r.body, r.status); }
+  if (path === "/api/paper/tick") { const r = await tickSymbol(engine, env, symbol, now, deps.fetchImpl); return reply(r.body, r.status); }
 
   const strategy = String(body?.strategy ?? "intraday") as Strategy;
   if (!STRATEGIES.includes(strategy)) return reply({ error: "invalid_strategy", strategies: STRATEGIES }, 400);
   if (body?.execute !== undefined && typeof body.execute !== "boolean") return reply({ error: "invalid_request", message: "'execute' must be boolean" }, 400);
-  const r = await evaluateSymbol(engine, env, symbol, strategy, body?.execute === true, now);
+  const r = await evaluateSymbol(engine, env, symbol, strategy, body?.execute === true, now, deps.fetchImpl);
   return reply(r.body, r.status);
 }
 
 export interface OpResult { status: number; body: Record<string, unknown> }
 /** Advance an open position with closed 1-minute bars (each bar is applied once). */
-export async function tickSymbol(engine: PaperEngine, env: PaperEnv, symbol: string, now: number): Promise<OpResult> {
+export async function tickSymbol(engine: PaperEngine, env: PaperEnv, symbol: string, now: number, fetchImpl?: typeof fetch): Promise<OpResult> {
   const p = engine.state.positions.find(x => x.symbol === symbol);
   if (!p) return { status: 200, body: { symbol, events: [], position: null, message: "No open paper position on this symbol" } };
-  let m; try { m = await loadMinuteBars(env, symbol, null, now); } catch (e) { return { status: 503, body: { error: "market_data_unavailable", detail: e instanceof Error ? e.message : "unknown" } }; }
+  let m; try { m = await loadMinuteBars(env, symbol, null, now, "spot", fetchImpl); } catch (e) { return { status: 503, body: { error: "market_data_unavailable", detail: e instanceof Error ? e.message : "unknown" } }; }
   // Bars that opened before the fill are excluded (their range pre-dates the position); the partial minute containing the fill is unmonitored.
   const bars = m.bars.filter(k => k[0] >= p.openedAt).map(k => ({ ts: k[0] + 60_000, high: k[2], low: k[3], close: k[4] }));
   const pending = bars.filter(b => b.ts > (p.lastBarTs ?? p.openedAt)).length, events = await engine.processBars(symbol, bars);
   return { status: 200, body: { symbol, barsPending: pending, events, position: engine.state.positions.find(x => x.symbol === symbol) ?? null, equity: engine.state.equity, granularity: "closed 1-minute bars; stop-first when a bar touches both stop and target" } };
 }
 /** Read-only legacy signal analysis. The generic strategy runner has no trading authority. */
-export async function evaluateSymbol(engine: PaperEngine, env: PaperEnv, symbol: string, strategy: Strategy, execute: boolean, now: number): Promise<OpResult> {
+export async function evaluateSymbol(engine: PaperEngine, env: PaperEnv, symbol: string, strategy: Strategy, execute: boolean, now: number, fetchImpl?: typeof fetch): Promise<OpResult> {
   if (execute) return { status: 403, body: { error: "legacy_autonomous_trader_retired", allowedSymbols: TRADING_SYMBOLS, submitsOrder: false } };
   let active; try { active = await activeOptions(env.ETI_EXECUTION_LOG as any, () => now); } catch { return { status: 503, body: { error: "params_unavailable", message: "The parameter registry could not be read, so no new analysis or entry is made.", submitsOrder: false } }; }
   const { version, name, ...opts } = active;
-  const inputs = await loadSignalInputs(env, symbol, strategy, null, now);
+  const inputs = await loadSignalInputs(env, symbol, strategy, null, now, "spot", undefined, fetchImpl);
   if ("error" in inputs) return { status: 503, body: { decision: "DATA_UNRELIABLE", ...inputs, parameters: { version, name }, executed: false, event: null, submitsOrder: false } };
   const plan = runOmnisignal({ symbol, strategy, candles: inputs.candles, depth: inputs.depth, now }, { roundTripCostBps: costBpsFrom(env), ...opts, ...expectancyOptions(await expectancyFor(env, strategy, symbol, now)) });
   const out: Record<string, unknown> = { symbol, strategy, parameters: { version, name }, plan, executed: false, event: null, submitsOrder: false };
