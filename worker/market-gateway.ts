@@ -1,4 +1,5 @@
 import { TRADING_SYMBOLS } from "./agents/portfolio-config.ts";
+import { readEgress } from "./bitget/jurisdiction.ts";
 
 export interface MarketGatewayEnv { ETI_EXECUTION_TOKEN?: string; }
 
@@ -84,6 +85,9 @@ export async function handleMarketGatewayRequest(request: Request, fetchImpl: ty
   const incoming = new URL(request.url);
   if (incoming.pathname.startsWith("/private/")) return relayPrivate(request, incoming, fetchImpl);
   if (request.method !== "GET") return reject("method_not_allowed", 405);
+  if (incoming.pathname === "/egress") {
+    return new Response(JSON.stringify(await readEgress(fetchImpl)), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+  }
   if (!incoming.pathname.startsWith("/proxy/")) return reject("not_found", 404);
   const path = incoming.pathname.slice("/proxy".length);
   if (!ALLOWED_PATHS.has(path)) return reject("market_path_not_allowed", 404);

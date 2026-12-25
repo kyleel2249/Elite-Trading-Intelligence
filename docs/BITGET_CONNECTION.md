@@ -16,3 +16,11 @@ Check it: `GET /api/bitget/connection` (no balances, cached 60 s). The same prob
 Demo and live need no sign-in (`ETI_OPEN_TRADING`, `ETI_BITGET_LIVE_ENABLED`). `ETI_BITGET_EGRESS_VERIFIED` is set so orders are attempted; it is not proof of connectivity, so use the check above. Anyone who has the Worker URL can trade the configured account.
 
 To close live trading, set the dashboard variable `ETI_BITGET_LIVE_ENABLED=false` or `ETI_KILL_SWITCH=true`. Keep withdrawal permission off on the API key.
+
+## Server location and account region
+
+The account holder is in Ghana. Bitget answers HTTP 403 to servers inside its
+[Prohibited Jurisdictions](https://www.bitget.com/terms/legal/12560603875153), so the private gateway is placed in
+`aws:af-south-1` (`wrangler-market-gateway.jsonc`). `GET /api/market/region` reports where it really runs
+(`gatewayEgress`), and the deploy fails if that country is prohibited. The list lives in `worker/bitget/jurisdiction.ts`.
+The account's own country is set by identity verification at Bitget; code cannot change it.

@@ -1,3 +1,4 @@
+import { ACCOUNT_REGION } from "./bitget/jurisdiction.ts";
 import { fromPhoneFeed } from "./phone/feed.ts";
 /**
  * ETI public market-data layer. Bybit REST runs from Cloudflare Workers; Bitget public REST
@@ -783,6 +784,17 @@ export function createMarketFetcher(env: MarketEnv, fetchImpl: typeof fetch = fe
   };
 }
 
+/** Where the private Bitget gateway sends from; null when there is no gateway or it cannot say. */
+export async function gatewayEgress(env: MarketEnv): Promise<unknown> {
+  if (!env.MARKET_DATA_GATEWAY || !env.ETI_EXECUTION_TOKEN) return null;
+  try {
+    const res = await env.MARKET_DATA_GATEWAY.fetch(new Request("https://market-gateway.internal/egress", {
+      headers: { "x-eti-market-gateway-auth": env.ETI_EXECUTION_TOKEN }, signal: AbortSignal.timeout(6_000),
+    }));
+    return res.ok ? await res.json() : null;
+  } catch { return null; }
+}
+
 /** Category for a Bitget pair, decided by the ETI classifier so the chart, the dropdown and the risk review agree. Catalog-confirmed matches only: an unrecognised ticker stays "crypto" rather than being guessed into a stock. */
 export function bitgetCategory(base: string, quote: string): string {
   if (isMetalPair(base, quote)) return "metals";
@@ -945,6 +957,7 @@ export async function handleMarket(request: Request, env: MarketEnv): Promise<Re
     service: "eti-public-market-data", transport: "unified-cloudflare-worker-rest-gateway", placementHint: "cloudflare:global",
     providers: { binance: PROVIDERS.binance.hosts, binance_usdm: PROVIDERS.binance_usdm.hosts, bybit: PROVIDERS.bybit.hosts, okx: PROVIDERS.okx.hosts, bitget: PROVIDERS.bitget.hosts },
     fixedEgressIp: false, accountResidencyIsNotChanged: true,
+    accountRegion: ACCOUNT_REGION, gatewayEgress: await gatewayEgress(env),
     note: "Binance Spot/USD-M, Bybit V5, OKX V5 and Bitget V3 public reads are routed through a private smart-placed service-binding gateway. Bitget REST uses CAPI and documented V2 recovery. Public market data requires no exchange credentials. Each venue is isolated: an outage never silently substitutes another venue. WebSocket streaming is an optional acceleration; REST polling and recovery remain available. Worker placement does not change exchange account-country eligibility."
   });
   if (endpoint === "symbols") {
