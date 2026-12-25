@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handlePaper, type PaperEnv } from "./algo/paper-api.ts";
+import { KVPaperStore, PaperEngine } from "./algo/paper.ts";
 import worker from "./index.ts";
 import { series } from "./algo/fixtures.ts";
 import { bybitCompat } from "./test-support/bybit-compat.ts";
@@ -33,7 +34,18 @@ const mkEnv = (o: Partial<PaperEnv> = {}): PaperEnv & { kv: ReturnType<typeof fa
 const call = (env: PaperEnv, path: string, method = "GET", body?: unknown, token: string | null = TOKEN) =>
   handlePaper(new Request("https://eti.test" + path, { method, headers: { ...(token ? { authorization: "Bearer " + token } : {}), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }), env, { now: () => world.clock, fetchImpl });
 const json = async (r: Response) => r.json() as Promise<any>;
-const openOnce = async (env: PaperEnv) => { const r = await json(await call(env, "/api/paper/evaluate", "POST", { symbol: "BTCUSDT", strategy: "intraday", execute: true })); return r; };
+const openOnce = async (env: PaperEnv) => {
+  const store = new KVPaperStore(env.ETI_EXECUTION_LOG as any);
+  const engine = await PaperEngine.create(store, { startingEquity: 10000, riskFraction: 0.005, maxNotionalFraction: 0.5, maxOrderQuantity: 100, feeRate: 0, slippageBps: 0 }, world.clock);
+  const plan: any = {
+    symbol: "XAUUSDT", decision: "BUY", generatedAt: new Date(world.clock).toISOString(),
+    expiresAt: new Date(world.clock + 60_000).toISOString(), entryZone: [PX - 1, PX + 1], stopLoss: PX - 1,
+    takeProfits: [{ label: "TP1", price: PX + 1 }, { label: "TP2", price: PX + 2 }, { label: "TP3", price: PX + 3 }],
+    confidence: 0.8, reasons: ["test seed"], fusion: { direction: "long", acceptedEngine: "both", swift: { regime: "bullish" }, gainz: { regime: "bullish" } },
+  };
+  const event = await engine.open(plan, PX, world.clock);
+  return { executed: event.type === "OPENED", event };
+};
 
 test("every route requires the bearer token; unknown paths and withdrawal-style paths do not exist", async () => {
   const env = mkEnv();
@@ -53,45 +65,51 @@ test("status reports simulated mode, no live capability and no withdrawal permis
   assert.equal(b.mode, "paper"); assert.equal(b.simulated, true); assert.equal(b.liveTradingAvailable, false); assert.equal(b.withdrawalPermissions, false); assert.deepEqual(b.safeguards, { engine: "in_process", externalRiskGateway: false }); assert.equal(b.equity, 10000);
 });
 test("evaluate without execute analyses only and changes no state", async () => {
-  const env = mkEnv(), b = await json(await call(env, "/api/paper/evaluate", "POST", { symbol: "BTCUSDT", strategy: "intraday" }));
+  const env = mkEnv(), b = await json(await call(env, "/api/paper/evaluate", "POST", { symbol: "XAUUSDT", strategy: "intraday" }));
   assert.equal(b.executed, false); assert.equal(b.event, null); assert.equal(b.plan.decision, "BUY"); assert.equal(b.submitsOrder, false); assert.deepEqual(world.externalCalls, []);
   assert.equal((await json(await call(env, "/api/paper/status"))).openPositions.length, 0);
 });
-test("execute runs the in-process safeguards (no external service) and opens a persisted paper position", async () => {
-  const env = mkEnv(), b = await openOnce(env);
-  assert.equal(b.executed, true, JSON.stringify(b.event)); assert.equal(b.event.type, "OPENED");
-  assert.deepEqual(world.externalCalls, [], "only public market data was contacted: no gateway, no broker");
-  const st = await json(await call(env, "/api/paper/status")); assert.equal(st.openPositions.length, 1); assert.ok(st.equity < 10000, "entry fee charged");
-  const audit = await json(await call(env, "/api/paper/audit")); assert.ok(audit.entries.some((e: any) => e.type === "OPENED" && e.detail.reasoning.length > 0 && e.detail.safeguards === "in_process"));
-});
-test("a second execute while a position is open cannot stack or average down", async () => {
-  const env = mkEnv(); await openOnce(env); world.clock += 1000;
-  const b = await openOnce(env); assert.equal(b.executed, false); assert.match(b.event.reasons[0], /already open/); assert.equal((await json(await call(env, "/api/paper/audit"))).entries.filter((e: any) => e.type === "OPENED").length, 1, "only one position was ever opened");
-  assert.equal((await json(await call(env, "/api/paper/status"))).openPositions.length, 1);
-});
-test("a quantity cap from ETI_MAX_ORDER_QUANTITY refuses an oversized simulated order and opens nothing", async () => {
-  const env = mkEnv({ ETI_MAX_ORDER_QUANTITY: "0.000001" }), b = await openOnce(env);
-  assert.equal(b.executed, false); assert.equal(b.event.type, "REJECTED"); assert.match(b.event.reasons[0], /maximum order quantity/);
+test("generic paper auto-execution is retired and cannot create new positions", async () => {
+  const env = mkEnv();
+  const r = await call(env, "/api/paper/evaluate", "POST", { symbol: "XAUUSDT", strategy: "intraday", execute: true });
+  assert.equal(r.status, 403);
+  assert.equal((await json(r)).error, "legacy_autonomous_trader_retired");
   assert.equal((await json(await call(env, "/api/paper/status"))).openPositions.length, 0);
-  assert.ok((await json(await call(env, "/api/paper/audit"))).entries.some((e: any) => e.type === "REJECTED"), "the refusal is audited");
-  assert.equal((await openOnce(mkEnv({ ETI_MAX_ORDER_QUANTITY: "not-a-number" }))).executed, true, "an invalid cap is ignored rather than blocking everything");
+  assert.deepEqual(world.externalCalls, []);
 });
-test("kill switches: the env switch returns 423 and the API switch blocks new orders", async () => {
-  const b = await call(mkEnv({ ETI_KILL_SWITCH: "true" }), "/api/paper/evaluate", "POST", { symbol: "BTCUSDT", execute: true }); assert.equal(b.status, 423); assert.deepEqual(world.externalCalls, []);
-  const env = mkEnv(); assert.equal((await json(await call(env, "/api/paper/kill", "POST", { on: true }))).killSwitch, true);
-  const r = await openOnce(env); assert.equal(r.executed, false); assert.match(r.event.reasons[0], /Kill switch/);
-  await call(env, "/api/paper/kill", "POST", { on: false }); assert.equal((await openOnce(env)).executed, true);
+test("repeated generic paper auto-execution requests remain retired", async () => {
+  const env = mkEnv();
+  const first = await call(env, "/api/paper/evaluate", "POST", { symbol: "XAUUSDT", execute: true });
+  const second = await call(env, "/api/paper/evaluate", "POST", { symbol: "XAUUSDT", execute: true });
+  assert.equal(first.status, 403); assert.equal(second.status, 403);
+  assert.equal((await json(await call(env, "/api/paper/status"))).openPositions.length, 0);
+});
+test("retired generic paper execution cannot be re-enabled by quantity configuration", async () => {
+  const env = mkEnv({ ETI_MAX_ORDER_QUANTITY: "0.000001" });
+  const r = await call(env, "/api/paper/evaluate", "POST", { symbol: "XAUUSDT", execute: true });
+  assert.equal(r.status, 403);
+  assert.equal((await json(r)).error, "legacy_autonomous_trader_retired");
+  assert.equal((await json(await call(env, "/api/paper/status"))).openPositions.length, 0);
+});
+test("kill switches remain operational while generic paper entries stay retired", async () => {
+  const env = mkEnv();
+  const kill = await json(await call(env, "/api/paper/kill", "POST", { on: true }));
+  assert.equal(kill.killSwitch, true);
+  const blocked = await call(env, "/api/paper/evaluate", "POST", { symbol: "XAUUSDT", execute: true });
+  assert.equal(blocked.status, 403);
+  await call(env, "/api/paper/kill", "POST", { on: false });
+  assert.equal((await json(await call(env, "/api/paper/status"))).killSwitch, false);
   assert.equal((await call(env, "/api/paper/kill", "POST", { on: "yes" })).status, 400);
 });
-test("input validation and data failure", async () => {
+test("input validation and read-only analysis data failure", async () => {
   const env = mkEnv();
   assert.equal((await call(env, "/api/paper/evaluate", "POST", { symbol: "bad!" })).status, 400);
-  assert.equal((await call(env, "/api/paper/evaluate", "POST", { symbol: "BTCUSDT", strategy: "yolo" })).status, 400);
-  assert.equal((await call(env, "/api/paper/evaluate", "POST", { symbol: "BTCUSDT", execute: "yes" })).status, 400);
+  assert.equal((await call(env, "/api/paper/evaluate", "POST", { symbol: "XAUUSDT", strategy: "yolo" })).status, 400);
+  assert.equal((await call(env, "/api/paper/evaluate", "POST", { symbol: "XAUUSDT", execute: "yes" })).status, 400);
   assert.equal((await handlePaper(new Request("https://eti.test/api/paper/evaluate", { method: "POST", headers: { authorization: "Bearer " + TOKEN }, body: "{not json" }), env, { now: () => NOW, fetchImpl })).status, 400);
-  globalThis.fetch = (async () => { throw new TypeError("down"); }) as any;
-  const down = await handlePaper(new Request("https://eti.test/api/paper/evaluate", { method: "POST", headers: { authorization: "Bearer " + TOKEN }, body: JSON.stringify({ symbol: "BTCUSDT", execute: true }) }), env, { now: () => NOW, fetchImpl: (async () => { throw new TypeError("down"); }) as any });
-  assert.equal(down.status, 503); assert.equal((await json(down)).decision, "DATA_UNRELIABLE");
+  const down = await handlePaper(new Request("https://eti.test/api/paper/evaluate", { method: "POST", headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" }, body: JSON.stringify({ symbol: "XAUUSDT" }) }), env, { now: () => NOW, fetchImpl: (async () => { throw new TypeError("down"); }) as any });
+  assert.equal(down.status, 503);
+  assert.equal((await json(down)).decision, "DATA_UNRELIABLE");
 });
 const minute = (t: number, o: number, h: number, l: number, c: number) => [t, String(o), String(h), String(l), String(c), "10", 0, "0", 1, "0", "0", "0"];
 test("tick applies closed 1m bars once: a stop-out closes the trade, feeds performance, and a repeat tick is a no-op", async () => {
@@ -99,23 +117,23 @@ test("tick applies closed 1m bars once: a stop-out closes the trade, feeds perfo
   const pos = (await json(await call(env, "/api/paper/status"))).openPositions[0], t0 = Math.ceil(pos.openedAt / 60000) * 60000;
   world.clock = t0 + 10 * 60000;
   world.minuteOverride = iv => (iv === "1m" ? [minute(t0 - 60000, PX, 999, 1, PX) /* pre-fill bar: must be ignored */, minute(t0, PX, PX + 0.2, PX - 0.1, PX), minute(t0 + 60000, PX, PX + 0.1, pos.stop - 1, pos.stop), minute(t0 + 9 * 60000, 100, 100, 100, 100)] : null);
-  const tick = await json(await call(env, "/api/paper/tick", "POST", { symbol: "BTCUSDT" }));
+  const tick = await json(await call(env, "/api/paper/tick", "POST", { symbol: "XAUUSDT" }));
   assert.deepEqual(tick.events.map((e: any) => e.type), ["STOP", "CLOSED"]); assert.equal(tick.position, null); assert.equal(tick.barsPending, 3, "pre-fill bar excluded; processing stops once the position closes");
   const st = await json(await call(env, "/api/paper/status")); assert.equal(st.openPositions.length, 0); assert.equal(st.closedTrades, 1); assert.ok(st.equity < 10000);
   const perf = await json(await call(env, "/api/paper/performance")); assert.equal(perf.trades, 1); assert.equal(perf.windows.all.status, "insufficient_sample"); assert.equal(perf.windows.all.winRate, null); assert.ok(perf.windows.all.winRateInterval95);
-  const again = await json(await call(env, "/api/paper/tick", "POST", { symbol: "BTCUSDT" })); assert.deepEqual(again.events, []); assert.match(again.message, /No open paper position/);
+  const again = await json(await call(env, "/api/paper/tick", "POST", { symbol: "XAUUSDT" })); assert.deepEqual(again.events, []); assert.match(again.message, /No open paper position/);
 });
 test("tick does not re-apply bars already processed, and a position that survives keeps its progress", async () => {
   const env = mkEnv(); await openOnce(env);
   const pos = (await json(await call(env, "/api/paper/status"))).openPositions[0], t0 = Math.ceil(pos.openedAt / 60000) * 60000;
   world.clock = t0 + 5 * 60000; world.minuteOverride = iv => (iv === "1m" ? [minute(t0, PX, PX + 0.3, PX - 0.1, PX + 0.1), minute(t0 + 60000, PX + 0.1, PX + 0.3, PX - 0.05, PX + 0.2)] : null);
-  const a = await json(await call(env, "/api/paper/tick", "POST", { symbol: "BTCUSDT" })); assert.equal(a.barsPending, 2); assert.equal(a.position.lastBarTs, t0 + 120000);
-  const b = await json(await call(env, "/api/paper/tick", "POST", { symbol: "BTCUSDT" })); assert.equal(b.barsPending, 0); assert.deepEqual(b.events, []);
+  const a = await json(await call(env, "/api/paper/tick", "POST", { symbol: "XAUUSDT" })); assert.equal(a.barsPending, 2); assert.equal(a.position.lastBarTs, t0 + 120000);
+  const b = await json(await call(env, "/api/paper/tick", "POST", { symbol: "XAUUSDT" })); assert.equal(b.barsPending, 0); assert.deepEqual(b.events, []);
 });
 test("tick for a symbol with no position, and with market data down, behaves safely", async () => {
-  const env = mkEnv(); assert.match((await json(await call(env, "/api/paper/tick", "POST", { symbol: "ETHUSDT" }))).message, /No open paper position/);
+  const env = mkEnv(); assert.match((await json(await call(env, "/api/paper/tick", "POST", { symbol: "GBPUSDUSDT" }))).message, /No open paper position/);
   await openOnce(env); globalThis.fetch = (async () => { throw new TypeError("down"); }) as any;
-  const r = await handlePaper(new Request("https://eti.test/api/paper/tick", { method: "POST", headers: { authorization: "Bearer " + TOKEN }, body: JSON.stringify({ symbol: "BTCUSDT" }) }), env, { now: () => world.clock, fetchImpl });
+  const r = await handlePaper(new Request("https://eti.test/api/paper/tick", { method: "POST", headers: { authorization: "Bearer " + TOKEN }, body: JSON.stringify({ symbol: "XAUUSDT" }) }), env, { now: () => world.clock, fetchImpl });
   assert.equal(r.status, 503); assert.equal((await json(await call(env, "/api/paper/status"))).openPositions.length, 1, "position untouched when data is unavailable");
 });
 test("the Worker router serves /api/paper/* and keeps it behind auth", async () => {
@@ -149,10 +167,10 @@ test("params API: propose resolves candidates server-side; promotion needs a nam
   assert.equal((await call(mkEnv(), "/api/paper/params/rollback", "POST", {})).status, 409); // nothing approved to return to
 });
 test("evaluate uses the champion parameters and reports their version; an unreadable registry fails closed", async () => {
-  const env = mkEnv(); let b = await json(await call(env, "/api/paper/evaluate", "POST", { symbol: "BTCUSDT" })); assert.deepEqual(b.parameters, { version: 1, name: "default" });
+  const env = mkEnv(); let b = await json(await call(env, "/api/paper/evaluate", "POST", { symbol: "XAUUSDT" })); assert.deepEqual(b.parameters, { version: 1, name: "default" });
   const p = await json(await call(env, "/api/paper/params/propose", "POST", { name: "tight_rr2_5", result: recommendation("tight_rr2_5") }));
   await call(env, "/api/paper/params/promote", "POST", { id: p.proposed.id, approver: "Kyle" });
-  b = await json(await call(env, "/api/paper/evaluate", "POST", { symbol: "BTCUSDT" })); assert.equal(b.parameters.name, "tight_rr2_5");
+  b = await json(await call(env, "/api/paper/evaluate", "POST", { symbol: "XAUUSDT" })); assert.equal(b.parameters.name, "tight_rr2_5");
   const broken = mkEnv(); const kv = broken.ETI_EXECUTION_LOG as any, realGet = kv.get; kv.get = async (k: string) => { if (k === "algo:params:v1") throw new Error("kv down"); return realGet(k); };
-  const r = await call(broken, "/api/paper/evaluate", "POST", { symbol: "BTCUSDT", execute: true }); assert.equal(r.status, 503); assert.equal((await json(r)).error, "params_unavailable");
+  const r = await call(broken, "/api/paper/evaluate", "POST", { symbol: "XAUUSDT", execute: true }); assert.equal(r.status, 503); assert.equal((await json(r)).error, "params_unavailable");
 });
