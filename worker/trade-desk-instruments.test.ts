@@ -25,11 +25,12 @@ test("every forex and commodity future is priced from Bitget futures on a defaul
   }
 });
 
-test("an explicit metals futures venue is respected", () => {
-  assert.equal(bitgetOnly("XAUUSDT", "futures"), false);
+test("Gold and both forex portfolios always use the Bitget USDT-futures data adapter", () => {
+  assert.equal(bitgetOnly("XAUUSDT", "futures"), true);
   assert.equal(bitgetOnly("XAUUSDT", "spot"), true);
   assert.equal(bitgetOnly("CLUSDT", "futures"), false);
   assert.equal(bitgetOnly("GBPUSDUSDT", "futures"), true);
+  assert.equal(bitgetOnly("EURUSDUSDT", "futures"), true);
 });
 
 test("auto-trade keeps both styles and normalises pairs", () => {
