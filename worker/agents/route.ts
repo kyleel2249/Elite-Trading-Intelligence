@@ -16,6 +16,7 @@ import type { MarketEnv, Ticker } from "../market.ts";
 import { handleExecution } from "../execution.ts";
 import type { ExecutionEnv } from "../execution.ts";
 import { AGENT_ROSTER } from "./types.ts";
+import { isAllowedPortfolioSymbol, TRADING_SYMBOLS } from "./portfolio-config.ts";
 import { agentRuntimeStatus } from "./health.ts";
 import type { AccountState, Integrity, MarketInput, SuppliedData } from "./types.ts";
 import { analyze, toDecisionRecord } from "./orchestrator.ts";
@@ -261,6 +262,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
         const symbol = symbolOf(url.searchParams.get("symbol"));
         if (!SYMBOL.test(symbol)) return reply({ error: "invalid_symbol" }, 400);
+        if (!isAllowedPortfolioSymbol(symbol)) return reply({ error: "portfolio_not_enabled", allowedSymbols: TRADING_SYMBOLS }, 403);
         try { const p = await loadProv(env, symbol, clock()); return reply({ symbol, providers: p.status, provided: Object.keys(p.supplied) }); }
         catch { return reply({ error: "provider_check_failed" }, 502); }
       }
@@ -375,6 +377,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       const benchRaw = request.method === "GET" ? url.searchParams.get("benchmark") : body.benchmark;
       const benchmark = typeof benchRaw === "string" && benchRaw ? benchRaw.toUpperCase() : null;
       if (!SYMBOL.test(symbol) || (benchmark && !SYMBOL.test(benchmark))) return reply({ error: "invalid_symbol" }, 400);
+      if (!isAllowedPortfolioSymbol(symbol)) return reply({ error: "portfolio_not_enabled", allowedSymbols: TRADING_SYMBOLS }, 403);
       if (!INTERVALS.includes(interval)) return reply({ error: "invalid_interval", intervals: INTERVALS }, 400);
       const askedProvider = request.method === "GET" ? url.searchParams.get("provider") : typeof body.provider === "string" ? body.provider : null;
       const provider = authed && exReq.broker === "bitget" ? (exReq.marketDataProvider || askedProvider || ((exReq.bitgetMarket ?? "spot").endsWith("futures") ? "bitget_mix" : "bitget")) : authed && exReq.broker === "oanda" ? "oanda" : askedProvider;
