@@ -206,7 +206,7 @@ test("API validates input and is read-only", async () => {
 });
 test("crypto report: 12 factors, 5 sessions, calendar unverified, text report in the required format", async () => {
   const calls = mockMarket(Date.now()); Date.now = () => utc(2026, 11, 9, 9, 30) as never; mockMarket(utc(2026, 11, 9, 9, 30));
-  const res = await get("/api/readiness?market=crypto&symbol=XAUUSDT&strategy=intraday"), d = await res.json() as any;
+  const res = await get("/api/readiness?market=crypto&symbol=XAUUSDT&strategy=intraday", { MARKET_PROVIDER_ORDER: "bybit" }), d = await res.json() as any;
   assert.equal(res.status, 200); assert.equal(d.overall.factors.length, 12); assert.equal(d.sessions.length, 5); assert.equal(d.submitsOrder, false); assert.equal(d.liveExecutionAllowed, false);
   assert.equal(d.overall.factors[0].rating, "not_evaluated"); assert.ok(["SELECTIVELY_FAVOURABLE", "UNCERTAIN", "HIGH_RISK", "AVOID_TRADING"].includes(d.overall.status)); assert.notEqual(d.overall.status, "FAVOURABLE");
   assert.equal(d.dataQuality.priceData, "ok"); assert.ok(d.dataQuality.history.bars > 900);
@@ -374,9 +374,9 @@ function orderHarness(now: number, gate: string | undefined, events: string, see
     return market(input as never, init);
   }) as unknown as typeof fetch;
   const env = { ETI_EXECUTION_TOKEN: "tok-12345678", BINANCE_API_KEY: "k", BINANCE_SECRET_KEY: "s", ETI_EVENTS_JSON: events, ...(gate ? { ETI_READINESS_GATE: gate } : {}),
-    ETI_EXECUTION_LOG: { put: async (k: string, v: string) => { kv.set(k, v); }, get: async (k: string) => kv.get(k) ?? null, delete: async (k: string) => { kv.delete(k); }, list: async (o: { prefix: string }) => ({ keys: [...kv.keys()].filter((k) => k.startsWith(o.prefix)).map((name) => ({ name })) }) } };
+    MARKET_PROVIDER_ORDER: "bybit", ETI_EXECUTION_LOG: { put: async (k: string, v: string) => { kv.set(k, v); }, get: async (k: string) => kv.get(k) ?? null, delete: async (k: string) => { kv.delete(k); }, list: async (o: { prefix: string }) => ({ keys: [...kv.keys()].filter((k) => k.startsWith(o.prefix)).map((name) => ({ name })) }) } };
   const order = () => handleExecution(new Request("https://eti.test/api/orders", { method: "POST", headers: { authorization: "Bearer tok-12345678", "content-type": "application/json" },
-    body: JSON.stringify({ broker: "eti_paper", symbol: "XAUUSDT", side: "buy", type: "market", quantity: 0.01, strategyId: "intraday", interval: "15m", clientOrderId: "order-12345678", riskConfirmed: true, executionSource: { actorType: "manual_user", actorId: "gold_day_long", sourceName: "test", strategyId: "intraday" } }) }), env as never);
+    body: JSON.stringify({ broker: "eti_paper", symbol: "XAUUSDT", side: "buy", type: "market", quantity: 0.01, strategyId: "intraday", interval: "15m", clientOrderId: "order-12345678", riskConfirmed: true, executionSource: { actorType: "manual_user", actorId: "gold_day_long", sourceName: "test", strategyId: "intraday" } }) }), env as never, { priceOf: async () => 60000 });
   const keys = (prefix: string) => [...kv.keys()].filter((k) => k.startsWith(prefix)), stored = { get orders() { return keys("order:").map((k) => kv.get(k)!); }, get rejects() { return keys("reject:").map((k) => JSON.parse(kv.get(k)!)); } };
   return { order, brokerCalls, stored, env };
 }
