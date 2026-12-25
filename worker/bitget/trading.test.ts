@@ -28,6 +28,23 @@ test("Bitget spot market buy sends quote-denominated size and records live execu
  assert.equal(kv.m.get("exec:live:id:eti1234567890abcdef"),"executed");
 });
 
+test("automated Bitget entries enforce the exact six-agent portfolio, direction, strategy and timeframe",async()=>{
+ const env={...baseEnv,ETI_EXECUTION_LOG:store()};let calls=0;
+ const fetchImpl=(async()=>{calls++;return ok();}) as any;
+ const valid={bitgetMarket:"usdt-futures",quantity:0.01,referencePrice:100,interval:"15m",plan:{stop:90,tp1:110},executionSource:{actorType:"automation",actorId:"gold_day_long",sourceName:"Gold day trader",strategyId:"intraday"}};
+ const wrongDirection=await placeBitgetLiveOrder(env,orderBody({...valid,side:"sell"}),{now:()=>1700000000000,fetchImpl});
+ assert.equal(wrongDirection.status,403);assert.equal((await wrongDirection.json() as any).error,"trading_agent_assignment_mismatch");
+ const wrongStrategy=await placeBitgetLiveOrder(env,orderBody({...valid,executionSource:{...valid.executionSource,strategyId:"swing"}}),{now:()=>1700000000000,fetchImpl});
+ assert.equal(wrongStrategy.status,403);assert.equal((await wrongStrategy.json() as any).error,"trading_agent_assignment_mismatch");
+ const wrongTimeframe=await placeBitgetLiveOrder(env,orderBody({...valid,interval:"1m"}),{now:()=>1700000000000,fetchImpl});
+ assert.equal(wrongTimeframe.status,403);assert.equal((await wrongTimeframe.json() as any).error,"trading_agent_assignment_mismatch");
+ const wrongAgent=await placeBitgetLiveOrder(env,orderBody({...valid,executionSource:{...valid.executionSource,actorId:"gbp_day_long"}}),{now:()=>1700000000000,fetchImpl});
+ assert.equal(wrongAgent.status,403);assert.equal((await wrongAgent.json() as any).error,"trading_agent_assignment_mismatch");
+ const wrongVenue=await placeBitgetLiveOrder(env,orderBody({...valid,bitgetMarket:"spot"}),{now:()=>1700000000000,fetchImpl});
+ assert.equal(wrongVenue.status,400);assert.equal((await wrongVenue.json() as any).error,"portfolio_contract_type_not_enabled");
+ assert.equal(calls,0,"invalid automated assignments must be rejected before any exchange request");
+});
+
 test("Bitget futures configures isolated margin and leverage before submitting a futures order",async()=>{
  const kv=store(),env={...baseEnv,ETI_EXECUTION_LOG:kv};const calls:any[]=[];
  const r=await placeBitgetLiveOrder(env,orderBody({bitgetMarket:"usdt-futures",side:"sell",quantity:0.02,leverage:25,marginMode:"isolated",marginCoin:"USDT",referencePrice:65000,plan:{stop:66000,tp1:63000,tp2:62000,tp3:61000}}),{now:()=>1700000000000,fetchImpl:(async(url:any,init:any)=>{calls.push({url,body:init.body?JSON.parse(init.body):null});return String(url).includes("/mix/account/account?")?new Response(JSON.stringify({code:"00000",data:{marginMode:"isolated"}})):ok();}) as any});
