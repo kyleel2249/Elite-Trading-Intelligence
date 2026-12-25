@@ -17,7 +17,7 @@ const mk = (extra: Record<string, unknown> = {}) => ({ ETI_EXECUTION_LOG: new Me
 let price = 50_000, clock = T0, bars: [number, number, number, number, number, number][] = [];
 const deps = (): EngineDeps => ({ now: () => clock, priceOf: async () => price, barsOf: async () => bars });
 const bar = (i: number, o: number, h: number, l: number, c: number): [number, number, number, number, number, number] => [T0 + i * MIN, o, h, l, c, 1];
-const buy = (over: Record<string, unknown> = {}) => ({ clientOrderId: "c" + Math.random().toString(36).slice(2, 12), symbol: "BTCUSDT", side: "buy" as const, type: "market" as const, qty: 1, ...over });
+const buy = (over: Record<string, unknown> = {}) => ({ clientOrderId: "c" + Math.random().toString(36).slice(2, 12), symbol: "XAUUSDT", side: "buy" as const, type: "market" as const, qty: 1, ...over });
 const L = async (env: any, e: any = "internal_paper") => (await openStore(env, e)!.ledger()).ledger;
 const reset = () => { price = 50_000; clock = T0; bars = []; };
 
@@ -25,17 +25,17 @@ test("lifecycle: BUY -> fill -> holding -> partial SELLs -> realized P&L -> full
   reset(); const env = mk();
   const r = await placeInternal(env, deps(), buy({ plan: { stop: 49_000, tp: [52_000, 54_000, 56_000] }, strategy: "momentum", signalId: "sig-1" }), clock);
   assert.ok(r.ok && r.order.status === "filled" && r.order.filledQty === 1);
-  let l = await L(env), p = l.positions.BTCUSDT;
+  let l = await L(env), p = l.positions.XAUUSDT;
   assert.equal(openOrders(l).length, 0, "a filled order is no longer open");
   assert.equal(p.qty, 1); assert.equal(p.avgEntry, 50_000); assert.deepEqual(p.levels.tp, [52_000, 54_000, 56_000]); assert.equal(p.levels.stop, 49_000);
   assert.equal(l.cash!, 100_000 - 50_000 - 50, "cash = start - cost - fee");
   // live unrealized from a mark price
   price = 52_000; clock += MIN;
-  let v = present(l, { BTCUSDT: 52_000 }, clock);
+  let v = present(l, { XAUUSDT: 52_000 }, clock);
   assert.equal(v.positions[0].unrealized, 2_000); assert.ok(Math.abs(v.positions[0].unrealizedPct! - 4) < 1e-9);
   // partial sell 0.4
   const s1 = await placeInternal(env, deps(), buy({ side: "sell", qty: 0.4 }), clock); assert.ok(s1.ok);
-  l = await L(env); p = l.positions.BTCUSDT; assert.ok(Math.abs(p.qty - 0.6) < 1e-12); assert.ok(Math.abs(p.realizedGross - 800) < 1e-9);
+  l = await L(env); p = l.positions.XAUUSDT; assert.ok(Math.abs(p.qty - 0.6) < 1e-12); assert.ok(Math.abs(p.realizedGross - 800) < 1e-9);
   assert.equal(l.closed.length, 0, "still open after a partial exit");
   price = 53_000; clock += MIN;
   const s2 = await placeInternal(env, deps(), buy({ side: "sell", qty: 0.6 }), clock); assert.ok(s2.ok);
@@ -59,7 +59,7 @@ test("orders are not holdings: a resting limit buy reserves cash but creates no 
   await matchInternal(env, deps(), clock); l = await L(env); assert.equal(Object.keys(l.positions).length, 0, "the bar before the order existed, and one that never touched the limit, do nothing");
   bars.push(bar(2, 49_300, 49_400, 48_900, 49_000)); clock = T0 + 4 * MIN;
   const m = await matchInternal(env, deps(), clock); assert.equal(m.fills, 1);
-  l = await L(env); assert.equal(l.positions.BTCUSDT.qty, 2); assert.equal(l.positions.BTCUSDT.avgEntry, 49_000); assert.equal(l.positions.BTCUSDT.levels.stop, 48_000, "plan stored with the pending order is applied on fill");
+  l = await L(env); assert.equal(l.positions.XAUUSDT.qty, 2); assert.equal(l.positions.XAUUSDT.avgEntry, 49_000); assert.equal(l.positions.XAUUSDT.levels.stop, 48_000, "plan stored with the pending order is applied on fill");
   assert.equal(l.orders[Object.keys(l.orders)[0]].status, "filled");
   await matchInternal(env, deps(), clock); assert.equal((await L(env)).fills.length, 1, "matching is idempotent: a bar is never applied twice");
 });
@@ -68,7 +68,7 @@ test("automatic exits: TP1/TP2/TP3 scale out 40/30/30 and the stop wins when one
   reset(); const env = mk();
   await placeInternal(env, deps(), buy({ qty: 1, plan: { stop: 49_000, tp: [50_500, 51_000, 52_000] } }), clock);
   bars = [bar(1, 50_000, 50_600, 49_900, 50_500)]; clock = T0 + 2 * MIN; await matchInternal(env, deps(), clock);
-  let l = await L(env), p = l.positions.BTCUSDT; assert.ok(Math.abs(p.qty - 0.6) < 1e-9); assert.deepEqual(p.levels.hit, [true, false, false]);
+  let l = await L(env), p = l.positions.XAUUSDT; assert.ok(Math.abs(p.qty - 0.6) < 1e-9); assert.deepEqual(p.levels.hit, [true, false, false]);
   bars.push(bar(2, 50_500, 52_100, 50_400, 52_000)); clock = T0 + 3 * MIN; await matchInternal(env, deps(), clock);
   l = await L(env); assert.equal(Object.keys(l.positions).length, 0, "TP2 and TP3 hit in one bar close the rest"); assert.equal(l.closed.length, 1); assert.equal(l.closed[0].result, "win");
   assert.equal(l.fills.filter(f => f.side === "sell").length, 3);
@@ -124,10 +124,10 @@ test("ledger rejects bad data instead of absorbing it: duplicates, orphans, over
 // ---------------- exchange testnet ----------------
 const binFills = [{ price: "50000.00", qty: "0.4", commission: "0.0004", commissionAsset: "BTC", tradeId: 11 }, { price: "50010.00", qty: "0.2", commission: "0.0001", commissionAsset: "BNB", tradeId: 12 }];
 test("exchange testnet: ledger is written only from broker evidence; partial fills, unknown fees, rejections", async () => {
-  reset(); const env = mk(); const inp = { broker: "binance" as const, clientOrderId: "bn-client-0001", symbol: "BTCUSDT", side: "buy" as const, type: "market" as const, qty: 1, plan: { stop: 48_000, tp: [52_000, null, null] } };
+  reset(); const env = mk(); const inp = { broker: "binance" as const, clientOrderId: "bn-client-0001", symbol: "XAUUSDT", side: "buy" as const, type: "market" as const, qty: 1, plan: { stop: 48_000, tp: [52_000, null, null] } };
   await recordExchangeOrder(env, inp, { orderId: 900, status: "PARTIALLY_FILLED", executedQty: "0.6", cummulativeQuoteQty: "30004", fills: binFills }, true, clock);
   let l = await L(env, "exchange_testnet"); const o = l.orders["bn-bn-client-0001"];
-  assert.equal(o.status, "partially_filled"); assert.ok(Math.abs(o.filledQty - 0.6) < 1e-12); assert.equal(o.brokerOrderId, "900"); assert.ok(Math.abs(l.positions.BTCUSDT.qty - 0.6) < 1e-12);
+  assert.equal(o.status, "partially_filled"); assert.ok(Math.abs(o.filledQty - 0.6) < 1e-12); assert.equal(o.brokerOrderId, "900"); assert.ok(Math.abs(l.positions.XAUUSDT.qty - 0.6) < 1e-12);
   assert.equal(l.fills[0].fee, 0.0004 * 50_000, "base-asset fee converted at the fill price"); assert.equal(l.fills[1].fee, null, "BNB fee has no trustworthy rate: stays unknown");
   assert.equal(l.cash, null); assert.equal(l.unknownFees, 1); assert.equal(openOrders(l).length, 1, "a partially filled order is still open");
   assert.equal(Object.keys((await L(env, "internal_paper")).orders).length, 0, "testnet records never leak into internal paper");
@@ -138,7 +138,7 @@ test("exchange testnet: ledger is written only from broker evidence; partial fil
     return j({}); };
   const e2 = { ...env, BINANCE_API_KEY: "k", BINANCE_SECRET_KEY: "s" };
   const s = await syncExchange(e2, { ...deps(), fetchImpl }, clock + 10_000); assert.equal(s.checked, 1); assert.equal(s.written >= 1, true);
-  l = await L(env, "exchange_testnet"); assert.equal(l.orders["bn-bn-client-0001"].status, "filled"); assert.equal(l.positions.BTCUSDT.qty, 1); assert.equal(l.fills.length, 3, "known trades were not duplicated");
+  l = await L(env, "exchange_testnet"); assert.equal(l.orders["bn-bn-client-0001"].status, "filled"); assert.equal(l.positions.XAUUSDT.qty, 1); assert.equal(l.fills.length, 3, "known trades were not duplicated");
   await syncExchange(e2, { ...deps(), fetchImpl }, clock + 20_000); assert.equal((await L(env, "exchange_testnet")).fills.length, 3, "re-sync is idempotent");
   // rejection keeps the broker's reason and no holding
   await recordExchangeOrder(env, { ...inp, clientOrderId: "bn-client-0002" }, { code: -2010, msg: "Account has insufficient balance" }, false, clock);
@@ -161,7 +161,7 @@ test("exchange testnet: Alpaca aggregates become delta fills; cancel path; broke
 test("reconcile: internal self-check and exchange comparison flag differences instead of hiding them", async () => {
   reset(); const env = mk({ BINANCE_API_KEY: "k", BINANCE_SECRET_KEY: "s" });
   await placeInternal(env, deps(), buy({ qty: 1 }), clock); assert.equal((await reconcile(env, deps(), "internal_paper", clock)).ok, true);
-  await recordExchangeOrder(env, { broker: "binance", clientOrderId: "bn-recon-0001", symbol: "BTCUSDT", side: "buy", type: "market", qty: 1 }, { orderId: 5, status: "FILLED", executedQty: "1", cummulativeQuoteQty: "50000", fills: [{ price: "50000", qty: "1", commission: "10", commissionAsset: "USDT", tradeId: 1 }] }, true, clock);
+  await recordExchangeOrder(env, { broker: "binance", clientOrderId: "bn-recon-0001", symbol: "XAUUSDT", side: "buy", type: "market", qty: 1 }, { orderId: 5, status: "FILLED", executedQty: "1", cummulativeQuoteQty: "50000", fills: [{ price: "50000", qty: "1", commission: "10", commissionAsset: "USDT", tradeId: 1 }] }, true, clock);
   const mkFetch = (btc: string) => (async () => new Response(JSON.stringify({ canTrade: true, balances: [{ asset: "BTC", free: btc, locked: "0" }, { asset: "USDT", free: "9000", locked: "0" }] }))) as any;
   const good = await reconcile(env, { ...deps(), fetchImpl: mkFetch("1.0") }, "exchange_testnet", clock); assert.equal(good.ok, true, JSON.stringify(good)); assert.equal(good.source, "binance_testnet");
   const bad = await reconcile(env, { ...deps(), fetchImpl: mkFetch("0.7") }, "exchange_testnet", clock); assert.equal(bad.ok, false); assert.ok(bad.diffs[0].delta! > 0.29);
@@ -169,10 +169,10 @@ test("reconcile: internal self-check and exchange comparison flag differences in
 });
 
 test("setPlan updates levels of an open position, validated against the average entry", async () => {
-  reset(); const env = mk(); assert.equal((await setPlan(env, "internal_paper", "BTCUSDT", { stop: 1 }, clock)).ok, false);
+  reset(); const env = mk(); assert.equal((await setPlan(env, "internal_paper", "XAUUSDT", { stop: 1 }, clock)).ok, false);
   await placeInternal(env, deps(), buy(), clock);
-  assert.equal((await setPlan(env, "internal_paper", "BTCUSDT", { stop: 51_000 }, clock + 1)).ok, false); const ok = await setPlan(env, "internal_paper", "BTCUSDT", { stop: 49_500, tp: [51_000, 52_000, 53_000] }, clock + 2); assert.ok(ok.ok);
-  assert.equal((await L(env)).positions.BTCUSDT.levels.stop, 49_500);
+  assert.equal((await setPlan(env, "internal_paper", "XAUUSDT", { stop: 51_000 }, clock + 1)).ok, false); const ok = await setPlan(env, "internal_paper", "XAUUSDT", { stop: 49_500, tp: [51_000, 52_000, 53_000] }, clock + 2); assert.ok(ok.ok);
+  assert.equal((await L(env)).positions.XAUUSDT.levels.stop, 49_500);
 });
 
 // ---------------- HTTP surface ----------------
@@ -181,7 +181,7 @@ const cookieOf = (c: Record<string, string>) => Object.entries(c).map(([k, v]) =
 const H = (c: Record<string, string> = {}) => ({ origin: ORIGIN, "content-type": "application/json", ...(Object.keys(c).length ? { cookie: cookieOf(c) } : {}) });
 const sess = async (env: any, environment: string) => { const r = await handleAuth(new Request(ORIGIN + "/api/auth/session", { method: "POST", headers: H(), body: JSON.stringify({ environment }) }), env, { now: () => clock }); return jar(r); };
 const api = async (env: any, path: string, init: { method?: string; body?: unknown; cookies?: Record<string, string>; token?: string } = {}) => { const headers: any = H(init.cookies); if (init.token) headers.authorization = "Bearer " + init.token; const r = await handlePortfolio(new Request(ORIGIN + path, { method: init.method || "GET", headers, body: init.body ? JSON.stringify(init.body) : undefined }), env, deps()); return { r, body: await r.clone().json().catch(() => null) as any, text: await r.text() }; };
-const order = (over: Record<string, unknown> = {}) => ({ broker: "eti_paper", symbol: "BTCUSDT", side: "buy", type: "market", quantity: 1, clientOrderId: "web" + Math.random().toString(36).slice(2, 12) + "abcd", riskConfirmed: true, executionSource: { actorType: "manual_user", actorId: "tester", sourceName: "test", strategyId: "trend" }, ...over });
+const order = (over: Record<string, unknown> = {}) => ({ broker: "eti_paper", symbol: "XAUUSDT", side: "buy", type: "market", quantity: 1, clientOrderId: "web" + Math.random().toString(36).slice(2, 12) + "abcd", riskConfirmed: true, executionSource: { actorType: "manual_user", actorId: "tester", sourceName: "test", strategyId: "trend" }, ...over });
 const place = async (env: any, body: unknown, cookies: Record<string, string>) => { const r = await handleExecution(new Request(ORIGIN + "/api/orders", { method: "POST", headers: H(cookies), body: JSON.stringify(body) }), env, { now: () => clock, priceOf: async () => price, fetchImpl: (async () => new Response("{}", { status: 404 })) as any }); return { r, body: await r.json() as any }; };
 
 test("API: the full UI lifecycle through /api/orders and /api/portfolio, per-environment auth, live disabled", async () => {
@@ -211,7 +211,7 @@ test("API: the full UI lifecycle through /api/orders and /api/portfolio, per-env
   const hist = await api(env, "/api/portfolio/history?environment=internal_paper&result=win&symbol=btc", { cookies: paper }); assert.equal(hist.body.count, 1);
   assert.equal((await api(env, "/api/portfolio/history?environment=internal_paper&result=loss", { cookies: paper })).body.count, 0);
   const csv = await api(env, "/api/portfolio/history?environment=internal_paper&format=csv", { cookies: paper }); assert.ok(csv.text.startsWith("symbol,side,qty")); assert.ok(csv.text.split("\n")[1].includes("Internal Paper"));
-  assert.equal((await api(env, "/api/portfolio/plan", { method: "POST", body: { environment: "internal_paper", symbol: "BTCUSDT", stop: 1 }, cookies: paper })).r.status, 409, "no open position");
+  assert.equal((await api(env, "/api/portfolio/plan", { method: "POST", body: { environment: "internal_paper", symbol: "XAUUSDT", stop: 1 }, cookies: paper })).r.status, 409, "no open position");
   const rec = await api(env, "/api/portfolio/reconcile", { method: "POST", body: { environment: "internal_paper" }, cookies: paper }); assert.equal(rec.body.reconciliation.ok, true);
   assert.equal(JSON.stringify(st).includes(env.ETI_EXECUTION_TOKEN), false, "no secrets in responses");
 });
@@ -220,7 +220,7 @@ test("API: testnet order through the gateway lands in the testnet ledger with br
   reset(); const env = mk({ ALPACA_API_KEY: "ak", ALPACA_SECRET_KEY: "as", BINANCE_API_KEY: "bk", BINANCE_SECRET_KEY: "bs" }); const testnet = await sess(env, "testnet"), paper = await sess(env, "paper");
   const fetchImpl: any = async (u: any, init: any) => { const url = String(u), j = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s });
     const path = url.includes("binance") ? new URL(url).pathname : "";
-    if (path.endsWith("/exchangeInfo")) return j({ symbols: [{ symbol: "BTCUSDT", baseAsset: "BTC", quoteAsset: "USDT", status: "TRADING" }] });
+    if (path.endsWith("/exchangeInfo")) return j({ symbols: [{ symbol: "XAUUSDT", baseAsset: "XAU", quoteAsset: "USDT", status: "TRADING" }] });
     if (path.endsWith("/ticker/price")) return j({ price: "50000" });
     if (url.includes("/api/v3/account")) return j({ canTrade: true, balances: [{ asset: "USDT", free: "1000000" }, { asset: "BTC", free: "1000" }] });
     if (url.includes("testnet.binance.vision/api/v3/order") && init?.method === "POST") return j({ orderId: 4242, status: "FILLED", executedQty: "0.5", cummulativeQuoteQty: "25000", fills: [{ price: "50000", qty: "0.5", commission: "12.5", commissionAsset: "USDT", tradeId: 99 }] });
@@ -237,7 +237,7 @@ test("API: testnet order through the gateway lands in the testnet ledger with br
 
 test("alerts: testnet levels are alert-only", async () => {
   reset(); const env = mk({ BINANCE_API_KEY: "bk", BINANCE_SECRET_KEY: "bs" }); const testnet = await sess(env, "testnet");
-  await recordExchangeOrder(env, { broker: "binance", clientOrderId: "bn-alert-0001", symbol: "BTCUSDT", side: "buy", type: "market", qty: 1, plan: { stop: 49_500, tp: [null, null, null] } }, { orderId: 1, status: "FILLED", executedQty: "1", cummulativeQuoteQty: "50000", fills: [{ price: "50000", qty: "1", commission: "0", commissionAsset: "USDT", tradeId: 1 }] }, true, clock);
+  await recordExchangeOrder(env, { broker: "binance", clientOrderId: "bn-alert-0001", symbol: "XAUUSDT", side: "buy", type: "market", qty: 1, plan: { stop: 49_500, tp: [null, null, null] } }, { orderId: 1, status: "FILLED", executedQty: "1", cummulativeQuoteQty: "50000", fills: [{ price: "50000", qty: "1", commission: "0", commissionAsset: "USDT", tradeId: 1 }] }, true, clock);
   price = 49_000; const s = (await api(env, "/api/portfolio/state?environment=exchange_testnet", { cookies: testnet })).body;
   assert.equal(s.alerts[0].kind, "stop_level_reached"); assert.match(s.alerts[0].message, /manually/); assert.equal(s.closed.length, 0, "no exit is invented");
 });
@@ -250,7 +250,7 @@ test("cron cycle: idle streams cost one read; active streams are processed", asy
 });
 
 test("filters and csv helpers", () => {
-  const t = (over: any) => ({ symbol: "BTCUSDT", strategy: "trend", result: "win", exitAt: Date.parse("2026-11-05T12:00:00Z"), fills: [{ origin: "internal_sim" }], fees: 1, net: 5, unknownFees: 0, ...over });
+  const t = (over: any) => ({ symbol: "XAUUSDT", strategy: "trend", result: "win", exitAt: Date.parse("2026-11-05T12:00:00Z"), fills: [{ origin: "internal_sim" }], fees: 1, net: 5, unknownFees: 0, ...over });
   const all = [t({}), t({ symbol: "ETHUSDT", result: "loss", strategy: "mean" }), t({ exitAt: Date.parse("2026-10-01T00:00:00Z") })] as any;
   assert.equal(filterClosed(all, new URLSearchParams("symbol=eth")).length, 1); assert.equal(filterClosed(all, new URLSearchParams("from=2026-11-01&to=2026-11-30")).length, 2);
   assert.equal(filterClosed(all, new URLSearchParams("strategy=mean&result=loss")).length, 1);
