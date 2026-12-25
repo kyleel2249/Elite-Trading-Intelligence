@@ -95,19 +95,14 @@ def client(monkeypatch):
     app.dependency_overrides.pop(get_settings, None)
 
 
-def test_signals_endpoint_converts_usdt_and_returns_the_sizing_evidence(client):
+def test_legacy_python_signal_endpoint_is_retired(client):
     r = client.post("/api/execution/signals", json={"account_id": "a1", "symbol": "XAUUSDT", "side": "buy", "quote_amount": 1000})
-    assert r.status_code == 200, r.text
-    j = r.json()
-    assert j["qty"] == 0.04 and j["sizing"]["quote_amount"] == 1000 and j["sizing"]["price_source"] == "live_quote"
-    assert client.seen["intent"].qty == 0.04
+    assert r.status_code == 410 and "sole execution authority" in r.json()["detail"]
+    assert client.seen == {}
 
-
-def test_signals_endpoint_still_accepts_qty_and_rejects_both_or_neither(client):
-    ok = client.post("/api/execution/signals", json={"account_id": "a1", "symbol": "XAUUSDT", "side": "buy", "qty": 0.5})
-    assert ok.status_code == 200 and "sizing" not in ok.json()
+def test_legacy_python_signal_endpoint_validates_schema_then_retires(client):
     for body in ({}, {"qty": 1, "quote_amount": 10}):
         r = client.post("/api/execution/signals", json={"account_id": "a1", "symbol": "XAUUSDT", "side": "buy", **body})
         assert r.status_code == 422
     r = client.post("/api/execution/signals", json={"account_id": "a1", "symbol": "AAPL", "side": "buy", "quote_amount": 10})
-    assert r.status_code == 403
+    assert r.status_code == 410
