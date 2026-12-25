@@ -1,9 +1,8 @@
 import { unresolvedUnknown, unknownMessage } from "./trade-desk/unknown.ts";
 /**
- * ETI execution gateway: ETI Internal Paper, Alpaca Paper, Binance Spot Testnet, and explicitly confirmed Bitget Live.
+ * ETI execution gateway: ETI Internal Paper and explicitly confirmed Bitget USDT-futures Live.
  *
- * The only live exchange adapter is Bitget Classic V2. Alpaca and Binance remain isolated paper/testnet paths in this gateway.
- * No withdrawal, transfer, funding or wallet endpoints are exposed.
+ * New Alpaca and Binance entries are retired; legacy positions remain close-only. No withdrawal, transfer, funding or wallet endpoints are exposed.
  *
  * Every order is checked in-process, in this order, before a broker is contacted (see safeguards.ts):
  *   kill switch -> bearer auth -> audit log bound -> valid order -> quantity cap -> broker configured ->
