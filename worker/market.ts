@@ -1,6 +1,6 @@
 /**
  * ETI public market-data layer. Bybit REST runs from Cloudflare Workers; Bitget public REST
- * uses a same-origin Worker proxy with CAPI/V2 recovery; live WebSocket streams remain browser-native.
+ * uses a private smart-placed service-binding gateway with CAPI/V2 recovery; live WebSocket streams remain browser-native.
  * No paid relay or public-market API keys are required. Venue selection is explicit and never cross-substituted.
  */
 
@@ -909,7 +909,7 @@ export async function handleMarket(request: Request, env: MarketEnv): Promise<Re
     service: "eti-public-market-data", transport: "unified-cloudflare-worker-rest-gateway", placementHint: "cloudflare:global",
     providers: { binance: PROVIDERS.binance.hosts, binance_usdm: PROVIDERS.binance_usdm.hosts, bybit: PROVIDERS.bybit.hosts, okx: PROVIDERS.okx.hosts, bitget: PROVIDERS.bitget.hosts },
     fixedEgressIp: false, accountResidencyIsNotChanged: true,
-    note: "Binance Spot/USD-M, Bybit V5, OKX V5 and Bitget V3 public reads are routed through the same-origin Worker API. Bitget REST uses CAPI and documented V2 recovery. Public market data requires no exchange credentials. Each venue is isolated: an outage never silently substitutes another venue. WebSocket streaming is an optional acceleration; REST polling and recovery remain available. Worker placement does not change exchange account-country eligibility."
+    note: "Binance Spot/USD-M, Bybit V5, OKX V5 and Bitget V3 public reads are routed through a private smart-placed service-binding gateway. Bitget REST uses CAPI and documented V2 recovery. Public market data requires no exchange credentials. Each venue is isolated: an outage never silently substitutes another venue. WebSocket streaming is an optional acceleration; REST polling and recovery remain available. Worker placement does not change exchange account-country eligibility."
   });
   if (endpoint === "symbols") {
     const want = url.searchParams.get("market") || "all";
