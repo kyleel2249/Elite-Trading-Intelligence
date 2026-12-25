@@ -26,6 +26,7 @@ import { fitCalibration, loadCalibration, outcomesFrom, saveCalibration } from "
 import { DEFAULT_PAPER_CONFIG, KVPaperStore, PaperEngine, type KVLike, type PaperConfig } from "./paper.ts";
 import { calibration, reportsBy, reportsByEngine, windowedReports } from "./performance.ts";
 import { loadUniverse } from "./universe.ts";
+import { isAllowedPortfolioSymbol, TRADING_SYMBOLS } from "../agents/portfolio-config.ts";
 
 export interface PaperEnv extends ExecutionEnv, MarketEnv { ETI_PAPER_SYMBOLS?: string; ETI_PAPER_STRATEGY?: string; ETI_PAPER_AUTOEXECUTE?: string; ETI_AUTO_ROLLBACK?: string; ETI_ROUND_TRIP_COST_BPS?: string; ETI_PAPER_RISK_FRACTION?: string; ETI_PAPER_MAX_NOTIONAL_FRACTION?: string; ETI_PAPER_MAX_OPEN_POSITIONS?: string; ETI_PAPER_MAX_DAILY_LOSS_PCT?: string; ETI_PAPER_MAX_CONSECUTIVE_LOSSES?: string; ETI_RISK_PER_TRADE?: string; ETI_RISK_MAX_NOTIONAL?: string; ETI_RISK_MAX_POSITIONS?: string; ETI_RISK_MAX_DAILY_LOSS?: string; ETI_RISK_MAX_CONSECUTIVE_LOSSES?: string }
 export interface PaperDeps { now?: () => number; fetchImpl?: typeof fetch }
@@ -107,6 +108,7 @@ export async function handlePaper(req: Request, env: PaperEnv, deps: PaperDeps =
 
   const symbol = symbolOf();
   if (!validSymbol(symbol)) return reply({ error: "invalid_symbol" }, 400);
+  if (path === "/api/paper/evaluate" && body?.execute === true && !isAllowedPortfolioSymbol(symbol)) return reply({ error: "portfolio_not_enabled", allowedSymbols: TRADING_SYMBOLS }, 403);
   if (path === "/api/paper/tick") { const r = await tickSymbol(engine, env, symbol, now); return reply(r.body, r.status); }
 
   const strategy = String(body?.strategy ?? "intraday") as Strategy;
@@ -136,6 +138,7 @@ export async function evaluateSymbol(engine: PaperEngine, env: PaperEnv, symbol:
   const plan = runOmnisignal({ symbol, strategy, candles: inputs.candles, depth: inputs.depth, now }, { roundTripCostBps: costBpsFrom(env), ...opts, ...expectancyOptions(await expectancyFor(env, strategy, symbol, now)) });
   const out: Record<string, unknown> = { symbol, strategy, parameters: { version, name }, plan, executed: false, event: null, submitsOrder: false };
   if (!execute) return { status: 200, body: out };
+  if (!isAllowedPortfolioSymbol(symbol)) return { status: 403, body: { ...out, error: "portfolio_not_enabled", allowedSymbols: TRADING_SYMBOLS, submitsOrder: false } };
   if (envKill) { out.event = { type: "REJECTED", reasons: ["Emergency kill switch (ETI_KILL_SWITCH) is active"] }; return { status: 423, body: out }; }
   if (plan.decision === "BUY" || plan.decision === "SELL") {
     let m; try { m = await loadMinuteBars(env, symbol, null, now); } catch { m = { bars: [], price: null, provider: "unknown" }; }
