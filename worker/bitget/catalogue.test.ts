@@ -67,6 +67,16 @@ test("market catalogue never falls back to the authoritative portfolio database"
   assert.equal(status.status, 503);
 });
 
+
+test("market migration keeps legacy event IDs separate from new auto-increment IDs", () => {
+  const { raw } = realDb();
+  raw.prepare("INSERT INTO eti_bitget_catalogue_events (legacy_id, at, category, change, symbol) VALUES (7, 1, 'SPOT', 'listed', 'OLDUSDT')").run();
+  raw.prepare("INSERT INTO eti_bitget_catalogue_events (legacy_id, at, category, change, symbol) VALUES (7, 2, 'SPOT', 'delisted', 'OLDUSDT') ON CONFLICT(legacy_id) DO NOTHING").run();
+  raw.prepare("INSERT INTO eti_bitget_catalogue_events (at, category, change, symbol) VALUES (3, 'SPOT', 'listed', 'NEWUSDT')").run();
+  assert.equal((raw.prepare("SELECT COUNT(*) AS n FROM eti_bitget_catalogue_events WHERE legacy_id = 7").get() as any).n, 1);
+  assert.equal((raw.prepare("SELECT COUNT(*) AS n FROM eti_bitget_catalogue_events").get() as any).n, 2);
+});
+
 test("first sync persists all five categories as the baseline: correct counts, no listing events, run ok", async () => {
   const { db, raw } = realDb(), { fetchImpl } = setup();
   const run = await runBitgetCatalogueSync({ ETI_MARKET_DB: db }, { fetchImpl, now: () => T0 });
