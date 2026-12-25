@@ -31,7 +31,8 @@ import { getAssets as getBitgetAssets, getOpenOrders as getBitgetOpenOrders, get
 import type { BitgetMarket } from "../bitget/api.ts";
 import type { SymbolFilters } from "./filters.ts";
 import { DASHBOARD_HTML } from "./dashboard.ts";
-import { readAutopilotConfig } from "./autopilot.ts";
+import { readAutopilotConfig, runAgentAutopilotCycle } from "./autopilot.ts";
+import { CONTROL_KEY, readControl, parseControl, overrides } from "../trade-desk/control.ts";
 import type { Strategy } from "../algo/timeframes.ts";
 import { listAgentDecisions, persistAgentDecision, persistAgentOutcome, summarizeAgentMemory } from "./persistence.ts";
 import type { AgentAuditDb, AgentDecisionSnapshot } from "./persistence.ts";
@@ -179,6 +180,36 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       const url = new URL(request.url), path = url.pathname;
       if ((path === "/agents" || path === "/agents/") && request.method === "GET")
         return new Response(DASHBOARD_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'" } });
+      if (path === "/api/autotrade") {
+        if (request.method === "GET") {
+          const control = await readControl(env.ETI_EXECUTION_LOG);
+          const mode = control?.mode ?? "demo";
+          const enabled = control?.enabled === true;
+          const runtime = agentRuntimeStatus({ ...env, ETI_AGENT_AUTOPILOT_ENABLED: String(enabled), ETI_AGENT_AUTOPILOT_EXECUTION_MODE: mode === "live" ? "bitget_live" : "bitget_demo" } as any);
+          return reply({ enabled, mode, schedule: "manual", control, liveBlockers: runtime.autopilot.blockers, last: null });
+        }
+        if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
+        if (!env.ETI_EXECUTION_LOG) return reply({ error: "execution_audit_log_missing" }, 503);
+        const auth = await authenticate(request, env, clock());
+        if (!auth.master && !auth.agent && !isOperator(auth) && !auth.scopes.has("testnet")) return reply({ error: "unauthorized" }, 401);
+        let body: any;
+        try { body = await request.json(); } catch { return reply({ error: "invalid_json" }, 400); }
+        const action = String(body?.action ?? "");
+        const mode = body?.mode === "live" ? "live" : "demo";
+        if (!["start", "stop", "run", "sync"].includes(action)) return reply({ error: "invalid_action" }, 400);
+        if (mode === "live" && action !== "stop" && body?.confirm !== "LIVE") return reply({ error: "live_confirmation_required" }, 400);
+        if (mode === "live" && !auth.master && !isOperator(auth) && !auth.agent) return reply({ error: "live_requires_operator" }, 403);
+        if (mode === "demo" && !auth.master && !auth.agent && !isOperator(auth) && !auth.scopes.has("testnet")) return reply({ error: "demo_requires_exchange_session" }, 403);
+        const previous = await readControl(env.ETI_EXECUTION_LOG);
+        const control = parseControl({ ...(previous ?? {}), enabled: action === "stop" ? false : action === "start" ? true : previous?.enabled === true, mode, leverage: body?.leverage, marginMode: body?.marginMode, updatedAt: new Date(clock()).toISOString() })!;
+        await env.ETI_EXECUTION_LOG.put(CONTROL_KEY, JSON.stringify(control), { expirationTtl: 60 * 60 * 24 * 30 });
+        if (action === "stop" || action === "start" || action === "sync") return reply({ ok: true, enabled: control.enabled, mode: control.mode, control, message: action === "stop" ? "Auto-trade stopped. Existing Bitget positions remain open." : action === "start" ? "Auto-trade enabled. The mobile service triggers agent cycles until stopped." : "Agent configuration synchronized." });
+        const cycleEnv = { ...env, ...overrides({ ...control, enabled: true }), ETI_BITGET_DEMO_ENABLED: env.ETI_BITGET_DEMO_ENABLED, ETI_BITGET_DEMO_EGRESS_VERIFIED: env.ETI_BITGET_DEMO_EGRESS_VERIFIED };
+        const styles = Array.isArray(body?.styles) ? body.styles : ["scalping", "day_trading"];
+        const results = [];
+        for (const style of ["scalping", "day_trading"] as const) if (styles.includes(style)) results.push(await runAgentAutopilotCycle(cycleEnv as any, base, clock(), style));
+        return reply({ ok: true, results, mode: control.mode });
+      }
       if (!path.startsWith("/api/agents")) return base.fetch(request, env);
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...HEADERS, "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "authorization,content-type" } });
       const integrity = integrityFromEnv(env);
