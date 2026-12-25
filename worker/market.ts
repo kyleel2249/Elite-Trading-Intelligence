@@ -499,7 +499,7 @@ const baseHeaders = {
 const jsonResp = (data: unknown, status = 200, extra: Record<string, string> = {}) =>
   new Response(JSON.stringify(data), { status, headers: { ...baseHeaders, ...extra } });
 
-const summary = (attempts: Attempt[]) => attempts.map((a) => a.provider + ":" + (a.ok ? "ok" : a.errorClass)).join(",");
+const summary = (attempts: Attempt[]) => attempts.map((a) => a.provider + ":" + (a.ok ? "ok" : a.errorClass) + (a.detail ? ":" + a.detail.slice(0, 240) : "")).join(",");
 
 let diagCache: { key: string; at: number; body: unknown } | null = null;
 
