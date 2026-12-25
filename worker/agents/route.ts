@@ -254,7 +254,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
 
       if (path === "/api/agents") {
         if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
-        return reply({ schema: "eti.agents.roster/1", agents: AGENT_ROSTER, runtime: agentRuntimeStatus(env), endpoints: ["GET /agents (dashboard)", "GET /api/agents/runtime (runtime and integration readiness)", "GET|POST /api/agents/analyze", "GET /api/agents/providers", "GET /api/agents/decisions (bearer, durable D1 audit)", "GET /api/agents/insights (public-safe aggregate memory)", "POST /api/agents/execute (bearer)", "GET /api/agents/audit (bearer)"], integrity, durableAuditConfigured: !!env.ETI_AGENT_DB, fredConfigured: !!env.FRED_API_KEY, liveExecutionAllowed: agentRuntimeStatus(env).bitget.gatewayPreflightReady || agentRuntimeStatus(env).oanda.liveAvailable, riskVeto: "binding", auditSummary: await stored() });
+        return reply({ schema: "eti.agents.roster/1", agents: AGENT_ROSTER, runtime: agentRuntimeStatus(env), endpoints: ["GET /agents (dashboard)", "GET /api/agents/runtime (runtime and integration readiness)", "GET|POST /api/agents/analyze", "GET /api/agents/providers", "GET /api/agents/decisions (bearer, durable D1 audit)", "GET /api/agents/insights (public-safe aggregate memory)", "POST /api/agents/execute (bearer)", "GET /api/agents/audit (bearer)"], integrity, durableAuditConfigured: !!env.ETI_AGENT_DB, fredConfigured: !!env.FRED_API_KEY, liveExecutionAllowed: agentRuntimeStatus(env).bitget.gatewayPreflightReady, riskVeto: "binding", auditSummary: await stored() });
       }
 
       const symbolOf = (v: unknown) => (typeof v === "string" ? v.toUpperCase() : "XAUUSDT");
@@ -353,6 +353,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
 
       if (path !== "/api/agents/analyze" && path !== "/api/agents/execute") return reply({ error: "not_found" }, 404);
       const isExec = path === "/api/agents/execute";
+      if (isExec && exReq.broker !== "bitget") return reply({ error: "legacy_broker_entries_retired", message: "Only Bitget futures is enabled for the six registered portfolio agents." }, 410);
       if (isExec && request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
       if (!isExec && request.method !== "GET" && request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
 
