@@ -120,6 +120,7 @@ private fun SigmaelApp() {
     var dashboard by remember { mutableStateOf<NativeDashboard?>(null) }
     var selectedSymbol by rememberSaveable { mutableStateOf("XAUUSDT") }
     var checking by remember { mutableStateOf(false) }
+    var refreshSequence by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -133,19 +134,22 @@ private fun SigmaelApp() {
         scope.launch { updateApp(context) { updateLabel = it } }
     }
 
-    fun refresh(symbol: String = selectedSymbol) {
-        if (checking) return
+    fun refresh(symbol: String = selectedSymbol, force: Boolean = false) {
+        if (checking && !force) return
+        val requestId = ++refreshSequence
         checking = true
         scope.launch {
             val result = runCatching { workerApi.loadDashboard(symbol) }
-            result.onSuccess { loaded ->
-                dashboard = loaded
-                val available = loaded.ticker != null || loaded.providers.isNotEmpty()
-                connection = ApiConnectivity(available, if (available) "Live public market and agent services responding" else loaded.warnings.firstOrNull() ?: "Worker API did not return verified data")
-            }.onFailure { error ->
-                connection = ApiConnectivity(false, error.message?.take(120) ?: "Worker API unavailable")
+            if (requestId == refreshSequence) {
+                result.onSuccess { loaded ->
+                    dashboard = loaded
+                    val available = loaded.ticker != null || loaded.providers.isNotEmpty()
+                    connection = ApiConnectivity(available, if (available) "Live public market and agent services responding" else loaded.warnings.firstOrNull() ?: "Worker API did not return verified data")
+                }.onFailure { error ->
+                    connection = ApiConnectivity(false, error.message?.take(120) ?: "Worker API unavailable")
+                }
+                checking = false
             }
-            checking = false
         }
     }
     LaunchedEffect(Unit) {
@@ -155,11 +159,12 @@ private fun SigmaelApp() {
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner, selectedSymbol) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            refresh(selectedSymbol, force = true)
             while (isActive) {
-                refresh()
                 runCatching { TradeAlerts.check(context.applicationContext) }
                 alerts.refresh()
                 delay(30_000)
+                refresh(selectedSymbol)
             }
         }
     }
