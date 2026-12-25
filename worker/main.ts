@@ -141,6 +141,10 @@ export default {
     if (event.cron === MONITOR_CRON) {
       const operational = readOperationalConfig(env);
       const monitorNow = Date.now();
+      // Expired compatibility keys are ignored on reads and physically collected once daily.
+      // This avoids turning every cache miss into a D1 DELETE while bounding storage growth.
+      if (env.ETI_AGENT_DB && isOperationalIntervalDue(monitorNow, 86_400))
+        ctx.waitUntil(env.ETI_EXECUTION_LOG?.pruneExpired?.(monitorNow).catch((e: unknown) => console.error("ETI agent KV cleanup failed", e instanceof Error ? e.message : e)));
       if (isOperationalIntervalDue(monitorNow, operational.monitoring.mtmIntervalSeconds))
         ctx.waitUntil(runMarkToMarket(env, monitorNow).catch(e => console.error("ETI MTM monitor failed", e instanceof Error ? e.message : e)));
       if (isOperationalIntervalDue(monitorNow, operational.monitoring.reconcileIntervalSeconds))
