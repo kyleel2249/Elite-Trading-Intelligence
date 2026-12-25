@@ -965,7 +965,7 @@ export async function handleMarket(request: Request, env: MarketEnv): Promise<Re
       symbols: rows.map(x => [x.s, x.b, x.q, want === "margin" ? "margin" : x.m, x.c, venueQ, ...(x.pt ? [x.pt] : []), ...(x.marginTrading ? [x.marginTrading] : []),
         ...(x.marginCrossed !== undefined ? [x.marginCrossed, x.marginIsolated, x.maxCrossedLeverage, x.maxIsolatedLeverage, x.marginBaseBorrowable, x.marginQuoteBorrowable, x.marginCrossBorrowable] : []), ...(x.contractType ? [x.contractType] : [])]) }, 200, { "cache-control": "public, max-age=45" });
   }
-  const symbol = (url.searchParams.get("symbol") || "BTCUSDT").toUpperCase();
+  const symbol = (url.searchParams.get("symbol") || "XAUUSDT").toUpperCase();
   const interval = url.searchParams.get("interval") || "1m";
   if (!/^[A-Z0-9]{5,20}$/.test(symbol)) return jsonResp({ error: "invalid_symbol" }, 400);
   if (!INTERVALS.includes(interval)) return jsonResp({ error: "invalid_interval" }, 400);
