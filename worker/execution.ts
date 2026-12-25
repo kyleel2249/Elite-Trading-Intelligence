@@ -247,7 +247,6 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     const liveSymbol = typeof liveBody?.symbol === "string" ? liveBody.symbol.toUpperCase() : "";
     const liveCloseOnly = liveBody?.tradeSide === "close" || liveBody?.reduceOnly === true;
     const liveBroker = String(liveBody?.broker ?? "bitget").toLowerCase();
-    if (liveBroker === "bitget" && liveBody?.bitgetMarket !== "usdt-futures") return reply({ error: "portfolio_contract_type_not_enabled", required: "usdt-futures", broker_contacted: false }, 400);
     if (liveBroker !== "bitget" && !liveCloseOnly) return reply({ error: "legacy_broker_entries_retired", broker_contacted: false }, 410);
     if (!isAllowedPortfolioSymbol(liveSymbol) && !liveCloseOnly) return reply({ error: "portfolio_not_enabled", allowedSymbols: ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"], broker_contacted: false }, 403);
     const liveActorId = liveBody?.executionSource?.actorId;
@@ -260,6 +259,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
       liveStrategy === liveAssignment.strategy &&
       liveInterval === liveAssignment.interval;
     if (!liveCloseOnly && (!liveAssignmentMatches || (!auth.agent && !isOperator(auth) && !auth.open))) return reply({ error: "trading_agent_assignment_mismatch", broker_contacted: false }, 403);
+    if (liveBroker === "bitget" && liveBody?.bitgetMarket !== "usdt-futures") return reply({ error: "portfolio_contract_type_not_enabled", required: "usdt-futures", broker_contacted: false }, 400);
     if (!auth.agent && (liveBody?.broker === "bitget" || liveBody?.broker === "oanda")) {
       const checked = await checkPublicLiveOrder(env as any, liveBody, now, deps.priceOf);
       if (!checked.ok) return reply({ ok: false, error: checked.error, message: checked.message, broker_contacted: false }, checked.status);
