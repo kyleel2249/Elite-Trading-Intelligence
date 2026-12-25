@@ -341,7 +341,14 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
             agents.chunked(columns).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     row.forEach { agent ->
-                        Box(Modifier.weight(1f)) { InfoCard(agent.name.ifBlank { agent.id }, agent.mandate.ifBlank { "No mandate description provided." }) }
+                        val details = buildString {
+                            append(agent.mandate.ifBlank { "No mandate description provided." })
+                            if (agent.responsibilities.isNotEmpty()) {
+                                append("\n\nResponsibilities\n")
+                                append(agent.responsibilities.joinToString("\n") { "• " + it })
+                            }
+                        }
+                        Box(Modifier.weight(1f)) { InfoCard(agent.name.ifBlank { agent.id }, details) }
                     }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
