@@ -1,5 +1,5 @@
 /**
- * Gold, GBP and EUR Bitget futures 24-hour extreme forecast.
+ * Read-only 24-hour extreme forecast. The three active portfolios use Bitget futures; other research symbols retain exchange-consistent failover.
  *
  * Uses completed UTC daily candles for the price-range distribution and completed
  * hourly candles for the recurring time-of-day pattern. Current 24h ticker values
@@ -316,21 +316,29 @@ const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body)
 export async function handleExtremeForecast(request: Request, env: MarketEnv, fetchImpl: typeof fetch = fetch): Promise<Response> {
   const url = new URL(request.url);
   if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
-  const symbol = (url.searchParams.get("symbol") || "XAUUSDT").trim().toUpperCase();
-  if (!TRADING_SYMBOLS.includes(symbol as (typeof TRADING_SYMBOLS)[number])) return reply({ error: "portfolio_symbol_not_allowed", allowed: TRADING_SYMBOLS }, 403);
-  const market = url.searchParams.get("market") || "futures";
-  if (market !== "futures") return reply({ error: "only_futures_enabled" }, 403);
-  const category = url.searchParams.get("category");
-  if (category && category !== "USDT-FUTURES") return reply({ error: "market_category_not_allowed" }, 400);
+  const symbol = (url.searchParams.get("symbol") || "BTCUSDT").trim().toUpperCase();
+  if (!/^[A-Z0-9]{5,20}$/.test(symbol)) return reply({ error: "invalid_symbol" }, 400);
+  const market = url.searchParams.get("market") || "spot";
+  if (market !== "spot" && market !== "futures") return reply({ error: "invalid_market" }, 400);
+  const portfolioBitget = market === "futures" && TRADING_SYMBOLS.includes(symbol as (typeof TRADING_SYMBOLS)[number]);
+  const category = url.searchParams.get("category") || (portfolioBitget ? "USDT-FUTURES" : inferBybitCategory(symbol, market));
+  if (portfolioBitget ? category !== "USDT-FUTURES" : (!(["spot", "linear", "inverse"] as string[]).includes(category) || (market === "spot" && category !== "spot") || (market === "futures" && category === "spot")))
+    return reply({ error: "invalid_category" }, 400);
 
-  // All forecast inputs are sourced from the same Bitget USDT-futures instrument.
-  const providers: ProviderId[] = ["bitget_mix"];
+  // Portfolio forecasts use Bitget futures exclusively; research symbols retain same-venue failover.
+  const providers: ProviderId[] = portfolioBitget ? ["bitget_mix"] : market === "spot"
+    ? ["bybit", "binance", "okx", "bitget"]
+    : ["bybit", "binance_usdm", "okx", "bitget_mix"];
   const marketFetch = createMarketFetcher(env, fetchImpl);
   const failures: Array<{ provider: ProviderId; endpoint: string; attempts: unknown[] }> = [];
   let selected: { provider: ProviderId; hourly: Kline[]; daily: Kline[]; ticker: Ticker; dailyUnavailable: boolean } | null = null;
 
   for (const provider of providers) {
-    const params = { symbol, interval: "1h", limit: 1000, market: "futures", productType: bitgetProductFor(symbol) };
+    const params = {
+      symbol, interval: "1h", limit: 1000, market,
+      ...(provider === "bybit" ? { category: category as "spot" | "linear" | "inverse" } : {}),
+      ...(provider === "bitget_mix" ? { productType: bitgetProductFor(symbol) } : {}),
+    };
     const [hourly, daily, tick] = await Promise.allSettled([
       getMarketData("klines", params, [provider], marketFetch),
       getMarketData("klines", { ...params, interval: "1d" }, [provider], marketFetch),
