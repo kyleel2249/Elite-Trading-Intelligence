@@ -27,7 +27,6 @@ export async function readControl(kv: { get(k: string): Promise<string | null> }
 export const overrides = (c: Control): Record<string, string> => ({
   ETI_AGENT_AUTOPILOT_ENABLED: String(c.enabled),
   ETI_AGENT_AUTOPILOT_EXECUTION_MODE: c.mode === "live" ? "bitget_live" : "internal_paper",
-  ETI_AGENT_AUTOPILOT_SYMBOLS: c.symbols.join(","),
   ETI_AGENT_AUTOPILOT_LEVERAGE: String(c.leverage),
   ETI_AGENT_AUTOPILOT_MARGIN_MODE: c.marginMode,
 });
@@ -36,7 +35,6 @@ export const overrides = (c: Control): Record<string, string> => ({
 export interface ScheduledAutopilotSettings {
   ETI_AGENT_AUTOPILOT_ENABLED: string;
   ETI_AGENT_AUTOPILOT_EXECUTION_MODE: string;
-  ETI_AGENT_AUTOPILOT_SYMBOLS?: string;
   ETI_AGENT_AUTOPILOT_LEVERAGE?: string;
   ETI_AGENT_AUTOPILOT_MARGIN_MODE?: string;
 }
