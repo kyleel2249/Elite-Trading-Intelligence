@@ -172,16 +172,37 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
     }
 
     private fun orderBody(ticket: OrderTicket): JSONObject {
-        val body = JSONObject()
+        val strategy = when (ticket.symbol) {
+            "XAUUSDT" -> "intraday"
+            "GBPUSDUSDT" -> "swing"
+            "EURUSDUSDT" -> "position"
+            else -> throw TradeException("Only the three assigned portfolios can trade.")
+        }
+        val agentId = when (ticket.symbol to ticket.buy) {
+            "XAUUSDT" to true -> "gold_day_long"
+            "XAUUSDT" to false -> "gold_scalper_short"
+            "GBPUSDUSDT" to true -> "gbp_day_long"
+            "GBPUSDUSDT" to false -> "gbp_scalper_short"
+            "EURUSDUSDT" to true -> "eur_day_long"
+            else -> "eur_scalper_short"
+        }
+        val interval = if (ticket.buy) "15m" else "1m"
+        val source = JSONObject()
+            .put("actorType", "manual_user")
+            .put("actorId", agentId)
+            .put("sourceName", "Android app · " + agentId)
+            .put("strategyId", strategy)
+        return JSONObject()
             .put("symbol", ticket.symbol)
             .put("side", ticket.side)
             .put("type", ticket.type)
             .put("quantity", ticket.quantity)
+            .put("strategyId", strategy)
+            .put("interval", interval)
             .put("clientOrderId", TradeRules.clientOrderId(ByteArray(12).also(random::nextBytes)))
             .put("riskConfirmed", true)
-            .put("executionSource", JSONObject().put("actorType", "manual_user").put("actorId", "android-trade-desk").put("sourceName", "Android app"))
-        if (ticket.limit) body.put("limitPrice", ticket.limitPrice)
-        return body
+            .put("executionSource", source)
+            .also { if (ticket.limit) it.put("limitPrice", ticket.limitPrice) }
     }
 
     /** Places a user-confirmed order and returns a plain-language result. Never retries an order that may have reached a venue. */
