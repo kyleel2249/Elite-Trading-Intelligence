@@ -37,7 +37,7 @@ import type { Strategy } from "../algo/timeframes.ts";
 import { listAgentDecisions, persistAgentDecision, persistAgentOutcome, summarizeAgentMemory } from "./persistence.ts";
 import type { AgentAuditDb, AgentDecisionSnapshot } from "./persistence.ts";
 
-export type AgentsEnv = MarketEnv & ExecutionEnv & ProviderEnv & { ETI_PORTFOLIO_DB?: unknown; ETI_AGENT_DB?: AgentAuditDb; ETI_AGENT_AUTOPILOT_ENABLED?: string; ETI_AGENT_AUTOPILOT_CONFIG?: string };
+export type AgentsEnv = MarketEnv & ExecutionEnv & ProviderEnv & { ETI_PORTFOLIO_DB?: unknown; ETI_AGENT_DB?: AgentAuditDb; ETI_AGENT_AUTOPILOT_ENABLED?: string; ETI_AGENT_AUTOPILOT_CONFIG?: string; ETI_BITGET_DEMO_ENABLED?: string; ETI_BITGET_DEMO_EGRESS_VERIFIED?: string; BITGET_DEMO_API_KEY?: string; BITGET_DEMO_API_SECRET?: string; BITGET_DEMO_API_PASSPHRASE?: string };
 interface App<E> { fetch(request: Request, env: E): Promise<Response> | Response }
 export type MarketLoader = (env: AgentsEnv, symbol: string, interval: string, opts: { provider?: string | null; benchmark?: string | null; market?: "spot" | "futures"; category?: "spot" | "linear" | "inverse" | BitgetProductType }) => Promise<MarketInput>;
 export type ProviderLoader = (env: AgentsEnv, symbol: string, now: number) => Promise<{ supplied: SuppliedData; status: ProviderStatus[] }>;
