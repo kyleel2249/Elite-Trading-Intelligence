@@ -62,7 +62,7 @@ def test_score_auth_and_positive_price(api, monkeypatch):
         with pytest.raises(ValidationError):
             main.ForecastScoreRequest(realized_price=price)
     assert api.post("/api/intelligence/forecast/score", json={"realized_price": 100}, headers=HEADERS).status_code == 200
-    score.score_pending.assert_called_once_with("BTCUSDT", 100.0, provider="bybit")
+    score.score_pending.assert_called_once_with("XAUUSDT", 100.0, provider="bybit")
 
 
 @pytest.mark.parametrize("price", [0, -1, float("inf"), float("nan"), "invalid"])
@@ -93,7 +93,7 @@ def test_persistence_is_opt_in_and_authenticated(api, monkeypatch, path):
         risk_notes=[], risk_officer="test", contradictory_signals=[], data_quality="fresh", methodology_notes=[],
         timestamp="test", specialist_reports=[])
     monkeypatch.setattr(main, "TradingCouncil", lambda: SimpleNamespace(analyse=lambda **kw: decision))
-    monkeypatch.setattr(main, "PredictiveEngine", lambda: SimpleNamespace(forecast=lambda **kw: SimpleNamespace(to_dict=lambda: {"symbol": "BTCUSDT"})))
+    monkeypatch.setattr(main, "PredictiveEngine", lambda: SimpleNamespace(forecast=lambda **kw: SimpleNamespace(to_dict=lambda: {"symbol": "XAUUSDT"})))
     writers = [MagicMock(), MagicMock(), MagicMock()]
     for name, writer in zip(("save_snapshot", "save_council_decision", "save_forecast"), writers):
         monkeypatch.setattr(main, name, writer)
@@ -138,7 +138,7 @@ def test_order_uses_server_reference_price(api, monkeypatch, environment):
     service = MagicMock(place_order=AsyncMock(return_value={"status": "rejected"}))
     monkeypatch.setattr(main, "TradingService", lambda *a, **kw: service)
     response = api.post("/api/trading/order", headers=HEADERS, json={
-        "provider": "binance", "environment": environment, "symbol": "BTCUSDT", "side": "buy", "qty": .01})
+        "provider": "binance", "environment": environment, "symbol": "XAUUSDT", "side": "buy", "qty": .01})
     assert response.status_code == 200
     assert service.place_order.call_args.kwargs["reference_price"] == 100.0
 
@@ -151,7 +151,7 @@ def test_limit_price_cannot_manufacture_market_quote(api, monkeypatch):
     service = MagicMock(place_order=AsyncMock(return_value={"status": "rejected"}))
     monkeypatch.setattr(main, "TradingService", lambda *a, **kw: service)
     response = api.post("/api/trading/order", headers=HEADERS, json={
-        "provider": "binance", "environment": "paper", "symbol": "BTCUSDT", "side": "buy",
+        "provider": "binance", "environment": "paper", "symbol": "XAUUSDT", "side": "buy",
         "qty": .01, "order_type": "limit", "limit_price": 100})
     assert response.status_code == 200
     assert service.place_order.call_args.kwargs["reference_price"] is None
