@@ -18,7 +18,6 @@ import { buildPortfolioManager } from "./manager.ts";
 import { loadExchangePortfolioSnapshot } from "./exchanges.ts";
 import { buildCrossExchangeReconciliation, readAutonomyControls, saveAutonomyControls } from "./reconciliation.ts";
 import { readExchangeActivity, syncExchangeActivity } from "./exchange-sync.ts";
-import { isAllowedPortfolioSymbol } from "../agents/portfolio-config.ts";
 
 export type PortfolioEnv = EngineEnv & { ETI_PORTFOLIO_DB?: any } & { ETI_EXECUTION_TOKEN?: string; ETI_SESSION_SECRET?: string; ETI_SESSION_SECRET_PREVIOUS?: string; ETI_AUTO_SESSIONS?: string; ETI_KEY_ROTATION_DAYS?: string; ETI_KILL_SWITCH?: string };
 const H = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
@@ -154,7 +153,6 @@ export async function handlePortfolio(req: Request, env: PortfolioEnv, deps: Eng
   if (path === "/api/portfolio/plan") {
     const symbol = typeof body.symbol === "string" ? body.symbol.toUpperCase() : "", n = (v: unknown) => v === null || v === "" ? null : v === undefined ? undefined : Number(v);
     if (!/^[A-Z0-9._-]{2,24}$/.test(symbol)) return reply({ error: "invalid_symbol" }, 400);
-    if (!isAllowedPortfolioSymbol(symbol)) return reply({ error: "portfolio_not_enabled", allowedSymbols: ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"] }, 403);
     const plan = { stop: n(body.stop), tp: [n(body.tp1), n(body.tp2), n(body.tp3)] as (number | null)[] };
     if ([plan.stop, ...plan.tp].some(v => typeof v === "number" && !Number.isFinite(v))) return reply({ error: "invalid_levels", message: "Levels must be numbers." }, 400);
     const r = await setPlan(env, environment, symbol, plan, now); await audit("plan", { symbol, ok: r.ok });
