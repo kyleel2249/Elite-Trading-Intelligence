@@ -15,7 +15,7 @@ import { checkPublicLiveOrder } from "./public-limits.ts";
 import { marketRiskReview } from "./markets.ts";
 import { placeBitgetLiveOrder } from "./bitget/trading.ts";
 import { placeOandaLiveOrder } from "./oanda.ts";
-import { ACTIVE_TRADING_AGENT_IDS, isAllowedPortfolioSymbol } from "./agents/portfolio-config.ts";
+import { ACTIVE_TRADING_AGENT_IDS, isAllowedPortfolioSymbol, tradingAssignmentByAgentId } from "./agents/portfolio-config.ts";
 import { journalExecution, journalRejection } from "./journal/hooks.ts";
 import { readinessForOrder } from "./readiness/api.ts";
 import { authenticate, can, isOperator, rateLimit, type EnvScope } from "./auth/session.ts";
@@ -247,9 +247,15 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     const liveCloseOnly = liveBody?.tradeSide === "close" || liveBody?.reduceOnly === true;
     if (!isAllowedPortfolioSymbol(liveSymbol) && !liveCloseOnly) return reply({ error: "portfolio_not_enabled", allowedSymbols: ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"], broker_contacted: false }, 403);
     const liveActorId = liveBody?.executionSource?.actorId;
-    const liveRegisteredAgent = typeof liveActorId === "string" && ACTIVE_TRADING_AGENT_IDS.some((id) => id === liveActorId);
+    const liveAssignment = typeof liveActorId === "string" ? tradingAssignmentByAgentId(liveActorId) : null;
     const liveManual = !auth.agent && (liveBody?.executionSource?.actorType === "manual_user" || (!liveBody?.executionSource && isOperator(auth)));
-    if (!liveCloseOnly && !liveManual && !liveRegisteredAgent) return reply({ error: "trading_agent_not_registered", broker_contacted: false }, 403);
+    const liveStrategy = liveBody?.strategyId ?? liveBody?.executionSource?.strategyId;
+    const liveInterval = liveBody?.interval ?? liveBody?.timeframe;
+    const liveAssignmentMatches = !!liveAssignment && liveAssignment.symbol === liveSymbol &&
+      liveAssignment.side === String(liveBody?.side ?? "").toUpperCase() &&
+      liveStrategy === liveAssignment.strategy &&
+      (liveInterval === undefined || liveInterval === liveAssignment.interval);
+    if (!liveCloseOnly && !liveManual && !liveAssignmentMatches) return reply({ error: "trading_agent_assignment_mismatch", broker_contacted: false }, 403);
     if (!auth.agent && !isOperator(auth) && (liveBody?.broker === "bitget" || liveBody?.broker === "oanda")) {
       const checked = await checkPublicLiveOrder(env as any, liveBody, now, deps.priceOf);
       if (!checked.ok) return reply({ ok: false, error: checked.error, message: checked.message, broker_contacted: false }, checked.status);
@@ -278,16 +284,23 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     return reply({ ok: false, outcome: "rejected", error, stage, message: reasons[0], reasons, broker_contacted: false, exchangeOrderPlaced: false, audit_recorded: recorded, ...extra }, status);
   };
 
-  if (/^[A-Z0-9._-]{2,24}$/.test(symbol) && !isAllowedPortfolioSymbol(symbol) && !(internal && side === "sell")) return refuse("portfolio_scope", 403, "portfolio_not_enabled", ["New entries are restricted to Gold (XAUUSDT), GBP (GBPUSDUSDT) and EUR (EURUSDUSDT). Existing paper holdings may only be sold to close."]);
+  const closeOnlyRequest = internal ? side === "sell" : body?.reduceOnly === true;
+  if (/^[A-Z0-9._-]{2,24}$/.test(symbol) && !isAllowedPortfolioSymbol(symbol) && !closeOnlyRequest) return refuse("portfolio_scope", 403, "portfolio_not_enabled", ["New entries are restricted to Gold (XAUUSDT), GBP (GBPUSDUSDT) and EUR (EURUSDUSDT). Existing positions may only be closed."]);
+  if ((broker === "binance" || broker === "alpaca") && !closeOnlyRequest) return refuse("venue_scope", 410, "legacy_broker_entries_retired", ["New entries on Binance testnet and Alpaca are retired. New production exposure uses Bitget USDT futures through the six registered portfolio agents."]);
   const sourceTypes = ["manual_user", "strategy", "system", "automation"];
   if (!source || !sourceTypes.includes(source.actorType) || typeof source.actorId !== "string" || !source.actorId.trim() || typeof source.sourceName !== "string" || !source.sourceName.trim())
     return refuse("validation", 400, "execution_source_required", ["Identify who or what initiated the order using executionSource.actorType, actorId and sourceName."]);
   const manualCaller = !auth.agent && (auth.open || isOperator(auth));
   if (source.actorType === "manual_user" && !manualCaller) return refuse("agent_scope", 403, "manual_actor_not_authenticated", ["Manual execution requires an authenticated operator session."]);
-  const registeredTradingAgent = ACTIVE_TRADING_AGENT_IDS.some((id) => id === source.actorId);
-  const closeOnlyRequest = internal ? side === "sell" : body?.reduceOnly === true;
-  if (source.actorType !== "manual_user" && !registeredTradingAgent && !closeOnlyRequest)
-    return refuse("agent_scope", 403, "trading_agent_not_registered", ["Only the six registered portfolio agents or an authenticated manual user may open new positions."]);
+  const assignment = tradingAssignmentByAgentId(source.actorId);
+  const requestedStrategy = body?.strategyId ?? source.strategyId;
+  const requestedInterval = body?.interval ?? body?.timeframe;
+  const assignmentMatches = !!assignment && assignment.symbol === symbol &&
+    assignment.side === String(side ?? "").toUpperCase() &&
+    requestedStrategy === assignment.strategy &&
+    (requestedInterval === undefined || requestedInterval === assignment.interval);
+  if (source.actorType !== "manual_user" && !closeOnlyRequest && !assignmentMatches)
+    return refuse("agent_scope", 403, "trading_agent_assignment_mismatch", ["Automated entries must match one registered agent's exact portfolio, side, strategy and assigned timeframe."]);
   if (!["alpaca", "binance", "eti_paper"].includes(broker) || !/^[A-Z0-9._-]{2,24}$/.test(symbol) || !["buy", "sell"].includes(side) || !(broker === "eti_paper" ? ["market", "limit", "stop"] : ["market", "limit"]).includes(type) ||
     !Number.isFinite(quantity) || quantity <= 0 || !safeOrderId(clientOrderId) || body?.riskConfirmed !== true)
     return refuse("validation", 400, "invalid_order", ["Provide broker, symbol, buy/sell, market/limit, positive quantity, unique clientOrderId (8–36 safe characters), and riskConfirmed:true after user review."]);
