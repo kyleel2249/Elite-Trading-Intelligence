@@ -136,11 +136,18 @@ jobs:
             try {
               const response = await fetch(new URL("/api/market/diag?symbol=" + encodeURIComponent(symbol) + "&interval=15m", process.env.WORKER_BASE_URL), { signal: AbortSignal.timeout(20000) });
               const body = await response.json().catch(() => ({}));
-              const mix = body.providers?.find(x => x.provider === "bitget_mix");
               console.log("worker", symbol, JSON.stringify({
                 status: response.status,
-                provider: mix?.provider,
-                hosts: mix?.hosts?.map(h => ({ host: h.host, ok: h.ok, status: h.status, error: h.error, candles: h.candles })),
+                configuredOrder: body.configuredOrder,
+                providers: body.providers?.map(p => ({
+                  provider: p.provider,
+                  connectionStatus: p.connectionStatus,
+                  hosts: p.hosts?.map(h => ({
+                    host: h.host, ok: h.ok, upstreamStatus: h.upstreamStatus, errorClass: h.errorClass,
+                    candles: h.candles, fallbackAttempts: h.fallbackAttempts, bodySnippet: h.bodySnippet,
+                    cfRay: h.cfRay, server: h.server,
+                  })),
+                })),
               }));
             } catch (error) {
               console.log("worker", symbol, "diagnostic error:", error.message);
