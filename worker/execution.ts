@@ -257,7 +257,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
       liveAssignment.side === String(liveBody?.side ?? "").toUpperCase() &&
       liveStrategy === liveAssignment.strategy &&
       liveInterval === liveAssignment.interval;
-    if (!liveCloseOnly && (!liveAssignmentMatches || (!auth.agent && !isOperator(auth)))) return reply({ error: "trading_agent_assignment_mismatch", broker_contacted: false }, 403);
+    if (!liveCloseOnly && (!liveAssignmentMatches || (!auth.agent && !isOperator(auth) && !auth.open))) return reply({ error: "trading_agent_assignment_mismatch", broker_contacted: false }, 403);
     if (!auth.agent && !isOperator(auth) && (liveBody?.broker === "bitget" || liveBody?.broker === "oanda")) {
       const checked = await checkPublicLiveOrder(env as any, liveBody, now, deps.priceOf);
       if (!checked.ok) return reply({ ok: false, error: checked.error, message: checked.message, broker_contacted: false }, checked.status);
@@ -304,7 +304,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     assignment.side === String(side ?? "").toUpperCase() &&
     requestedStrategy === assignment.strategy &&
     requestedInterval === assignment.interval;
-  if (!closeOnlyRequest && (!assignmentMatches || (!auth.agent && !isOperator(auth))))
+  if (!closeOnlyRequest && (!assignmentMatches || (!auth.agent && !isOperator(auth) && !auth.open)))
     return refuse("agent_scope", 403, "trading_agent_assignment_mismatch", ["Every new entry must match one of the six assigned portfolio agents, including its exact symbol, direction, strategy and timeframe."]);
   if (!["alpaca", "binance", "eti_paper"].includes(broker) || !/^[A-Z0-9._-]{2,24}$/.test(symbol) || !["buy", "sell"].includes(side) || !(broker === "eti_paper" ? ["market", "limit", "stop"] : ["market", "limit"]).includes(type) ||
     !Number.isFinite(quantity) || quantity <= 0 || !safeOrderId(clientOrderId) || body?.riskConfirmed !== true)
