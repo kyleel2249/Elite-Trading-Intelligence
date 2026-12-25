@@ -1,7 +1,7 @@
 /**
  * Scheduled deterministic multi-agent autopilot.
  * Runs separate one-minute short-scalping and fifteen-minute long day-trading profiles.
- * Internal paper supports the long day-trader only; short scalping requires Bitget USDT futures.
+ * Demo mode uses the credential-free internal futures simulator for both long and short agents.
  * Live orders require all Worker, account, exchange, audit and kill-switch gates.
  */
 import { internalRequest } from "../auth/internal.ts";
@@ -40,9 +40,9 @@ export interface AutopilotDeps {
 function autopilotMode(env: AgentAutopilotEnv) {
   const demoRequested = env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_demo";
   const liveRequested = env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live";
-  const creds = bitgetCreds(demoRequested ? { ...env, BITGET_DEMO_TRADING: "true" } as any : env as any);
+  const creds = bitgetCreds(env as any);
   const ready = demoRequested
-    ? env.ETI_BITGET_DEMO_ENABLED === "true" && env.ETI_BITGET_DEMO_EGRESS_VERIFIED === "true" && creds.complete && !!env.ETI_AGENT_DB && !!env.ETI_EXECUTION_LOG && env.ETI_KILL_SWITCH !== "true"
+    ? !!env.ETI_AGENT_DB && !!env.ETI_EXECUTION_LOG && env.ETI_KILL_SWITCH !== "true"
     : liveRequested && env.ETI_BITGET_LIVE_ENABLED === "true" && env.ETI_BITGET_EGRESS_VERIFIED === "true" && creds.complete && !!env.ETI_AGENT_DB && !!env.ETI_EXECUTION_LOG && env.ETI_KILL_SWITCH !== "true";
   return { mode: demoRequested ? "bitget_demo" : liveRequested ? "bitget_live" : "internal_paper_only", liveOrdersAllowed: ready };
 }
@@ -161,7 +161,7 @@ export function scheduleAgentAutopilot(cron: string | undefined, env: AgentAutop
 /** Runs one bounded batch. A run is a no-op unless explicitly enabled in Worker configuration. */
 export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, now = Date.now(), style: "scalping" | "day_trading" = "day_trading", deps: AutopilotDeps = {}) {
   const mode = autopilotMode(env);
-  if (mode.mode === "bitget_demo") env = { ...env, BITGET_DEMO_TRADING: "true" };
+
   const phone = deps.phone;
   if (phone) { mode.mode = "bitget_live"; mode.liveOrdersAllowed = false; }
   const liveMode = mode.mode === "bitget_live";
@@ -204,7 +204,8 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   const pendingEntryCount = activeOrders.filter((o: any) => o.side === "buy").length;
   let liveState: AutopilotLiveState = { positions: [], orders: [] };
   if (exchangeMode) {
-    try { liveState = await (deps.loadBitgetState ?? loadBitgetState)(env, bitgetMarket); }
+    if (demoMode) liveState = { positions: [], orders: [] }; // simulator state is enforced atomically by the Demo execution adapter
+    else try { liveState = await (deps.loadBitgetState ?? loadBitgetState)(env, bitgetMarket); }
     catch (e) { return skippedResult(env, disabled, "bitget_account_state_unavailable:" + (e instanceof Error ? e.message : "unknown"), now); }
   }
   const livePositions = liveState.positions.filter((p: any) => Number(p.total ?? p.size ?? p.available ?? 0) > 0);
