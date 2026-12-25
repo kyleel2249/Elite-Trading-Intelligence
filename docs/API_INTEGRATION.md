@@ -1,66 +1,39 @@
-# API integration
+# Production API integration
 
-Interactive schema: `GET /docs` (Swagger) and `GET /openapi.json` on the FastAPI service. This page covers the routes defined in `app/main.py` and how to extend ETI. Other routers (`app/api/*`, the prediction ledger, the Worker) are documented in their own docs and in OpenAPI.
+The native Android client uses the Cloudflare Worker. It does not store exchange credentials and does not use the legacy Python account-level executor.
 
-## Authentication
+## Fixed trading universe
 
-Read routes are open. Mutating routes require the `X-API-Key` header matching `API_KEY` (constant-time comparison). In `production`/`prod`/`staging` with no `API_KEY` configured they fail closed with `503`; a wrong or missing key gives `401`. Live orders additionally return `403` when no `API_KEY` is configured. The Cloudflare Worker uses a bearer `ETI_EXECUTION_TOKEN` for `/api/orders` and `/api/execution/history` ([README](../README.md)).
+| Portfolio | Symbol | Strategy | Agent directions |
+|---|---|---|---|
+| Gold | `XAUUSDT` | `intraday` | day trader LONG · scalper SHORT |
+| GBP | `GBPUSDUSDT` | `swing` | day trader LONG · scalper SHORT |
+| EUR | `EURUSDUSDT` | `position` | day trader LONG · scalper SHORT |
 
-## Core routes (FastAPI)
+## Worker endpoints
 
-| Method | Path | Notes |
+| Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/system/health` | Status, version, live flag, provider config |
-| GET | `/api/providers/status` | Provider health and job status; shows what is actually configured |
-| GET | `/api/market/snapshot?provider=binance&symbol=BTCUSDT` | Quote with `data_status` (fresh/delayed/stale/invalid) |
-| GET | `/api/market/order-book?symbol=&depth=1..100` | Depth, spread, imbalance |
-| GET | `/api/market/history?provider=binance&symbol=&interval=1h&limit=1..1000` | Normalised OHLCV with quality flags; used by the 3D view |
-| GET | `/api/intelligence/traders` | Documented trader/method profiles |
-| GET | `/api/intelligence/council?symbol=` | Specialist analysis with risk veto |
-| GET | `/api/intelligence/forecast?symbol=&horizon=` | Forecast; persisted forecasts are also written to the append-only ledger |
-| POST | `/api/intelligence/forecast/score` | Score pending forecasts against a realised price |
-| GET | `/api/risk/evaluate` | Demo evaluation of the risk engine |
-| POST | `/api/trading/order` | **Key required.** Risk-gated order |
-| POST | `/api/trading/reconcile` | **Key required.** Reconcile open orders with the broker |
-| GET | `/api/paper-trading/{positions,portfolio,journal,history}` | Paper state |
-| POST | `/api/system/{mtm-run,reconcile-run}` | **Key required.** Run jobs once |
+| GET | `/api/agents` | Six assigned traders and runtime status |
+| GET | `/api/agents/autopilot` | Fixed pair/strategy assignments and scheduler state |
+| GET | `/api/agents/runtime` | Control services and venue readiness |
+| GET/POST | `/api/agents/analyze` | Read-only deterministic analysis for an enabled portfolio |
+| POST | `/api/agents/execute` | Independently validated agent execution |
+| GET | `/api/agents/decisions` | Durable decision history |
+| GET | `/api/agents/audit` | Decision and outcome audit |
+| GET | `/api/market/ticker` | Read-only Bitget market ticker |
+| GET | `/api/market/klines` | Read-only Bitget futures candles |
 
-### Order request
+## Execution contract
 
-```json
-{"provider":"binance","environment":"paper","symbol":"BTCUSDT","side":"buy","qty":0.01,
- "order_type":"limit","limit_price":50000,"thesis":"optional"}
-```
+Autonomous execution is scheduled by the Worker and is disabled until the in-app control is explicitly enabled. The day-trading profile runs every 15 minutes; the scalping profile runs every minute. Each cycle evaluates only its three fixed assignments.
 
-`environment` is `paper`, `testnet` or `live`. Equity, open positions, PnL, drawdown and data age fields in the body are **deprecated and ignored**: the server derives them. The response includes the risk decision and `risk_inputs.source = "server"`.
+The Worker, not the Android client, validates portfolio identity, agent direction, assigned strategy, risk approval, account state, exchange filters, idempotency, protective orders and reconciliation. Do not call an execution endpoint with arbitrary symbols or strategy overrides.
 
-```bash
-curl -X POST $HOST/api/trading/order -H "X-API-Key: $API_KEY" -H 'Content-Type: application/json' \
-  -d '{"provider":"binance","environment":"paper","symbol":"BTCUSDT","side":"buy","qty":0.01}'
-```
+## Retired Python endpoints
 
-## Credentials and placeholders
+The legacy Python `/api/execution/signals` and proposal-approval endpoints, Global Alpha execution/monitor endpoints, and standalone testnet executor return HTTP 410. They are not alternate execution routes. Historical reads and audit records remain available.
 
-All integrations are optional and read from the environment (`.env.example` is the placeholder template). Missing credentials make the provider report `not_configured`/`unavailable`; ETI never fakes a connection.
+## Secrets
 
-| Integration | Variables |
-|---|---|
-| Alpaca (paper by default) | `ALPACA_API_KEY`, `ALPACA_SECRET_KEY`, `ALPACA_PAPER` |
-| Binance (testnet by default) | `BINANCE_API_KEY`, `BINANCE_SECRET_KEY`, `BINANCE_TESTNET_ENABLED` |
-| Macro / news | `FRED_API_KEY`, `NEWSAPI_KEY` |
-| Investor disclosures | `QUIVER_API_KEY` (research only, never execution) |
-| Liquid | `LIQUID_API_KEY`, `LIQUID_API_BASE_URL` (only a URL you verified) |
-| Execution engine | registered via `POST /api/execution/accounts`, stored encrypted with `EXECUTION_VAULT_KEY` |
-
-Never request withdrawal permission on any key.
-
-## Extending ETI
-
-Read the existing module first and mirror its conventions and tests.
-
-- **New exchange / broker**: add a client under `app/integrations/` and, for order routing, an adapter under `app/execution/adapters/`. Orders must keep flowing through `RiskEngine`; do not add a path that submits without it.
-- **New strategy**: add to `app/strategies/` (see [STRATEGY_LIBRARY.md](STRATEGY_LIBRARY.md)). New strategies must pass the validation lab (out-of-sample, costs included) before paper use, and paper results before anything live.
-- **New market / asset class**: extend `app/markets/` ([MARKETS.md](MARKETS.md)). Mark it analysis-only until an execution adapter and tests exist.
-- **New API router**: create `app/api/<name>.py` with `router` and add it to the defensive loader list in `app/main.py`. `tests/test_repo_integrity.py` checks main keeps its routers.
-- **New tables**: add models, import the module in `init_db()` (`app/database.py`) and add an Alembic revision that keeps a single head.
-- **New AI model**: put it behind the council/specialist interface (`app/intelligence/`) so its output is a scored, attributable input and never a direct order.
+Keep Bitget credentials and Cloudflare tokens in the appropriate Cloudflare/GitHub secret stores. Never put credentials in Android resources, source code, API examples or client-side preferences.
