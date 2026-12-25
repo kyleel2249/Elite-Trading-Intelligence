@@ -81,6 +81,7 @@ test("[d1] agent KV migration batches bounded, parameterized, idempotent inserts
   assert.deepEqual(buildVerifyQuery([{ key: "agent:a" }, { key: "agent:b" }]).params, ["agent:a", "agent:b"]);
   assert.deepEqual(chunkRows([{ key: "a", value: "1" }, { key: "b", value: "2" }]).length, 1);
   assert.deepEqual(chunkMarketRows([{ category: "SPOT", rows_json: "[]" }, { category: "MARGIN", rows_json: "[]" }]).length, 1);
+  assert.equal(chunkMarketRows(Array.from({ length: 16 }, (_, i) => ({ category: "C" + i, rows_json: "[]" }))).length, 2, "market inserts stay under D1's 100-variable limit");
   assert.deepEqual(queryResults({ success: true, result: [{ success: true, results: [{ count: 2 }] }] }), [{ count: 2 }]);
   assert.throws(() => queryResults({ success: false, errors: [{ message: "bad" }] }), /Cloudflare D1 query failed/);
 });
