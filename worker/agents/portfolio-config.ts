@@ -30,3 +30,13 @@ export function tradingAssignment(symbol: string, style: TradingStyle) {
     interval: style === "day_trading" ? "15m" : "1m",
   };
 }
+
+export function tradingAssignmentByAgentId(agentId: string) {
+  for (const portfolio of TRADING_PORTFOLIOS) {
+    const day = tradingAssignment(portfolio.symbol, "day_trading");
+    if (day?.agentId === agentId) return day;
+    const scalp = tradingAssignment(portfolio.symbol, "scalping");
+    if (scalp?.agentId === agentId) return scalp;
+  }
+  return null;
+}
