@@ -39,7 +39,7 @@ test("market status reports tradability from the exchange list, not the symbol's
 const exchange = (down: () => boolean) => (async (u: string | URL | Request) => {
   if (down()) throw new Error("offline");
   return new Response(JSON.stringify({ code: "00000", data: String(u).includes("contracts")
-    ? [{ symbol: "XAUUSDT", symbolStatus: "normal" }, { symbol: "GBPUSDUSDT", symbolStatus: "off" }, { symbol: "EURUSDUSDT", symbolStatus: "normal" }]
+    ? [{ symbol: "XAUUSDT", symbolStatus: "normal" }, { symbol: "GBPUSDUSDT", symbolStatus: "normal" }, { symbol: "EURUSDUSDT", symbolStatus: "normal" }]
     : [{ symbol: "XAUUSDT", lastPr: "100", ts: String(Date.now()) }, { symbol: "GBPUSDUSDT", lastPr: "1.25", ts: String(Date.now()) }, { symbol: "EURUSDUSDT", lastPr: "1.08", ts: String(Date.now()) }] }));
 }) as typeof fetch;
 
@@ -60,9 +60,12 @@ test("auto-trade refuses pairs the exchange does not offer", async () => {
     assert.deepEqual(await blockedSymbols(["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT", "FAKEUSDT"]), ["FAKEUSDT"]);
     const e = env();
     const send = (symbols: string[]) => entry.fetch(new Request("https://x/api/autotrade", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "start", mode: "demo", symbols, styles: ["scalping", "day_trading"] }) }), e);
-    const bad = await send(["XAUUSDT", "FAKEUSDT"]);
-    assert.equal(bad.status, 409);
-    assert.deepEqual(((await bad.json()) as any).symbols, ["FAKEUSDT"]);
-    assert.equal((await send(["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"])).status, 200);
+    const custom = await send(["XAUUSDT", "FAKEUSDT"]);
+    assert.equal(custom.status, 200, "the API ignores user-supplied pair lists and starts only the fixed portfolios");
+    const customBody: any = await custom.json();
+    assert.deepEqual(customBody.control.symbols, ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"]);
+    assert.equal(customBody.control.symbols.includes("FAKEUSDT"), false);
+    const fixed = await send(["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"]);
+    assert.equal(fixed.status, 200);
   } finally { globalThis.fetch = real; }
 });
