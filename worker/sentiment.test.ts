@@ -56,7 +56,7 @@ test("sentiment is deterministic and has no model dependency", () => {
   const a = assessSentiment("TKN", news, NOW, { cls: "crypto" });
   const b = assessSentiment("TKN", news, NOW, { cls: "crypto" });
   assert.deepEqual(a, b); assert.equal(a.report.stance, "bearish");
-  assert.doesNotMatch(a.report.methodology ?? "", /Workers AI|LLM|second opinion/i);
+  assert.match(a.report.methodology ?? "", /no LLM or model-generated sentiment/i);
 });
 test("news analysis API exposes deterministic configuration and never advertises a model binding", async () => {
   const env = { ETI_ANALYSIS_PLAN: "paid" } as any;
