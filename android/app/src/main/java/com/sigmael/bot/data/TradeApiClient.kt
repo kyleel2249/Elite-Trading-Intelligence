@@ -142,14 +142,8 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
         }
     }
 
-    /** Forex perpetuals Bitget currently lists as tradable. */
-    suspend fun forexPairs(): List<String> = io("Network unavailable.") {
-        val rows = bitget("contracts?productType=usdt-futures")
-        (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
-            .filter { it.optString("symbolStatus") == "normal" }
-            .map { it.optString("symbol") }
-            .filter(TradeRules::isForex)
-    }
+    /** Fixed forex portfolio instruments; never discover or add other contracts. */
+    suspend fun forexPairs(): List<String> = TradeRules.FOREX_PERPETUALS
 
     private fun parseCandles(rows: JSONArray): List<NativeCandle> = (0 until rows.length()).mapNotNull { i ->
         val r = rows.optJSONArray(i) ?: return@mapNotNull null
