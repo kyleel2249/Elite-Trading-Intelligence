@@ -9,8 +9,9 @@ test("external market relay receives only the Bitget path with portfolio auth", 
     ETI_MARKET_GATEWAY_URL: "https://sigmael-market-gateway.up.railway.app",
     ETI_MARKET_GATEWAY_TOKEN: "relay-secret",
   }, (async (input: any, init?: RequestInit) => {
-    target = String(input);
-    headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    const request = input instanceof Request ? input : new Request(String(input), init);
+    target = request.url;
+    headers = new Headers(request.headers);
     return new Response("{}", { status: 200 });
   }) as typeof fetch);
   await fetcher("https://api.bitget.com/api/v3/market/candles?category=USDT-FUTURES&symbol=XAUUSDT&interval=15m");
@@ -25,8 +26,8 @@ test("external market relay preserves CAPI preference and never intercepts other
   const calls: string[] = [];
   const fetcher = createMarketFetcher({
     ETI_MARKET_GATEWAY_URL: "https://sigmael-market-gateway.up.railway.app",
-  }, (async (input: any) => {
-    calls.push(String(input));
+  }, (async (input: any, init?: RequestInit) => {
+    calls.push(input instanceof Request ? input.url : String(input));
     return new Response("{}", { status: 200 });
   }) as typeof fetch);
   await fetcher("https://capi.bitget.com/api/v3/market/tickers?category=USDT-FUTURES&symbol=GBPUSDUSDT");
