@@ -7,16 +7,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TradeDeskTest {
-    private val live = OrderTicket("BTCUSDT", DeskMode.LIVE, true, false, 0.01, null, 90.0, 110.0)
+    private val live = OrderTicket("XAUUSDT", DeskMode.LIVE, true, false, 0.01, null, 90.0, 110.0)
 
     @Test
-    fun pairsAndNumbersAreValidated() {
-        assertEquals("BTCUSDT", TradeRules.normalizePair(" btcusdt "))
-        assertEquals("BTCUSDT", TradeRules.normalizePair("BTC/USDT"))
-        assertEquals("EURUSDUSDT", TradeRules.normalizePair("eur/usd"))
-        assertEquals("USDJPYUSDT", TradeRules.normalizePair("USDJPY"))
+    fun onlyGoldGbpAndEurPortfoliosAreAccepted() {
+        assertEquals(listOf("XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"), TradeRules.PORTFOLIO_SYMBOLS)
+        assertEquals("XAUUSDT", TradeRules.normalizePair(" gold "))
+        assertEquals("XAUUSDT", TradeRules.normalizePair("XAU/USD"))
+        assertEquals("GBPUSDUSDT", TradeRules.normalizePair("gbp/usd"))
+        assertEquals("EURUSDUSDT", TradeRules.normalizePair("EUR/USD"))
         assertTrue(TradeRules.FOREX_PERPETUALS.all(TradeRules::isForex))
-        assertTrue(!TradeRules.isForex("BTCUSDT") && !TradeRules.isForex("USDUSDUSDT"))
+        assertNull(TradeRules.normalizePair("BTCUSDT"))
+        assertNull(TradeRules.normalizePair("USDJPY"))
+        assertNull(TradeRules.normalizePair("XAGUSD"))
+        assertNull(TradeRules.normalizePair("CL"))
         assertNull(TradeRules.normalizePair("BTC?"))
         assertNull(TradeRules.positive("0"))
         assertNull(TradeRules.positive("NaN"))
@@ -34,8 +38,14 @@ class TradeDeskTest {
     }
 
     @Test
+    fun unsupportedInstrumentsAreRejectedBeforeOrderEntry() {
+        val unsupported = live.copy(symbol = "BTCUSDT")
+        assertEquals("Only Gold, GBP and EUR portfolios are enabled.", TradeRules.problem(unsupported, 100.0))
+    }
+
+    @Test
     fun demoOrdersNeedOnlyQuantityAndLimitPrice() {
-        val demo = OrderTicket("BTCUSDT", DeskMode.DEMO, true, false, 1.0, null, null, null)
+        val demo = OrderTicket("GBPUSDUSDT", DeskMode.DEMO, true, false, 1.0, null, null, null)
         assertNull(TradeRules.problem(demo))
         assertNotNull(TradeRules.problem(demo.copy(quantity = null)))
         assertNotNull(TradeRules.problem(demo.copy(limit = true)))
@@ -48,10 +58,8 @@ class TradeDeskTest {
     }
 
     @Test
-    fun commodityNamesResolveToFuturesContracts() {
+    fun onlyGoldIsEnabledAsACommodityPortfolio() {
         assertEquals("XAUUSDT", TradeRules.normalizePair("XAUUSD"))
-        assertEquals("CLUSDT", TradeRules.normalizePair("cl"))
-        assertEquals("USDBRLUSDT", TradeRules.normalizePair("usd/brl"))
-        TradeRules.COMMODITY_PERPETUALS.forEach { (symbol, _) -> assertEquals(symbol, TradeRules.normalizePair(symbol)) }
+        assertEquals(listOf("XAUUSDT" to "Gold"), TradeRules.COMMODITY_PERPETUALS)
     }
 }
