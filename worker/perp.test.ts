@@ -64,7 +64,7 @@ test("paper: market long fills at price+slippage with taker fee, margin reserved
 test("paper: rejections are explicit (margin, min notional, leverage, reduce-only, stop, price, validation, duplicates)", async () => {
   const env = mkEnv(), d = deps(100), code = async (o: any, dd: any = d) => { const r: any = await placePaper(env, dd, inp(o), T0); return r.ok ? "ok" : r.code; };
   assert.equal(await code({ qty: 1000 }), "insufficient_margin"); assert.equal(await code({ qty: 0.01 }), "below_min_notional"); assert.equal(await code({ leverage: 500 }), "invalid_order"); assert.equal(await code({ leverage: 2.5 }), "invalid_order");
-  assert.equal(await code({ qty: 0 }), "invalid_order"); assert.equal(await code({ symbol: "x" }), "invalid_order"); assert.equal(await code({ type: "limit" }), "invalid_order");
+  assert.equal(await code({ qty: 0 }), "invalid_order"); assert.equal(await code({ symbol: "x" }), "portfolio_not_enabled"); assert.equal(await code({ type: "limit" }), "invalid_order");
   assert.equal(await code({ reduceOnly: true, side: "sell" }), "reduce_only_rejected");
   assert.equal(await code({ type: "stop", side: "sell", stopPrice: 101 }), "stop_would_trigger_immediately"); assert.equal(await code({ type: "stop", side: "buy", stopPrice: 99 }), "stop_would_trigger_immediately");
   const nop = { now: () => T0, priceOf: async () => null, barsOf: async () => [] }; assert.equal(await code({}, nop), "price_unavailable");
@@ -117,7 +117,7 @@ test("routes: auth, scope isolation, preview, order, close, cancel, state", asyn
   const env = mkEnv();
   assert.equal((await call(env, "/api/perp/state", undefined, { headers: { authorization: "" } })).r.status, 401);
   assert.equal((await call(env, "/api/perp/config")).b.maxLeverage, 50);
-  const pv = await call(env, "/api/perp/preview", { environment: "perp_paper", symbol: "btcusdt", side: "sell", type: "market", quantity: 2, leverage: 10 }); assert.equal(pv.r.status, 200); assert.equal(pv.b.order.direction, "short"); assert.ok(pv.b.estimate.liqPrice > 100);
+  const pv = await call(env, "/api/perp/preview", { environment: "perp_paper", symbol: "XAUUSDT", side: "sell", type: "market", quantity: 2, leverage: 10 }); assert.equal(pv.r.status, 200); assert.equal(pv.b.order.direction, "short"); assert.ok(pv.b.estimate.liqPrice > 100);
   assert.equal((await call(env, "/api/perp/order", { environment: "perp_paper", symbol: "XAUUSDT", side: "sell", type: "market", quantity: 2, leverage: 10 })).r.status, 200);
   const st = await call(env, "/api/perp/state?environment=perp_paper", undefined, { d: deps(95) }); assert.equal(st.b.positions[0].side, "short"); assert.ok(st.b.positions[0].unrealized > 0); assert.equal(st.b.simulated, true); assert.equal(st.b.config.marginMode, "isolated");
   const bad = await call(env, "/api/perp/order", { environment: "perp_paper", symbol: "XAUUSDT", side: "sell", type: "market", quantity: 9999, leverage: 10 }); assert.equal(bad.r.status, 422); assert.equal(bad.b.error, "insufficient_margin"); assert.ok(bad.b.estimate);
