@@ -172,20 +172,10 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
     }
 
     private fun orderBody(ticket: OrderTicket): JSONObject {
-        val strategy = when (ticket.symbol) {
-            "XAUUSDT" -> "intraday"
-            "GBPUSDUSDT" -> "swing"
-            "EURUSDUSDT" -> "position"
-            else -> throw TradeException("Only the three assigned portfolios can trade.")
-        }
-        val agentId = when (ticket.symbol to ticket.buy) {
-            "XAUUSDT" to true -> "gold_day_long"
-            "XAUUSDT" to false -> "gold_scalper_short"
-            "GBPUSDUSDT" to true -> "gbp_day_long"
-            "GBPUSDUSDT" to false -> "gbp_scalper_short"
-            "EURUSDUSDT" to true -> "eur_day_long"
-            else -> "eur_scalper_short"
-        }
+        val strategy = TradeRules.strategyFor(ticket.symbol)
+            ?: throw TradeException("Only the three assigned portfolios can trade.")
+        val agentId = TradeRules.agentFor(ticket.symbol, ticket.buy)
+            ?: throw TradeException("No assigned trading agent for this portfolio.")
         val interval = if (ticket.buy) "15m" else "1m"
         val source = JSONObject()
             .put("actorType", "manual_user")
