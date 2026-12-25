@@ -4,7 +4,13 @@
  * No paid relay or public-market API keys are required. Venue selection is explicit and never cross-substituted.
  */
 
-export interface MarketEnv { MARKET_PROVIDER_ORDER?: string; /** Isolated D1 binding for the persisted Bitget catalogue. */ ETI_MARKET_DB?: unknown }
+export interface MarketEnv {
+  MARKET_PROVIDER_ORDER?: string;
+  /** Isolated D1 binding for the persisted Bitget catalogue. */
+  ETI_MARKET_DB?: unknown;
+  /** Private smart-placed Worker used for Bitget public market-data egress. */
+  MARKET_DATA_GATEWAY?: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
+}
 
 import { snapshotRows, type CatalogueCategory, type CatalogueDb } from "./bitget/catalogue-store.ts";
 export type ProviderId = "binance" | "bybit" | "okx" | "binance_usdm" | "bitget" | "bitget_mix";
@@ -725,6 +731,22 @@ export async function bitgetAwareFetch(input: RequestInfo | URL, init?: RequestI
     status: 502, headers: { "content-type": "application/json; charset=utf-8", "x-eti-fallback-attempts": attempts.join(" | ") },
   });
 }
+/** Route Bitget requests through the private smart-placed Worker when the binding is configured. */
+export function createMarketFetcher(env: MarketEnv, fetchImpl: typeof fetch = fetch): typeof fetch {
+  return (input, init) => {
+    const source = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    let url: URL;
+    try { url = new URL(source); } catch { return fetchImpl(input, init); }
+    if (!env?.MARKET_DATA_GATEWAY || !["api.bitget.com", "capi.bitget.com"].includes(url.hostname)) {
+      return bitgetAwareFetch(input, init, fetchImpl);
+    }
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    headers.set("x-eti-market-upstream", url.hostname === "capi.bitget.com" ? "capi" : "api");
+    const target = new URL("/proxy" + url.pathname + url.search, "https://market-gateway.internal");
+    return env.MARKET_DATA_GATEWAY.fetch(new Request(target, { ...init, headers }));
+  };
+}
+
 /** Category for a Bitget pair, decided by the ETI classifier so the chart, the dropdown and the risk review agree. Catalog-confirmed matches only: an unrecognised ticker stays "crypto" rather than being guessed into a stock. */
 export function bitgetCategory(base: string, quote: string): string {
   if (isMetalPair(base, quote)) return "metals";
@@ -882,7 +904,7 @@ export async function handleMarket(request: Request, env: MarketEnv): Promise<Re
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...baseHeaders, "access-control-allow-methods": "GET,OPTIONS" } });
   if (request.method !== "GET") return jsonResp({ error: "method_not_allowed" }, 405);
   const endpoint = url.pathname.slice("/api/market/".length);
-  const marketFetch = (input: RequestInfo | URL, init?: RequestInit) => bitgetAwareFetch(input, init, fetch);
+  const marketFetch = createMarketFetcher(env, fetch);
   if (endpoint === "region") return jsonResp({
     service: "eti-public-market-data", transport: "unified-cloudflare-worker-rest-gateway", placementHint: "cloudflare:global",
     providers: { binance: PROVIDERS.binance.hosts, binance_usdm: PROVIDERS.binance_usdm.hosts, bybit: PROVIDERS.bybit.hosts, okx: PROVIDERS.okx.hosts, bitget: PROVIDERS.bitget.hosts },
