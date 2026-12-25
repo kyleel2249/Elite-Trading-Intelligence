@@ -87,31 +87,20 @@ def _meta(n, status="ok", message=None):
     return {"status": status, "count": n, "message": message, "host": None, "fetched_at": None}
 
 
-def test_symbols_all_merges_every_source_filters_by_exchange_and_new(client, monkeypatch):
-    rows = {
-        "bybit": [{"provider": "bybit", "symbol": "BTCUSDT", "quote": "USDT", "exchange": "BYBIT", "is_new": False},
-                  {"provider": "bybit", "symbol": "FRESHUSDT", "quote": "USDT", "exchange": "BYBIT", "is_new": True,
-                    "first_seen_at": "2026-11-14T00:00:00+00:00"}],
-        "alpaca": [],
-        "oanda": [{"provider": "oanda", "symbol": "EUR_USD", "quote": "USD", "exchange": "OANDA", "is_new": None}],
-        "twelvedata": [{"provider": "twelvedata", "symbol": "SAP:XETR", "quote": "EUR", "name": "SAP SE", "exchange": "XETR"}],
-    }
-
-    async def core(provider, settings=None, refresh=False, transport=None):
-        return rows[provider], _meta(len(rows[provider]), "not_configured" if provider == "alpaca" else "ok")
-
-    async def extra(provider, settings=None, refresh=False, transport=None):
-        return rows[provider], _meta(len(rows[provider]), message="partial list; could not load: XLON (HTTP 429)" if provider == "twelvedata" else None)
-    monkeypatch.setattr(sym, "get_source", core)
-    monkeypatch.setattr(ex, "get_source", extra)
-    j = client.get("/api/market/symbols", params={"limit": 50}).json()
-    assert j["total"] == 4 and set(j["sources"]) == {"bybit", "alpaca", "oanda", "twelvedata"}
-    assert j["sources"]["alpaca"]["status"] == "not_configured" and "XLON" in j["sources"]["twelvedata"]["message"]
-    assert [i["symbol"] for i in client.get("/api/market/symbols", params={"exchange": "xetr"}).json()["items"]] == ["SAP:XETR"]
-    assert [i["symbol"] for i in client.get("/api/market/symbols", params={"new_only": "true"}).json()["items"]] == ["FRESHUSDT"]
-    assert [i["symbol"] for i in client.get("/api/market/symbols", params={"provider": "twelvedata", "q": "sap"}).json()["items"]] == ["SAP:XETR"]
+def test_symbols_endpoint_is_fixed_to_the_three_portfolios_and_never_discovers_exchange_universes(client, monkeypatch):
+    def fail(*args, **kwargs):
+        raise AssertionError("production symbol endpoint must not query broad exchange catalogues")
+    monkeypatch.setattr(sym, "get_source", fail)
+    monkeypatch.setattr(ex, "get_source", fail)
+    all_rows = client.get("/api/market/symbols", params={"limit": 50}).json()
+    assert all_rows["total"] == 3
+    assert {row["symbol"] for row in all_rows["items"]} == {"XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"}
+    assert {row["portfolio"] for row in all_rows["items"]} == {"gold", "gbp", "eur"}
+    assert all_rows["sync"]["enabled"] is False
+    assert client.get("/api/market/symbols", params={"provider": "bitget"}).json()["total"] == 3
+    assert client.get("/api/market/symbols", params={"provider": "twelvedata"}).json()["total"] == 0
+    assert client.get("/api/market/symbols", params={"exchange": "xetr"}).json()["total"] == 0
     assert client.get("/api/market/symbols", params={"provider": "kraken"}).status_code == 422
-
 
 def test_credential_gated_markets_answer_503_with_a_reason_when_unconfigured(client):
     for provider in ("oanda", "alpaca"):
