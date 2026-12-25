@@ -83,7 +83,7 @@ const readinessMode = (env: ExecutionEnv): ReadinessGateMode => {
   const raw = (env.ETI_READINESS_GATE || "advisory").toLowerCase();
   return raw === "off" || raw === "enforce" ? raw : "advisory";
 };
-export const EXEC_ENVIRONMENTS = ["internal_paper", "exchange_testnet", "live"] as const;
+export const EXEC_ENVIRONMENTS = ["internal_paper", "exchange_testnet", "bitget_demo", "live"] as const;
 export type ExecEnvironment = typeof EXEC_ENVIRONMENTS[number];
 export interface ExecDeps { now?: () => number; fetchImpl?: typeof fetch; priceOf?: (symbol: string) => Promise<number | null> }
 interface KVList extends SafeKV {
@@ -218,7 +218,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     if (!env.ETI_EXECUTION_LOG) return reply({ error: "audit_log_not_configured" }, 503);
     // Separate records per environment. A session sees only its own environment; the master token may ask for any.
     const asked = url.searchParams.get("environment");
-    const allowed: ExecEnvironment[] = auth.master ? [...EXEC_ENVIRONMENTS] : [...(auth.scopes.has("paper") ? ["internal_paper" as const] : []), ...(auth.scopes.has("testnet") ? ["exchange_testnet" as const] : [])];
+    const allowed: ExecEnvironment[] = auth.master ? [...EXEC_ENVIRONMENTS] : [...(auth.scopes.has("paper") ? ["internal_paper" as const] : []), ...(auth.scopes.has("testnet") ? ["exchange_testnet" as const, "bitget_demo" as const] : [])];
     if (asked && !(allowed as string[]).includes(asked)) return reply({ error: "environment_scope_mismatch", allowed }, 403);
     const want: ExecEnvironment[] = asked ? [asked as ExecEnvironment] : allowed;
     const limit = Math.max(1, Math.min(100, Math.floor(Number(url.searchParams.get("limit") || 40)) || 40));
