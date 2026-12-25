@@ -1,35 +1,20 @@
-"""Risk-gated execution of validated alpha opportunities.
-
-Order of authority: Decision-layer validation -> fresh re-validation at order time ->
-server-side RiskEngine inside TradingService -> broker. Paper/testnet only unless
-live trading is enabled by two operator flags AND the request carries the exact
-confirmation phrase. ETI never requests withdrawal or transfer permissions, and
-nothing here can change its own permissions.
-"""
+"""Legacy Alpha position monitor. New Alpha entries are retired; existing plans remain close-only."""
 from __future__ import annotations
 
 import logging
-import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional, Sequence
 
 from sqlalchemy.orm import Session
 
 from app.alpha.db_models import AlphaAuditLog, AlphaCandidate, AlphaTradePlan
-from app.alpha.context import gather_context
-from app.alpha.fusion import validate
 from app.alpha.strategy_lab import record_live_outcome
 from app.config import Settings, get_settings
 from app.market.service import MarketService
 from app.trading.risk_context import build_risk_context
 from app.trading.service import TradingService
-from app.trading_scope import is_enabled_trading_symbol, trading_scope_error
 
 logger = logging.getLogger("eti.alpha")
-LIVE_PHRASE = "I AUTHORIZE LIVE ORDER"
-EXECUTABLE = ("CONFIRMED_OPPORTUNITY", "HIGH_CONVICTION_OPPORTUNITY")
-PROVIDER_FOR = {"crypto": "binance", "equity": "alpaca", "etf": "alpaca"}
-
 BarsFn = Callable[[AlphaCandidate], Awaitable[Sequence[dict[str, Any]]]]
 PriceFn = Callable[[str, str], Awaitable[Optional[dict[str, Any]]]]
 
