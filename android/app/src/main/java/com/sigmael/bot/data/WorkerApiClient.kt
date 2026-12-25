@@ -38,7 +38,8 @@ data class NativeCandle(
 data class NativeAgent(
     val id: String,
     val name: String,
-    val mandate: String
+    val mandate: String,
+    val responsibilities: List<String> = emptyList()
 )
 
 data class NativeProvider(
@@ -158,7 +159,10 @@ class WorkerApiClient(
                 buildList {
                     for (i in 0 until rows.length()) {
                         val item = rows.optJSONObject(i) ?: continue
-                        add(NativeAgent(item.optString("id"), item.optString("name"), item.optString("mandate")))
+                        val responsibilities = item.optJSONArray("responsibilities")
+                            ?.let { array -> (0 until array.length()).map { index -> array.optString(index) }.filter { it.isNotBlank() } }
+                            .orEmpty()
+                        add(NativeAgent(item.optString("id"), item.optString("name"), item.optString("mandate"), responsibilities))
                     }
                 }
             }.getOrElse { warnings += "Agent roster could not be parsed."; emptyList() }
