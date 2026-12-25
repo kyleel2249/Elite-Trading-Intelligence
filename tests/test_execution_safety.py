@@ -78,7 +78,7 @@ async def test_shared_trading_service_rejects_symbols_outside_the_three_portfoli
 @pytest.mark.asyncio
 @pytest.mark.asyncio
 async def test_broker_new_order_not_filled_from_hint(db):
-    svc = TradingService(settings(alpaca_paper=True), db)
+    svc = TradingService(settings(alpaca_paper=True, alpaca_base_url="https://paper-api.alpaca.markets"), db)
     svc._paper_resolution = lambda *a, **k: None
     svc.alpaca.submit_order = AsyncMock(return_value={"id": "mock", "status": "new", "filled_qty": "0"})
     result = await svc.place_order(provider="alpaca", environment="paper", symbol="XAUUSDT", side="buy",
