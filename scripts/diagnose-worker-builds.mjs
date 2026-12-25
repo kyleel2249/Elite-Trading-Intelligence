@@ -24,6 +24,7 @@ async function main() {
   if (!worker?.tag) throw new Error("Could not resolve the sigmael-auto-trade Worker script tag");
   const builds = await api("/builds/workers/" + encodeURIComponent(worker.tag) + "/builds?per_page=20");
   const records = builds.result || [];
+  console.log("::notice title=Workers Builds records::" + records.length + " returned; " + records.slice(0, 5).map(x => (x.build_outcome || x.status || "unknown") + " " + String(x.build_trigger_metadata?.commit_hash || "").slice(0, 8) + " [" + Object.keys(x).join(",").slice(0, 200) + "]").join(" | ").replace(/[\r\n%]+/g, " ").slice(0, 900));
   if (!records.length) {
     console.log("No Workers Builds records were returned for sigmael-auto-trade.");
     return;
