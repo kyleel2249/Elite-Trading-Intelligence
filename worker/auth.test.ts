@@ -156,80 +156,73 @@ test("rotation: new key signs new tokens, old tokens survive until expiry, retir
   assert.equal((await exec({ ...se, ETI_SESSION_SECRET: "n".repeat(40) }, order(), hdr(sc.cookies))).r.status, 401, "dropping the previous secret invalidates them");
 });
 
-test("environment isolation: scopes, cookies, records and live are separate", async () => {
+test("environment isolation: internal paper and exchange-testnet sessions remain separate", async () => {
   reset(); const env = mkEnv(SECRETS); const paper = await session(env, "paper"); const both = await session(env, "testnet", paper.cookies);
   assert.equal(both.body.environment, "testnet"); assert.ok(both.cookies.eti_paper && both.cookies.eti_testnet && both.cookies.eti_paper !== both.cookies.eti_testnet);
-  assert.equal((await exec(env, order({ broker: "alpaca", symbol: "AAPL" }), hdr(paper.cookies))).r.status, 403, "paper session cannot reach exchange testnet");
-  const onlyTestnet = { eti_testnet: both.cookies.eti_testnet };
-  const wrong = await exec(env, order(), hdr(onlyTestnet)); assert.equal(wrong.r.status, 403); assert.equal(wrong.body.required_session, "paper");
-  assert.equal((await exec(env, order({ broker: "alpaca", symbol: "AAPL" }), hdr(onlyTestnet))).r.status, 201);
-  assert.equal((await exec(env, order({ broker: "alpaca", symbol: "AAPL" }), hdr({ eti_testnet: paper.cookies.eti_paper }))).r.status, 401, "a paper token placed in the testnet cookie is useless");
-  assert.equal((await exec(env, order(), hdr({ eti_paper: both.cookies.eti_testnet }))).r.status, 401, "and the reverse");
-  await exec(env, order(), hdr(paper.cookies));
-  const h = async (c: Record<string, string>) => (await (await handleExecution(new Request(ORIGIN + "/api/execution/history", { headers: hdr(c) }), env, { now: () => clock })).json() as any);
-  const hp = await h(paper.cookies), ht = await h(onlyTestnet), hm = await (await handleExecution(new Request(ORIGIN + "/api/execution/history", { headers: { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN } }), env, { now: () => clock })).json() as any;
-  assert.ok(hp.records.length >= 1 && hp.records.every((r: any) => r.environment === "internal_paper")); assert.ok(ht.records.length >= 1 && ht.records.every((r: any) => r.environment === "exchange_testnet"));
-  assert.ok(hm.records.length >= hp.records.length + ht.records.length);
-  assert.equal((await handleExecution(new Request(ORIGIN + "/api/execution/history"), env, { now: () => clock })).status, 401);
-  assert.equal((await handleExecution(new Request(ORIGIN + "/api/execution/history?environment=internal_paper", { headers: hdr(onlyTestnet) }), env, { now: () => clock })).status, 200);
-  const stray = await (await handleExecution(new Request(ORIGIN + "/api/execution/history?environment=internal_paper", { headers: hdr(onlyTestnet) }), env, { now: () => clock })).json() as any; assert.ok(stray.records.every((r: any) => r.environment === "exchange_testnet"), "a session cannot read another environment's records");
-  const dual = await (await handleExecution(new Request(ORIGIN + "/api/execution/history?environment=exchange_testnet", { headers: hdr(both.cookies) }), env, { now: () => clock })).json() as any;
-  assert.ok(dual.records.length >= 1 && dual.records.every((r: any) => r.environment === "exchange_testnet"), "a two-environment session can still ask for one environment");
-  const ap = await handlePaper(new Request(ORIGIN + "/api/paper/status", { headers: hdr(onlyTestnet) }), env, deps()); assert.equal(ap.status, 403, "testnet session cannot use the internal paper API");
+  const paperOrder = await exec(env, order(), hdr(paper.cookies)); assert.equal(paperOrder.r.status, 201);
+  const wrong = await exec(env, order(), hdr({ eti_testnet: both.cookies.eti_testnet })); assert.equal(wrong.r.status, 403); assert.equal(wrong.body.required_session, "paper");
+  assert.equal((await exec(env, order(), hdr({ eti_paper: both.cookies.eti_testnet }))).r.status, 401);
+  const hp = await (await handleExecution(new Request(ORIGIN + "/api/execution/history", { headers: hdr(paper.cookies) }), env, { now: () => clock })).json() as any;
+  const ht = await (await handleExecution(new Request(ORIGIN + "/api/execution/history", { headers: hdr({ eti_testnet: both.cookies.eti_testnet }) }), env, { now: () => clock })).json() as any;
+  assert.ok(hp.records.length >= 1 && hp.records.every((r: any) => r.environment === "internal_paper"));
+  assert.equal(ht.records.length, 0, "no new exchange-testnet entries are allowed");
+  assert.equal((await handleExecution(new Request(ORIGIN + "/api/execution/history?environment=exchange_testnet", { headers: hdr(paper.cookies) }), env, { now: () => clock })).status, 403);
+  assert.equal((await handlePaper(new Request(ORIGIN + "/api/paper/status", { headers: hdr({ eti_testnet: both.cookies.eti_testnet }) }), env, deps())).status, 403);
   assert.equal((await handlePaper(new Request(ORIGIN + "/api/paper/status", { headers: hdr(paper.cookies) }), env, deps())).status, 200);
 });
 
-test("live trading stays disabled: no session reaches it, and the master path still needs its own gates", async () => {
-  reset(); const env = mkEnv({ ...SECRETS, ETI_LIVE_TRADING_ENABLED: "true", ETI_LIVE_ACTIVATION_TOKEN: "activation-secret-0123456789" }); const s = await session(env, "paper");
-  const live = order({ broker: "alpaca", type: "limit", limitPrice: 10, liveConfirmed: true });
-  assert.equal((await exec(env, live, hdr(s.cookies, { "x-eti-live-authorization": "activation-secret-0123456789" }), "/api/orders/live")).r.status, 403, "session + correct activation secret still refused");
-  const off = mkEnv(SECRETS), m = hdr({}, { authorization: "Bearer " + off.ETI_EXECUTION_TOKEN, "x-eti-live-authorization": "x" });
-  assert.equal((await exec(off, live, m, "/api/orders/live")).r.status, 423, "live switch off");
-  const noGate = await exec({ ...env, ETI_LIVE_MAX_NOTIONAL_USD: "100", ETI_LIVE_MAX_ORDER_QUANTITY: "1" }, live, hdr({}, { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN, "x-eti-live-authorization": "wrong-secret-0123456789012" }), "/api/orders/live"); assert.equal(noGate.r.status, 423, "wrong activation secret");
-  assert.ok(!brokerCalls.some(c => c.includes("api.alpaca.markets") || c.includes("api.binance.com")), "no live endpoint contacted");
-  assert.equal((await exec(env, order({ broker: "eti_paper", liveConfirmed: true }), hdr({}, { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN, "x-eti-live-authorization": "activation-secret-0123456789" }), "/api/orders/live")).r.status, 423, "live is disabled for every broker, internal paper included");
-  for (const p of ["/api/withdraw", "/api/withdrawals", "/api/transfer", "/api/orders/withdraw", "/api/auth/withdraw"]) { const r = p.startsWith("/api/auth") ? await handleAuth(post(p, {}, hdr(s.cookies)), env, deps()) : await handleExecution(post(p, {}, hdr(s.cookies)), env, { now: () => clock }); assert.equal(r.status, 404, p); }
-  const st = await (await handleAuth(new Request(ORIGIN + "/api/auth/status"), env, deps())).json() as any; assert.equal(st.environments.live.sessionsIssued, false); assert.equal(st.withdrawalsAndTransfers, "not implemented");
+test("live trading requires the assigned agent and Bitget gates; legacy live switches do not enable it", async () => {
+  reset(); const env = mkEnv({ ...SECRETS, ETI_LIVE_TRADING_ENABLED: "true" }); const paper = await session(env, "paper");
+  const live = order({ broker: "bitget", strategyId: "intraday", liveConfirmed: true,
+    executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" } });
+  const sessionAttempt = await exec(env, live, hdr(paper.cookies), "/api/orders/live");
+  assert.ok([423, 503].includes(sessionAttempt.r.status));
+  const master = await exec(env, live, hdr({}, { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN }), "/api/orders/live");
+  assert.ok([423, 503].includes(master.r.status), "the old ETI_LIVE_TRADING_ENABLED flag cannot enable Bitget live trading");
+  const wrongAgent = await exec(env, { ...live, executionSource: { actorType: "automation", actorId: "legacy-agent", sourceName: "legacy" } }, hdr({}, { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN }), "/api/orders/live");
+  assert.equal(wrongAgent.r.status, 403);
+  assert.ok(!brokerCalls.some(c => c.includes("api.alpaca.markets") || c.includes("api.binance.com")), "no legacy live endpoint contacted");
+  for (const p of ["/api/withdraw", "/api/withdrawals", "/api/transfer", "/api/orders/withdraw", "/api/auth/withdraw"]) {
+    const r = p.startsWith("/api/auth") ? await handleAuth(post(p, {}, hdr(paper.cookies)), env, deps()) : await handleExecution(post(p, {}, hdr(paper.cookies)), env, { now: () => clock });
+    assert.equal(r.status, 404, p);
+  }
+  const st = await (await handleAuth(new Request(ORIGIN + "/api/auth/status"), env, deps())).json() as any;
+  assert.equal(st.environments.live.sessionsIssued, false); assert.equal(st.withdrawalsAndTransfers, "not implemented");
 });
 
-test("exchange testnet: authenticates automatically when valid credentials are configured, and says so", async () => {
+test("exchange-testnet credentials may be inspected, but legacy Binance/Alpaca entries are retired", async () => {
   reset(); const env = mkEnv(SECRETS); const t = await session(env, "testnet");
   assert.equal(t.r.status, 201); assert.equal(t.body.environment, "testnet"); assert.equal(t.body.fallback, null);
-  assert.ok(brokerCalls.some(c => c.includes("/v2/account")) && brokerCalls.some(c => c.includes("/api/v3/account")), "credentials were validated against the testnet services");
-  const a = await exec(env, order({ broker: "alpaca", symbol: "AAPL" }), hdr(t.cookies)); assert.equal(a.r.status, 201); assert.equal(a.body.mode, "paper"); assert.equal(a.body.live_trading, false);
-  const b = await exec(env, order({ broker: "binance" }), hdr(t.cookies)); assert.equal(b.r.status, 201); assert.equal(b.body.mode, "testnet");
-  assert.ok(brokerCalls.some(c => c.startsWith("POST https://testnet.binance.vision/api/v3/order")));
-  const sent = brokerCalls.filter(c => c.startsWith("POST")); assert.ok(sent.every(c => !c.includes("api.binance.com") && !c.includes("//api.alpaca.markets")));
+  assert.ok(brokerCalls.some(c => c.includes("/v2/account")) && brokerCalls.some(c => c.includes("/api/v3/account")), "credentials were validated read-only");
+  const alpaca = await exec(env, order({ broker: "alpaca" }), hdr(t.cookies));
+  const binance = await exec(env, order({ broker: "binance" }), hdr(t.cookies));
+  assert.equal(alpaca.r.status, 410); assert.equal(binance.r.status, 410);
+  assert.ok(!brokerCalls.some(c => c.startsWith("POST")), "no new testnet order was submitted");
 });
 
-test("missing exchange credentials fall back to INTERNAL PAPER with a notice; nothing is fabricated", async () => {
+test("missing exchange credentials fall back to internal paper; legacy broker orders remain retired", async () => {
   reset(); const env = mkEnv(); const t = await session(env, "testnet");
   assert.equal(t.r.status, 201); assert.equal(t.body.environment, "paper"); assert.equal(t.body.requested, "testnet"); assert.equal(t.body.fallback.reason, "exchange_credentials_missing"); assert.match(t.body.notices[0], /INTERNAL PAPER/); assert.ok(!t.cookies.eti_testnet);
-  const f = await exec(env, order({ broker: "binance" }), hdr(t.cookies)); assert.equal(f.r.status, 403, "the fallback session is a paper session and cannot reach the exchange path");
-  // a browser holding a testnet session still gets a visible fallback if credentials disappear afterwards
-  const good = mkEnv(SECRETS); const gs = await session(good, "testnet"); const gone = { ...good, ALPACA_API_KEY: undefined, ALPACA_SECRET_KEY: undefined, BINANCE_API_KEY: undefined, BINANCE_SECRET_KEY: undefined };
-  const fb = await exec(gone, order({ broker: "alpaca", symbol: "AAPL" }), hdr(gs.cookies)); assert.equal(fb.r.status, 201);
-  assert.equal(fb.body.mode, "internal_paper"); assert.equal(fb.body.exchangeOrderPlaced, false); assert.equal(fb.body.fallback.reason, "exchange_credentials_missing"); assert.match(fb.body.notice, /No exchange testnet order was placed/);
+  const paperOrder = await exec(env, order(), hdr(t.cookies)); assert.equal(paperOrder.r.status, 201); assert.equal(paperOrder.body.mode, "internal_paper");
+  const legacy = await exec(env, order({ broker: "binance" }), hdr(t.cookies)); assert.equal(legacy.r.status, 410);
   assert.ok(!brokerCalls.some(c => c.startsWith("POST")), "no exchange order was sent");
-  const rec = JSON.parse([...good.ETI_EXECUTION_LOG.m.entries()].find(([k]) => k.startsWith("exec:paper:rec:"))![1]); assert.equal(rec.environment, "internal_paper"); assert.equal(rec.exchangeOrderPlaced, false);
 });
 
-test("invalid exchange credentials fall back, are remembered, and are never reported as executed", async () => {
+test("invalid exchange credentials are reported but never used for new legacy broker entries", async () => {
   reset(); alpacaStatus = 401; binanceStatus = 401; const env = mkEnv(SECRETS); const t = await session(env, "testnet");
   assert.equal(t.body.environment, "paper"); assert.equal(t.body.fallback.reason, "exchange_credentials_invalid");
-  // credentials turn bad only after a testnet session exists: the order-time rejection triggers the fallback
-  reset(); const env2 = mkEnv(SECRETS); const ok = await session(env2, "testnet"); assert.equal(ok.body.environment, "testnet");
-  env2.ETI_EXECUTION_LOG.m.delete("auth:cred:alpaca"); alpacaStatus = 403; brokerCalls = [];
-  const fb = await exec(env2, order({ broker: "alpaca", symbol: "AAPL" }), hdr(ok.cookies)); assert.equal(fb.r.status, 201); assert.equal(fb.body.mode, "internal_paper"); assert.equal(fb.body.fallback.reason, "exchange_credentials_invalid"); assert.equal(fb.body.exchangeOrderPlaced, false);
-  assert.ok(!brokerCalls.some(c => c.startsWith("POST") && c.includes("/orders")), "no order was submitted with rejected credentials");
-  const st = await (await handleAuth(new Request(ORIGIN + "/api/auth/status", { headers: hdr(ok.cookies) }), env2, deps())).json() as any; assert.equal(st.environments.exchange_testnet.brokers.alpaca.status, "invalid");
-  assert.equal(st.environments.exchange_testnet.brokers.binance.status, "valid");
+  const status = await (await handleAuth(new Request(ORIGIN + "/api/auth/status", { headers: hdr(t.cookies) }), env, deps())).json() as any;
+  assert.equal(status.environments.exchange_testnet.brokers.alpaca.status, "invalid");
+  assert.equal(status.environments.exchange_testnet.brokers.binance.status, "invalid");
+  const legacy = await exec(env, order({ broker: "binance" }), hdr(t.cookies)); assert.equal(legacy.r.status, 410);
+  assert.ok(!brokerCalls.some(c => c.startsWith("POST")));
 });
 
-test("API clients with the master token keep strict behaviour unless they opt in to fallback", async () => {
+test("master-token API clients cannot revive legacy Binance/Alpaca entries with paper fallback", async () => {
   reset(); const env = mkEnv(); const m = hdr({}, { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN });
-  const strict = await exec(env, order({ broker: "binance" }), m); assert.equal(strict.r.status, 503); assert.equal(strict.body.error, "broker_not_configured");
-  const opt = await exec(env, order({ broker: "binance", fallbackToPaper: true }), m); assert.equal(opt.r.status, 201); assert.equal(opt.body.mode, "internal_paper");
+  const strict = await exec(env, order({ broker: "binance" }), m); assert.equal(strict.r.status, 410);
+  const opt = await exec(env, order({ broker: "alpaca", fallbackToPaper: true }), m); assert.equal(opt.r.status, 410);
+  const paper = await exec(env, order(), m); assert.equal(paper.r.status, 201); assert.equal(paper.body.mode, "internal_paper");
 });
 
 test("secrets, tokens and keys never appear in responses, status or stored records", async () => {
