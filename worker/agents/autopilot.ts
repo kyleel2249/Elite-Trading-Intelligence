@@ -169,7 +169,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   if (!env.ETI_EXECUTION_LOG) return skippedResult(env, disabled, "audit_log_missing", now);
   if (liveMode && !mode.liveOrdersAllowed) return skippedResult(env, disabled, "bitget_live_gates_not_ready", now);
   if (!liveMode && style === "scalping") return skippedResult(env, disabled, "short_agent_requires_live_futures", now);
-  if (!env.ETI_PORTFOLIO_DB && !env.ETI_EXECUTION_LOG) return skippedResult(env, disabled, "portfolio_storage_missing", now);
+  if (!liveMode && !env.ETI_PORTFOLIO_DB && !env.ETI_EXECUTION_LOG) return skippedResult(env, disabled, "portfolio_storage_missing", now);
 
   const config = readAutopilotConfig(env);
   const symbols = [...TRADING_SYMBOLS];
@@ -186,11 +186,14 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   const bitgetMarket: BitgetMarket = "usdt-futures";
   if (!strategies.length || minStrategyAgreement > strategies.length) return skippedResult(env, disabled, "invalid_strategy_configuration", now);
 
-  const store = openStore(env as any, "internal_paper");
-  if (!store) return skippedResult(env, disabled, "portfolio_storage_missing", now);
-  await ensureInit(env as any, now);
-  const { ledger } = await store.ledgerFast(now);
-  const accountBySymbol = (symbol: string) => accountFromLedger(ledger, symbol, now);
+  // Live futures cycles must not touch the internal-paper D1 ledger. Paper-only state is loaded
+  // only for the day-trader paper profile; this prevents redundant D1 reads/writes on live scans.
+  const store = liveMode ? null : openStore(env as any, "internal_paper");
+  if (!liveMode && !store) return skippedResult(env, disabled, "portfolio_storage_missing", now);
+  if (store) await ensureInit(env as any, now);
+  const ledgerResult = store ? await store.ledgerFast(now) : null;
+  const ledger: any = ledgerResult?.ledger ?? { positions: {}, orders: {} };
+  const accountBySymbol = (symbol: string) => store ? accountFromLedger(ledger, symbol, now) : null;
   const activePositions = Object.values(ledger.positions ?? {}).filter((p: any) => Number(p.qty) > 0);
   const activeOrders = Object.values(ledger.orders ?? {}).filter((o: any) => ["pending", "open", "partially_filled"].includes(o.status));
   const pendingEntryCount = activeOrders.filter((o: any) => o.side === "buy").length;
