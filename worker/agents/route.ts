@@ -9,7 +9,7 @@
  */
 import { internalRequest, isInternal } from "../auth/internal.ts";
 import { authenticate, isOperator, rateLimit } from "../auth/session.ts";
-import { AllProvidersFailed, INTERVALS, getMarketData, providerOrder, bitgetProductFor } from "../market.ts";
+import { AllProvidersFailed, INTERVALS, getMarketData, providerOrder, bitgetProductFor, type BitgetProductType } from "../market.ts";
 import { bitgetOnly } from "../trade-desk/instruments.ts";
 import { buildOrderFlow, normalizeDepth, normalizeTrades } from "../analysis/orderflow.ts";
 import type { MarketEnv, Ticker } from "../market.ts";
@@ -37,7 +37,7 @@ import type { AgentAuditDb, AgentDecisionSnapshot } from "./persistence.ts";
 
 export type AgentsEnv = MarketEnv & ExecutionEnv & ProviderEnv & { ETI_PORTFOLIO_DB?: unknown; ETI_AGENT_DB?: AgentAuditDb; ETI_AGENT_AUTOPILOT_ENABLED?: string; ETI_AGENT_AUTOPILOT_CONFIG?: string };
 interface App<E> { fetch(request: Request, env: E): Promise<Response> | Response }
-export type MarketLoader = (env: AgentsEnv, symbol: string, interval: string, opts: { provider?: string | null; benchmark?: string | null; market?: "spot" | "futures"; category?: "spot" | "linear" | "inverse" }) => Promise<MarketInput>;
+export type MarketLoader = (env: AgentsEnv, symbol: string, interval: string, opts: { provider?: string | null; benchmark?: string | null; market?: "spot" | "futures"; category?: "spot" | "linear" | "inverse" | BitgetProductType }) => Promise<MarketInput>;
 export type ProviderLoader = (env: AgentsEnv, symbol: string, now: number) => Promise<{ supplied: SuppliedData; status: ProviderStatus[] }>;
 export type AccountLoader = (env: AgentsEnv, symbol: string, lastPrice: number) => Promise<{ account?: AccountState; error?: string }>;
 export type FilterLoader = (symbol: string) => Promise<SymbolFilters | null>;
@@ -363,6 +363,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       }
       const exReq = (body.execution && typeof body.execution === "object" ? body.execution : {}) as ExecutionRequest;
       if (isExec && !["bitget", "eti_paper"].includes(String(exReq.broker ?? ""))) return reply({ error: "legacy_broker_entries_retired", message: "Only Bitget futures live execution and assigned day-trader internal paper execution are enabled." }, 410);
+      if (isExec && exReq.broker === "bitget" && exReq.bitgetMarket && exReq.bitgetMarket !== "usdt-futures") return reply({ error: "portfolio_contract_type_not_enabled", required: "usdt-futures" }, 400);
       if (isExec && exReq.broker === "eti_paper") {
         const actorId = String((exReq as any).executionSource?.actorId ?? "");
         const assignment = tradingAssignmentByAgentId(actorId);
@@ -407,7 +408,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       let exchangePositions: any[] = [];
 
       if (authed && exReq.broker === "bitget") {
-        const selectedMarket = (exReq.bitgetMarket ?? "usdt-futures") as BitgetMarket;
+        const selectedMarket = "usdt-futures" as BitgetMarket;
         try {
           const assets = await getBitgetAssets(env as any, selectedMarket);
           exchangePositions = selectedMarket.endsWith("futures") ? await getBitgetPositions(env as any, selectedMarket) : [];
