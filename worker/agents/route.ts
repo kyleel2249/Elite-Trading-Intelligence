@@ -155,6 +155,7 @@ async function readBody(req: Request): Promise<Record<string, unknown> | null> {
 }
 
 async function record(env: AgentsEnv, r: AnalysisResult, executed: boolean): Promise<"d1" | "kv_fallback" | "none"> {
+  if (!isAllowedPortfolioSymbol(r.symbol)) return "none";
   if (env.ETI_AGENT_DB) {
     try {
       await persistAgentDecision(env.ETI_AGENT_DB, r as unknown as AgentDecisionSnapshot, executed);
@@ -272,6 +273,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         const rawSymbol = url.searchParams.get("symbol");
         const symbol = rawSymbol ? rawSymbol.toUpperCase() : undefined;
         if (symbol && !SYMBOL.test(symbol)) return reply({ error: "invalid_symbol" }, 400);
+        if (symbol && !isAllowedPortfolioSymbol(symbol)) return reply({ error: "portfolio_not_enabled", allowedSymbols: TRADING_SYMBOLS }, 403);
         if (!env.ETI_AGENT_DB) return reply({
           schema: "eti.agent.memory.summary/1", durable: false,
           reason: "durable_memory_not_configured",
@@ -292,6 +294,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         let body: Record<string, unknown>;
         try { const parsed = await readBody(request); if (!parsed) return reply({ error: "invalid_json" }, 400); body = parsed; }
         catch (e) { const big = e instanceof Error && e.message === "body_too_large"; return reply({ error: big ? "body_too_large" : "invalid_json" }, big ? 413 : 400); }
+        if (!isAllowedPortfolioSymbol(String(body.symbol ?? ""))) return reply({ error: "portfolio_not_enabled", allowedSymbols: TRADING_SYMBOLS }, 403);
         try {
           const result = await persistAgentOutcome(env.ETI_AGENT_DB, body as any, clock());
           return reply({ schema: "eti.agent.outcome.receipt/1", durable: true, ...result }, result.status === "stored" ? 201 : 200);
@@ -309,6 +312,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         const symbol = url.searchParams.get("symbol")?.toUpperCase();
         if (!Number.isFinite(rawLimit) || (before !== undefined && (!Number.isFinite(before) || before <= 0)) || (beforeId !== undefined && (!beforeId || beforeId.length > 128 || before === undefined))) return reply({ error: "invalid_pagination" }, 400);
         if (symbol && !SYMBOL.test(symbol)) return reply({ error: "invalid_symbol" }, 400);
+        if (symbol && !isAllowedPortfolioSymbol(symbol)) return reply({ error: "portfolio_not_enabled", allowedSymbols: TRADING_SYMBOLS }, 403);
         try {
           const page = await listAgentDecisions(env.ETI_AGENT_DB, { limit: rawLimit, before, beforeId, symbol });
           return reply({ schema: "eti.agent.audit.page/1", ...page, durable: true });
@@ -332,7 +336,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         }
         const listed = await env.ETI_EXECUTION_LOG.list({ prefix: "agentrun:", limit: 50 });
         const fallback = (await Promise.all(listed.keys.map(async (k) => JSON.parse((await env.ETI_EXECUTION_LOG!.get(k.name)) || "null") as DecisionRecord | null))).filter((x): x is DecisionRecord => !!x);
-        const recs = [...new Map([...fallback, ...durable].map((r) => [r.id, r])).values()];
+        const recs = [...new Map([...fallback, ...durable].map((r) => [r.id, r])).values()].filter((r) => isAllowedPortfolioSymbol(r.symbol));
         const pairs = [...new Set(recs.filter((r) => r.action !== "NO_TRADE").map((r) => r.symbol + "|" + r.interval))].slice(0, 5), series = new Map<string, MarketInput["candles"]>(), failures: string[] = [];
         await Promise.all(pairs.map(async (p) => { const [symbol, interval] = p.split("|"); try { series.set(p, (await getMarketData("klines", { symbol, interval, limit: 1000 }, providerOrder(env))).data as MarketInput["candles"]); } catch { failures.push(p); } }));
         // Only score a decision when the candle history reaches back to it; otherwise it would be miscounted as unfilled.
