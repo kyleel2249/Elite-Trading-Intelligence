@@ -97,7 +97,7 @@ def client(monkeypatch):
 
 def test_legacy_python_signal_endpoint_is_retired(client):
     r = client.post("/api/execution/signals", json={"account_id": "a1", "symbol": "XAUUSDT", "side": "buy", "quote_amount": 1000})
-    assert r.status_code == 410 and "sole execution authority" in r.json()["detail"]
+    assert r.status_code == 410 and "Cloudflare Worker Bitget gateway" in r.json()["detail"]
     assert client.seen == {}
 
 def test_legacy_python_signal_endpoint_validates_schema_then_retires(client):
