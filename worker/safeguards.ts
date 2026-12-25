@@ -129,6 +129,7 @@ export interface RejectionRecord {
   outcome?: "rejected" | "broker_rejected" | "unknown";
   stage: string;
   error: string;
+  broker?: string;
   reasons: string[];
   mode: "paper" | "testnet" | "futures_testnet" | "internal_paper" | "unknown";
   /** Which environment's history this record belongs to (omitted when the request never named a valid venue). */
