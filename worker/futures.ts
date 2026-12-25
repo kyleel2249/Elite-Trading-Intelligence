@@ -123,7 +123,7 @@ export async function handleFutures(req: Request, env: FuturesEnv): Promise<Resp
   const url = new URL(req.url), path = url.pathname;
   const ready = !!(env.BINANCE_FUTURES_API_KEY && env.BINANCE_FUTURES_SECRET_KEY);
   if (path === "/api/futures/status" && req.method === "GET")
-    return reply({ mode: "binance_futures_testnet_only", enabled: env.ETI_FUTURES_ENABLED === "true", credentials_configured: ready, caps_configured: !!caps(env), max_leverage_hard_cap: HARD_MAX_LEVERAGE, external_risk_gateway: false, safeguards: { engine: "in_process", hard_limits: !!caps(env), duplicate_protection: true, duplicate_window_seconds: duplicateWindowSeconds(env) }, audit_log_configured: !!env.ETI_EXECUTION_LOG, kill_switch: env.ETI_KILL_SWITCH === "true", live_futures: false, withdrawal_permissions: false });
+    return reply({ mode: "binance_futures_testnet_only", enabled: env.ETI_FUTURES_ENABLED === "true", credentials_configured: ready, caps_configured: !!caps(env), max_leverage_hard_cap: HARD_MAX_LEVERAGE, external_risk_gateway: false, safeguards: { engine: "in_process", hard_limits: !!caps(env), duplicate_protection: true, duplicate_window_seconds: duplicateWindowSeconds(env) }, audit_log_configured: !!env.ETI_EXECUTION_LOG, new_entries_enabled: false, new_entries_reason: "legacy_testnet_gateway_retired", kill_switch: env.ETI_KILL_SWITCH === "true", live_futures: false, withdrawal_permissions: false });
   if (path === "/api/futures/positions" || path === "/api/futures/reconcile") {
     if (req.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
     if (!(await authorized(req, env))) return reply({ error: "unauthorized" }, 401);
@@ -168,6 +168,7 @@ export async function handleFutures(req: Request, env: FuturesEnv): Promise<Resp
     return reply({ ok: false, outcome: "rejected", error, stage, message: reasons[0], reasons, broker_contacted: false, audit_recorded: recorded, ...extra }, status);
   };
 
+  if (!reduceOnly) return refuse("portfolio_scope", 403, "legacy_futures_entries_retired", ["New futures entries are available only through the six registered portfolio agents on Bitget USDT futures. Existing testnet positions remain close-only."]);
   if (!/^[A-Z0-9]{5,20}$/.test(symbol) || !["buy", "sell"].includes(side) || !(quantity > 0) || !(limitPrice > 0) || !/^[A-Za-z0-9_-]{8,36}$/.test(b?.clientOrderId ?? "") || b?.riskConfirmed !== true || (stopPrice !== undefined && !(stopPrice > 0)))
     return refuse("validation", 400, "invalid_order", ["Provide symbol, buy/sell, positive quantity and limitPrice, unique clientOrderId, riskConfirmed:true (and stopPrice when opening or increasing)."]);
   if (!src || !["manual_user", "strategy", "system", "automation"].includes(src.actorType) || typeof src.actorId !== "string" || !src.actorId.trim() || typeof src.sourceName !== "string" || !src.sourceName.trim())
