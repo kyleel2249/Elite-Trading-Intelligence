@@ -4,18 +4,24 @@ import app from "../main.ts";
 import { DASHBOARD_HTML } from "./dashboard.ts";
 import { AGENT_ROSTER } from "./types.ts";
 
-test("agents page shows every agent's responsibilities and both operating modes, with no LLM", () => {
-  for (const a of AGENT_ROSTER) assert.ok(DASHBOARD_HTML.includes(`id='agent-${a.id}'`), a.id);
-  assert.equal(DASHBOARD_HTML.split("<b>Responsibilities</b>").length - 1, AGENT_ROSTER.length);
-  assert.equal(DASHBOARD_HTML.split("<span class='badge demo'>Demo</span>").length - 1, AGENT_ROSTER.length + 2);
-  assert.equal(DASHBOARD_HTML.split("<span class='badge live'>Live</span>").length - 1, AGENT_ROSTER.length + 2);
-  assert.doesNotMatch(DASHBOARD_HTML, /llm|anthropic|\[object Object\]/i);
+test("read-only agents page lists exactly the six assigned portfolio traders", () => {
+  assert.equal(AGENT_ROSTER.length, 6);
+  for (const agent of AGENT_ROSTER) {
+    assert.ok(DASHBOARD_HTML.includes(agent.id), agent.id);
+    assert.ok(DASHBOARD_HTML.includes(agent.name), agent.name);
+    assert.ok(DASHBOARD_HTML.includes(agent.portfolioLabel), agent.portfolioLabel);
+  }
+  assert.match(DASHBOARD_HTML, /XAUUSDT/);
+  assert.match(DASHBOARD_HTML, /GBPUSDUSDT/);
+  assert.match(DASHBOARD_HTML, /EURUSDUSDT/);
+  assert.match(DASHBOARD_HTML, /LONG day trader/);
+  assert.match(DASHBOARD_HTML, /SHORT scalper/);
+  assert.match(DASHBOARD_HTML, /read-only roster/);
+  assert.doesNotMatch(DASHBOARD_HTML, /oanda|order entry|executeDecision|api\/agents\/execute|llm|anthropic/i);
 });
 
-test("the inline script parses and every element it looks up exists", () => {
-  const script = DASHBOARD_HTML.split("<script>")[1].split("</script>")[0];
-  new Function(script);
-  for (const m of script.matchAll(/\$\('([A-Za-z_]+)'\)/g)) assert.ok(DASHBOARD_HTML.includes(`id='${m[1]}'`), "missing #" + m[1]);
+test("the browser dashboard no longer exposes order-entry controls or executable scripts", () => {
+  assert.doesNotMatch(DASHBOARD_HTML, /<script|<button|<input|<form/i);
 });
 
 test("removed LLM routes are gone", async () => {
