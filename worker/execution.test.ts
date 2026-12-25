@@ -69,10 +69,10 @@ test("legacy Binance and Alpaca new entries are retired; close-only handling rem
 
 test("automated entries must match the exact agent, portfolio, side and strategy assignment", async () => {
   const { env } = mkEnv();
-  const wrongSide = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday", side: "sell" }));
+  const wrongSide = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday", side: "sell", interval: "15m" }));
   assert.equal(wrongSide.status, 403);
   assert.equal(((await wrongSide.json()) as any).error, "trading_agent_assignment_mismatch");
-  const wrongPair = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday", symbol: "GBPUSDUSDT" }));
+  const wrongPair = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday", symbol: "GBPUSDUSDT", interval: "15m" }));
   assert.equal(wrongPair.status, 403);
   const wrongStrategy = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "swing" }, strategyId: "swing", interval: "15m" }));
   assert.equal(wrongStrategy.status, 403);
@@ -91,7 +91,7 @@ test("automated entries must match the exact agent, portfolio, side and strategy
 test("Bitget live entries fail closed until live flag, egress and credentials are ready", async () => {
   const { env } = mkEnv();
   const live = order({ broker: "bitget", liveConfirmed: true, strategyId: "intraday",
-    executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" } });
+    executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, interval: "15m" });
   const r = await postInternal(env, live, "/api/orders/live");
   assert.ok([423, 503].includes(r.status));
   assert.equal((await r.json() as any).broker_contacted, false);
@@ -119,7 +119,7 @@ test("internal paper client-order IDs are idempotent and history is auditable", 
   const next = await post(env, order({ clientOrderId: "paper-order-0002" }));
   assert.equal(next.status, 201);
   const records: any = await (await history(env)).json();
-  assert.equal(records.records.length, 2);
+  assert.equal(records.records.length, 3, "the rejected duplicate is retained in the audit history");
   assert.ok(records.records.every((r: any) => r.broker === "eti_paper" && r.environment === "internal_paper"));
   assert.equal((await history(env, "?limit=1").then(r => r.json()) as any).records.length, 1);
   assert.ok(kv.keys("exec:paper:rec:").length >= 2);
