@@ -9,7 +9,7 @@
  */
 import { internalRequest, isInternal } from "../auth/internal.ts";
 import { authenticate, isOperator, rateLimit } from "../auth/session.ts";
-import { AllProvidersFailed, INTERVALS, getMarketData, providerOrder } from "../market.ts";
+import { AllProvidersFailed, INTERVALS, getMarketData, providerOrder, bitgetProductFor } from "../market.ts";
 import { bitgetOnly } from "../trade-desk/instruments.ts";
 import { buildOrderFlow, normalizeDepth, normalizeTrades } from "../analysis/orderflow.ts";
 import type { MarketEnv, Ticker } from "../market.ts";
@@ -27,9 +27,7 @@ import { finite } from "./math.ts";
 import { fetchProviderData } from "./providers.ts";
 import type { ProviderEnv, ProviderStatus } from "./providers.ts";
 import { getAssets as getBitgetAssets, getOpenOrders as getBitgetOpenOrders, getPositions as getBitgetPositions } from "../bitget/api.ts";
-import { loadOandaMarket } from "../oanda.ts";
 import type { BitgetMarket } from "../bitget/api.ts";
-import { applyFilters, loadBinanceFilters } from "./filters.ts";
 import type { SymbolFilters } from "./filters.ts";
 import { DASHBOARD_HTML } from "./dashboard.ts";
 import { readAutopilotConfig } from "./autopilot.ts";
@@ -102,7 +100,6 @@ async function bearerOk(req: Request, env: ExecutionEnv): Promise<boolean> {
 
 /** Live read-only market snapshot. Throws AllProvidersFailed if candles cannot be obtained; never substitutes data. */
 export const loadMarket: MarketLoader = async (env, symbol, interval, opts) => {
-  if (opts.provider === "oanda") return loadOandaMarket(env as any, symbol, interval);
   const order = providerOrder(env, opts.provider ?? null), failures: Record<string, string> = {};
   const name = (e: unknown) => (e instanceof AllProvidersFailed ? "all_providers_failed" : e instanceof Error ? e.message : "unknown");
   const kP = getMarketData("klines", { symbol, interval, limit: 300, market: opts.market, category: opts.category }, order);
@@ -175,7 +172,6 @@ async function record(env: AgentsEnv, r: AnalysisResult, executed: boolean): Pro
 export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps = {}): App<E> {
   const load = deps.loadMarket ?? loadMarket, clock = deps.now ?? Date.now;
   const loadProv: ProviderLoader = deps.loadProviders ?? ((env, symbol, now) => fetchProviderData(env, symbol, now));
-  const loadFilt: FilterLoader = deps.loadFilters ?? loadBinanceFilters;
   return {
     async fetch(request, env) {
       const url = new URL(request.url), path = url.pathname;
@@ -372,7 +368,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         const assignment = tradingAssignmentByAgentId(actorId);
         if (!assignment || assignment.role !== "day_trader") return reply({ error: "paper_role_not_enabled", message: "Internal paper execution is reserved for the three assigned long-only day traders; short-only scalpers require live Bitget futures." }, 403);
       }
-      const venueScope = !exReq.broker || exReq.broker === "eti_paper" ? "paper" : exReq.broker === "alpaca" || exReq.broker === "binance" ? "testnet" : null;
+      const venueScope = !exReq.broker || exReq.broker === "eti_paper" ? "paper" : null;
       const sessionOk = !!venueScope && !!auth?.scopes.has(venueScope);
       const authed = privileged || !!auth?.open || sessionOk;
       if (isExec && !authed) return venueScope
@@ -391,9 +387,9 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       if (!isAllowedPortfolioSymbol(symbol)) return reply({ error: "portfolio_not_enabled", allowedSymbols: TRADING_SYMBOLS }, 403);
       if (!INTERVALS.includes(interval)) return reply({ error: "invalid_interval", intervals: INTERVALS }, 400);
       const askedProvider = request.method === "GET" ? url.searchParams.get("provider") : typeof body.provider === "string" ? body.provider : null;
-      const provider = authed && exReq.broker === "bitget" ? (exReq.marketDataProvider || askedProvider || ((exReq.bitgetMarket ?? "spot").endsWith("futures") ? "bitget_mix" : "bitget")) : authed && exReq.broker === "oanda" ? "oanda" : askedProvider;
-      const marketKind = authed && exReq.broker === "bitget" && (exReq.bitgetMarket ?? "spot").endsWith("futures") ? "futures" : (body.market === "futures" ? "futures" : "spot");
-      const marketCategory = authed && exReq.broker === "bitget" && exReq.bitgetMarket === "coin-futures" ? "inverse" : marketKind === "futures" ? "linear" : "spot";
+      const provider = isExec && exReq.broker === "bitget" ? "bitget_mix" : (askedProvider || "bitget_mix");
+      const marketKind = "futures" as const;
+      const marketCategory = bitgetProductFor(symbol);
 
       let market: MarketInput;
       try { market = await load(env, symbol, interval, { provider, benchmark, market: marketKind, category: marketCategory }); }
@@ -411,7 +407,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       let exchangePositions: any[] = [];
 
       if (authed && exReq.broker === "bitget") {
-        const selectedMarket = (exReq.bitgetMarket ?? "spot") as BitgetMarket;
+        const selectedMarket = (exReq.bitgetMarket ?? "usdt-futures") as BitgetMarket;
         try {
           const assets = await getBitgetAssets(env as any, selectedMarket);
           exchangePositions = selectedMarket.endsWith("futures") ? await getBitgetPositions(env as any, selectedMarket) : [];
@@ -422,7 +418,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       }
 
       const audit = await stored(), maxQty = Number(env.ETI_MAX_ORDER_QUANTITY ?? "100");
-      const result = analyze({ market, supplied: mergeSupplied(pSup, supplied(body)), account, integrity, audit, strategy: portfolioForSymbol(symbol)?.strategy as Strategy | undefined, execution: isExec ? exReq : undefined, maxOrderQuantity: exReq.broker === "oanda" ? undefined : Number.isFinite(maxQty) && maxQty > 0 ? maxQty : undefined, now: clock() });
+      const result = analyze({ market, supplied: mergeSupplied(pSup, supplied(body)), account, integrity, audit, strategy: portfolioForSymbol(symbol)?.strategy as Strategy | undefined, execution: isExec ? exReq : undefined, maxOrderQuantity: Number.isFinite(maxQty) && maxQty > 0 ? maxQty : undefined, now: clock() });
 
       if (!isExec) {
         // D1 writes are opt-in and bearer-authenticated to prevent public analysis requests from exhausting storage.
@@ -455,25 +451,14 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         catch { return block(["bitget_open_orders_unavailable"]); }
         if (openOrders.some((o: any) => String(o.symbol ?? "").toUpperCase() === symbol && Number(o.leavesQty ?? o.qty ?? 0) > 0)) return block(["futures_order_already_open"]);
       }
-      if (ticket.broker === "binance") {
-        const f = await loadFilt(ticket.symbol).catch(() => null);
-        if (!f) return block(["exchange_filters_unavailable"]);
-        const a = applyFilters(ticket, f);
-        if (!a.ok) return block([a.reason]);
-        ticket = { ...ticket, quantity: a.quantity, limitPrice: a.limitPrice };
-        adjustments.push(...a.adjustments);
-      } else if (ticket.broker === "alpaca") adjustments.push("Alpaca order filters are not checked by the agent system.");
-      else if (ticket.broker === "bitget") adjustments.push("Bitget exchange-side symbol precision, minimum size and account constraints are enforced by the Bitget live adapter; unsupported or rejected orders fail closed.");
-      else if (ticket.broker === "oanda") adjustments.push("OANDA account instrument catalogue, unit precision, minimum/maximum size, USD account denomination, quote freshness and attached protective levels are validated server-side.");
-      else adjustments.push("ETI internal paper uses the portfolio ledger and its own cash/position checks; no exchange is contacted.");
+      adjustments.push("Bitget futures contract precision, margin, leverage, notional and exchange limits are validated by the live adapter.");
       const liveBitget = ticket.broker === "bitget";
-      const liveOanda = ticket.broker === "oanda";
-      const liveOidDigest = liveBitget || liveOanda ? await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ticket.clientOrderId)) : null;
+      const liveOidDigest = liveBitget ? await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ticket.clientOrderId)) : null;
       const liveOid = liveOidDigest ? "eti" + Array.from(new Uint8Array(liveOidDigest).slice(0, 12)).map((v) => v.toString(16).padStart(2, "0")).join("") : null;
-      const liveBody = liveBitget ? { ...ticket, clientOrderId: liveOid, bitgetMarket: ticket.bitgetMarket ?? "spot", leverage: ticket.leverage ?? 1, marginMode: ticket.marginMode ?? "isolated", tradeSide: ticket.tradeSide ?? "open", reduceOnly: ticket.reduceOnly === true, referencePrice: lastPrice, referencePriceTimestamp: market.fetchedAt } : liveOanda ? { ...ticket, clientOrderId: liveOid, tradeSide: ticket.tradeSide ?? "open", reduceOnly: ticket.reduceOnly === true, referencePrice: lastPrice, referencePriceTimestamp: market.fetchedAt } : ticket;
+      const liveBody = liveBitget ? { ...ticket, clientOrderId: liveOid, bitgetMarket: ticket.bitgetMarket ?? "spot", leverage: ticket.leverage ?? 1, marginMode: ticket.marginMode ?? "isolated", tradeSide: ticket.tradeSide ?? "open", reduceOnly: ticket.reduceOnly === true, referencePrice: lastPrice, referencePriceTimestamp: market.fetchedAt } : ticket;
       const orderHeaders = new Headers({ "content-type": "application/json" });
       for (const name of ["authorization", "cookie", "origin", "sec-fetch-site"]) { const value = request.headers.get(name); if (value) orderHeaders.set(name, value); }
-      const orderUrl = new URL(liveBitget || liveOanda ? "/api/orders/live" : "/api/orders", request.url).toString();
+      const orderUrl = new URL(liveBitget ? "/api/orders/live" : "/api/orders", request.url).toString();
       const orderInit = { method: "POST", headers: orderHeaders, body: JSON.stringify(liveBody) };
       const order = internalRequest(orderUrl, orderInit);
       const res = await handleExecution(order, env);
