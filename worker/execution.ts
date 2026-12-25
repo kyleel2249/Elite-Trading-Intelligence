@@ -117,10 +117,11 @@ export function executionStatus(env: ExecutionEnv) {
     bitget_live_enabled: env.ETI_BITGET_LIVE_ENABLED === "true",
     bitget_egress_verified: env.ETI_BITGET_EGRESS_VERIFIED === "true",
     bitget_configured: bitgetConfigured,
-    oanda_live_enabled: env.OANDA_LIVE_ENABLED === "true",
-    oanda_egress_verified: env.OANDA_EGRESS_VERIFIED === "true",
+    oanda_live_enabled: false,
+    oanda_egress_verified: false,
     oanda_configured: oandaConfigured,
-    oanda_live_available: env.OANDA_LIVE_ENABLED === "true" && env.OANDA_EGRESS_VERIFIED === "true" && env.OANDA_ENVIRONMENT !== "practice" && oandaConfigured,
+    oanda_live_available: false,
+    legacy_oanda_close_only_configured: oandaConfigured,
     bitget_missing_credentials: bitgetMissingCredentials,
     bitget_max_leverage: Math.min(150, Math.max(1, Number(env.ETI_BITGET_MAX_LEVERAGE || 150))),
     live_flag_ignored: env.ETI_LIVE_TRADING_ENABLED === "true",
@@ -244,6 +245,8 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     try { liveBody = await req.json(); } catch { return reply({ error: "invalid_json" }, 400); }
     const liveSymbol = typeof liveBody?.symbol === "string" ? liveBody.symbol.toUpperCase() : "";
     const liveCloseOnly = liveBody?.tradeSide === "close" || liveBody?.reduceOnly === true;
+    const liveBroker = String(liveBody?.broker ?? "bitget").toLowerCase();
+    if (liveBroker !== "bitget" && !liveCloseOnly) return reply({ error: "legacy_broker_entries_retired", broker_contacted: false }, 410);
     if (!isAllowedPortfolioSymbol(liveSymbol) && !liveCloseOnly) return reply({ error: "portfolio_not_enabled", allowedSymbols: ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"], broker_contacted: false }, 403);
     const liveActorId = liveBody?.executionSource?.actorId;
     const liveAssignment = typeof liveActorId === "string" ? tradingAssignmentByAgentId(liveActorId) : null;
@@ -285,7 +288,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
 
   const closeOnlyRequest = internal ? side === "sell" : body?.reduceOnly === true;
   if (/^[A-Z0-9._-]{2,24}$/.test(symbol) && !isAllowedPortfolioSymbol(symbol) && !closeOnlyRequest) return refuse("portfolio_scope", 403, "portfolio_not_enabled", ["New entries are restricted to Gold (XAUUSDT), GBP (GBPUSDUSDT) and EUR (EURUSDUSDT). Existing positions may only be closed."]);
-  if ((broker === "binance" || broker === "alpaca") && !closeOnlyRequest) return refuse("venue_scope", 410, "legacy_broker_entries_retired", ["New entries on Binance testnet and Alpaca are retired. New production exposure uses Bitget USDT futures through the six registered portfolio agents."]);
+  if ((broker === "binance" || broker === "alpaca" || broker === "oanda") && !closeOnlyRequest) return refuse("venue_scope", 410, "legacy_broker_entries_retired", ["New entries on Binance testnet and Alpaca are retired. New production exposure uses Bitget USDT futures through the six registered portfolio agents."]);
   const sourceTypes = ["manual_user", "strategy", "system", "automation"];
   if (!source || !sourceTypes.includes(source.actorType) || typeof source.actorId !== "string" || !source.actorId.trim() || typeof source.sourceName !== "string" || !source.sourceName.trim())
     return refuse("validation", 400, "execution_source_required", ["Identify who or what initiated the order using executionSource.actorType, actorId and sourceName."]);
