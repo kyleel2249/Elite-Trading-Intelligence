@@ -241,13 +241,13 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
   const auth = await authenticate(req, env, now);
   if (!auth.master && auth.scopes.size === 0) return reply({ error: "unauthorized", message: "No valid ETI session or execution token. Open the dashboard to start an automatic session." }, 401);
   if (url.pathname === "/api/orders/live") {
-    if (!auth.agent && !auth.open && !isOperator(auth) && !auth.master && !auth.scopes.has("testnet")) return reply({ error: "live_requires_operator", broker_contacted: false, message: "Live orders require an operator; Bitget Demo orders require a dedicated exchange-demo session." }, 403);
     let liveBody: any;
     try { liveBody = await req.json(); } catch { return reply({ error: "invalid_json" }, 400); }
     const liveSymbol = typeof liveBody?.symbol === "string" ? liveBody.symbol.toUpperCase() : "";
     const liveCloseOnly = liveBody?.tradeSide === "close" || liveBody?.reduceOnly === true;
     const liveBroker = String(liveBody?.broker ?? "bitget").toLowerCase();
     const bitgetDemo = liveBroker === "bitget_demo";
+    if (!auth.agent && !auth.open && !isOperator(auth) && !auth.master && !(bitgetDemo && auth.scopes.has("testnet"))) return reply({ error: "live_requires_operator", broker_contacted: false, message: "Live orders require an operator; Bitget Demo orders require a dedicated exchange-demo session." }, 403);
     if (liveBroker !== "bitget" && !bitgetDemo && !liveCloseOnly) return reply({ error: "legacy_broker_entries_retired", broker_contacted: false }, 410);
     if (bitgetDemo && !auth.scopes.has("testnet") && !auth.master && !isOperator(auth) && !auth.agent) return reply({ error: "demo_requires_exchange_session", broker_contacted: false }, 403);
     if (!isAllowedPortfolioSymbol(liveSymbol) && !liveCloseOnly) return reply({ error: "portfolio_not_enabled", allowedSymbols: ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"], broker_contacted: false }, 403);
