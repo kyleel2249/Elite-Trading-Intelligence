@@ -7,7 +7,6 @@ import { AGENT_ROSTER } from "./types.ts";
 type RuntimeEnv = {
   ETI_AGENT_AUTOPILOT_ENABLED?: string;
   ETI_AGENT_AUTOPILOT_EXECUTION_MODE?: string;
-  ETI_AGENT_AUTOPILOT_BITGET_MARKET?: string;
   OANDA_API_TOKEN?: string;
   OANDA_ACCOUNT_ID?: string;
   OANDA_LIVE_ENABLED?: string;
@@ -36,7 +35,7 @@ export function agentRuntimeStatus(env: RuntimeEnv) {
     && !killSwitch;
   const autopilotEnabled = env.ETI_AGENT_AUTOPILOT_ENABLED === "true";
   const autopilotLiveRequested = env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live";
-  const autopilotLiveReady = autopilotEnabled && autopilotLiveRequested && bitgetGatewayConfigured && !!env.ETI_EXECUTION_LOG && !killSwitch;
+  const autopilotLiveReady = autopilotEnabled && autopilotLiveRequested && bitgetGatewayConfigured && !!env.ETI_AGENT_DB && !!env.ETI_EXECUTION_LOG && !killSwitch;
   const oandaCredentialsConfigured = !!(env.OANDA_API_TOKEN && env.OANDA_ACCOUNT_ID);
   const oandaLiveAvailable = env.OANDA_LIVE_ENABLED === "true" && env.OANDA_EGRESS_VERIFIED === "true" && env.OANDA_ENVIRONMENT !== "practice" && oandaCredentialsConfigured && !!env.ETI_EXECUTION_LOG && !killSwitch;
   const marketProviderOrder = String(env.MARKET_PROVIDER_ORDER || "bybit")
@@ -82,6 +81,7 @@ export function agentRuntimeStatus(env: RuntimeEnv) {
         ...(!autopilotEnabled ? ["autopilot_disabled"] : []),
         ...(killSwitch ? ["kill_switch_active"] : []),
         ...(!env.ETI_EXECUTION_LOG ? ["execution_audit_log_missing"] : []),
+        ...(!env.ETI_AGENT_DB ? ["agent_audit_database_missing"] : []),
         ...(!env.ETI_PORTFOLIO_DB && !env.ETI_EXECUTION_LOG ? ["portfolio_storage_missing"] : []),
         ...(autopilotLiveRequested && !autopilotLiveReady ? ["bitget_live_gates_not_ready"] : []),
       ],
