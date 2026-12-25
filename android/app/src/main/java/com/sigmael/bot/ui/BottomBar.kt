@@ -39,14 +39,14 @@ import androidx.compose.ui.unit.sp
 
 class NavButton(val label: String, @DrawableRes val icon: Int)
 
-/** Large navigation buttons held one physical inch above the bottom edge of the screen. */
+/** Large navigation buttons held half a physical inch above the bottom edge of the screen. */
 @Composable
 fun BottomBar(buttons: List<NavButton>, selected: Int, onSelect: (Int) -> Unit) {
     val metrics = LocalContext.current.resources.displayMetrics
     // Some phones report a wrong ydpi, so the inch is kept within sensible limits.
     val inch = (metrics.ydpi / metrics.density).coerceIn(140f, 180f).dp
-    // In landscape or split screen an inch would leave no room for the page.
-    val lift = if (LocalConfiguration.current.screenHeightDp < 600) 8.dp else inch
+    // In landscape or split screen the lift would leave too little room for the page.
+    val lift = if (LocalConfiguration.current.screenHeightDp < 600) 8.dp else inch / 2
     val systemBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val haptics = LocalHapticFeedback.current
     Row(
