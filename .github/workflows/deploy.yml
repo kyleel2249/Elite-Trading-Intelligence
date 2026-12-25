@@ -429,16 +429,16 @@ jobs:
           done
           test "$ready" -eq 1 || { echo "::error::Scheduled AI autopilot is not ready; inspect /api/agents/autopilot"; exit 1; }
           echo "Autopilot infrastructure verified: audit and portfolio storage bound, one-minute scalping and fifteen-minute intraday schedules registered. Automatic entries remain safely disabled until explicitly enabled in the app; live orders remain fail-closed behind broker and risk gates."
-          # Exercise the read-only twelve-agent council against Bitget perpetual-futures market data.
+          # Exercise the read-only evidence-analysis stack on the three enabled portfolios.
           # This diagnostic uses a synthetic account snapshot and sends no order.
-          analysis_response="$(curl --silent --show-error --max-time 45 -w '__HTTP_CODE__%{http_code}' -X POST "$base/api/agents/analyze" -H 'content-type: application/json' --data '{"symbol":"BTCUSDT","interval":"15m","provider":"bybit","market":"futures","account":{"equityUsd":10000,"availableUsd":10000,"positionQuantity":0,"dailyPnlPct":0,"drawdownPct":0,"openRiskPct":0}}')"
+          analysis_response="$(curl --silent --show-error --max-time 45 -w '__HTTP_CODE__%{http_code}' -X POST "$base/api/agents/analyze" -H 'content-type: application/json' --data '{"symbol":"XAUUSDT","interval":"15m","provider":"bitget","market":"futures","account":{"equityUsd":10000,"availableUsd":10000,"positionQuantity":0,"dailyPnlPct":0,"drawdownPct":0,"openRiskPct":0}}')"
           analysis_status="${analysis_response##*__HTTP_CODE__}"
           analysis_body="${analysis_response%__HTTP_CODE__*}"
           printf '%s' "$analysis_body" | HTTP_STATUS="$analysis_status" node -e '
             let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{let x={};try{x=JSON.parse(s)}catch{}
               if(process.env.HTTP_STATUS!=="200"){console.error("Agent analysis preflight failed:",JSON.stringify({httpStatus:process.env.HTTP_STATUS,error:x.error||"unknown",detail:x.detail||x.message||null,decision:x.decision?.action||x.decision||null}));process.exit(1);}
               if(!x.decision||!Array.isArray(x.reports)||x.reports.length!==12||Number(x.dataQuality?.candles)<100||!(Number(x.dataQuality?.atr14)>0)){console.error("Agent analysis response is incomplete or lacks usable ATR14/100-candle history:",JSON.stringify({hasDecision:!!x.decision,reportCount:x.reports?.length??0,candles:x.dataQuality?.candles??null,atr14:x.dataQuality?.atr14??null,dataQuality:x.dataQuality||null,decision:x.decision||null,deliberation:x.deliberation||null}));process.exit(1);}
-              console.log("Twelve-agent analysis preflight passed:",JSON.stringify({
+              console.log("Twelve-module analysis preflight passed:",JSON.stringify({
                 action:x.decision.action||"unknown",confidence:x.decision.confidence??null,agreement:x.decision.consensus?.agreement??null,
                 consensus:x.decision.consensus||null,rationale:x.decision.rationale||[],vetoedBy:x.decision.vetoedBy||null,
                 proposalAvailable:!!x.decision.proposal,risk:x.risk?{decision:x.risk.decision,approved:x.risk.approved,vetoes:x.risk.vetoes||[],failedChecks:(x.risk.checks||[]).filter(c=>!c.passed).map(c=>({id:c.id,detail:c.detail}))}:null,
@@ -446,15 +446,15 @@ jobs:
                 dataQuality:x.dataQuality||null,reports:x.reports.map(r=>({agent:r.agent,status:r.status,stance:r.stance,confidence:r.confidence,summary:r.summary,missingInputs:r.missingInputs||[]})),
               }));
             });'
-          for symbol in BTCUSDT ETHUSDT SOLUSDT; do
+          for symbol in XAUUSDT GBPUSDUSDT EURUSDUSDT; do
             diagnostic="$(curl --silent --show-error --fail --max-time 20 "$base/api/market/diag?symbol=$symbol&interval=15m")" || { echo "::error::Could not read $symbol market-data diagnostics"; exit 1; }
             printf '%s' "$diagnostic" | SYMBOL="$symbol" node -e '
-              let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const x=JSON.parse(s),p=(x.providers||[]).find(v=>v.provider==="bybit"),hosts=p?.hosts||[],ok=hosts.some(h=>h.ok===true&&Number(h.candles)>0);
-                if(!ok){console.error("Primary Bybit candle diagnostics for "+process.env.SYMBOL+":",JSON.stringify({connectionStatus:p?.connectionStatus,hosts,failover:x.failover}));process.exit(1);}
-                console.log("Primary Bybit 15m candles verified for "+process.env.SYMBOL+":",JSON.stringify(hosts.map(h=>({host:h.host,status:h.upstreamStatus,candles:h.candles,freshness:h.freshness}))));
+              let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const x=JSON.parse(s),p=(x.providers||[]).find(v=>v.provider==="bitget"),hosts=p?.hosts||[],ok=hosts.some(h=>h.ok===true&&Number(h.candles)>0);
+                if(!ok){console.error("Primary Bitget candle diagnostics for "+process.env.SYMBOL+":",JSON.stringify({connectionStatus:p?.connectionStatus,hosts,failover:x.failover}));process.exit(1);}
+                console.log("Primary Bitget 15m candles verified for "+process.env.SYMBOL+":",JSON.stringify(hosts.map(h=>({host:h.host,status:h.upstreamStatus,candles:h.candles,freshness:h.freshness}))));
               });
             '
-            if [ "$symbol" = "ETHUSDT" ]; then sleep 11; fi
+            if [ "$symbol" = "GBPUSDUSDT" ]; then sleep 11; fi
           done
           test -n "${ETI_WORKER_DEPLOYED_AT:-}" || { echo "::error::Worker deployment timestamp was not recorded"; exit 1; }
           cycle_ok=0
