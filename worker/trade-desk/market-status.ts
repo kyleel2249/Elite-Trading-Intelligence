@@ -3,16 +3,17 @@ import { isCommodityPerp, isFxPerp, normalizePair } from "./instruments.ts";
 
 const BASE = "https://api.bitget.com/api/v2/mix/market/";
 const INDEX = /^(SPY|QQQ|DIA|IWM|SP500|SPX|SPX500|NAS100|NDX|US30|US100|US500|GER40|UK100|JP225|HK50)USDT$/;
-const cache = new Map<string, { at: number; value: any[] }>();
+const cache = new WeakMap<typeof fetch, Map<string, { at: number; value: any[] }>>();
 
 async function list(path: string, ttl: number, fetchImpl: typeof fetch): Promise<any[] | null> {
-  const hit = cache.get(path);
+  let byPath = cache.get(fetchImpl); if (!byPath) { byPath = new Map(); cache.set(fetchImpl, byPath); }
+  const hit = byPath.get(path);
   if (hit && Date.now() - hit.at < ttl) return hit.value;
   try {
     const res = await fetchImpl(BASE + path + "?productType=usdt-futures", { signal: AbortSignal.timeout(8000) });
     const json: any = await res.json();
     if (json?.code !== "00000" || !Array.isArray(json.data) || !json.data.length) return null;
-    cache.set(path, { at: Date.now(), value: json.data });
+    byPath.set(path, { at: Date.now(), value: json.data });
     return json.data;
   } catch { return null; }
 }
