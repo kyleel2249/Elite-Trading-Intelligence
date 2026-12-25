@@ -216,3 +216,8 @@ These names may still exist in older Worker deployments or type declarations. Th
 | `ETI_PAPER_STRATEGY` | retired | Ignored; strategies are fixed per portfolio. |
 | `ETI_BITGET_MARGIN_SYMBOLS` | legacy | Does not add margin instruments to the trading universe. |
 | `ETI_AGENT_AUTOPILOT_SYMBOLS` | legacy | Ignored; only XAUUSDT, GBPUSDUSDT and EURUSDUSDT are evaluated. |
+
+## External Bitget market relay
+
+- `ETI_MARKET_GATEWAY_URL` (optional): Base URL of the read-only external market relay used when Cloudflare Worker egress is blocked by Bitget. The relay must expose the restricted `/proxy` routes for the Gold, GBP and EUR USDT-futures symbols only.
+- `ETI_MARKET_GATEWAY_TOKEN` (optional secret): Shared token sent in `x-eti-market-gateway-auth` when the external relay is configured to require authentication. If unset, the relay must enforce its own public-read-only allowlist and rate limit.
