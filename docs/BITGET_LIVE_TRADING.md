@@ -12,15 +12,9 @@ The pair-to-strategy assignments and direction are fixed in code. No user-suppli
 
 ## Credentials and permissions
 
-Configure dedicated Cloudflare Worker secrets for Bitget Demo:
+## Credential-free in-app Demo
 
-- `BITGET_DEMO_API_KEY`
-- `BITGET_DEMO_API_SECRET`
-- `BITGET_DEMO_API_PASSPHRASE`
-
-Set `ETI_BITGET_DEMO_ENABLED=true`. Verify the Demo credentials with an authenticated read-only request to `GET /api/bitget/verify?environment=demo` (send the Worker master execution token as a Bearer token). The route uses the dedicated Demo key, applies the mandatory `paptrading: 1` header, and records a successful verification timestamp in the execution KV. Only after this check succeeds, set `ETI_BITGET_DEMO_EGRESS_VERIFIED=true`. Demo requests use the separate Demo credentials; Live credentials are never used as a fallback.
-
-The Demo API key must be created while switched to Bitget Demo mode. Keep withdrawal/transfer permissions disabled.
+The in-app Demo venue is an internal futures simulator. It does not connect to Bitget's Demo API and does not require, read, store, or transmit a Bitget API key, secret, or passphrase. It consumes the same public market data and deterministic agent decisions as the trading pipeline, then simulates fills, fees, slippage and isolated Demo positions in the execution KV. Demo order records are marked `simulated: true`, `exchangeOrderPlaced: false`, and `brokerContacted: false`. The Demo kill switch and duplicate-order protections remain active. This is separate from Bitget's exchange-hosted Demo account, which is not used by the app.
 
 Configure Cloudflare Worker secrets:
 
