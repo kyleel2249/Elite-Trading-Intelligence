@@ -240,7 +240,7 @@ test("autopilot runs and records the full council before abstaining on strategy 
   assert.equal(calls.filter(x => x === "/api/agents/analyze").length, 3);
   assert.equal(calls.filter(x => x === "/api/analysis/liquidity-fvg").length, 3);
   assert.equal(calls.filter(x => x === "/api/omnisignal").length, 3);
-  assert.equal(result.outcomes[0].reason, "agent_council_or_risk_gate_not_met");
+  assert.equal(result.outcomes[0].reason, "omnisignal_strategy_consensus_not_met");
   assert.equal(result.outcomes[0].council.auditPersistence, "d1");
 });
 
