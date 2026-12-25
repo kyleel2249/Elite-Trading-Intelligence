@@ -161,6 +161,7 @@ def test_oanda_history_passes_through_the_market_service(client, monkeypatch):
         async def get_history(self, provider, symbol, interval="1h", limit=100):
             assert (provider, symbol) == ("oanda", "EUR_USD")
             return [{**r, "data_status": "ok"} for r in ROWS]
+    client.app.dependency_overrides[get_settings] = lambda: S(oanda_api_token="test-token", oanda_account_id="test-account")
     monkeypatch.setattr(ms, "OandaClient", lambda settings: Cfg())
     monkeypatch.setattr(ms, "MarketService", Svc)
     r = client.get("/api/market/public-history", params={"provider": "oanda", "symbol": "eur_usd"})
