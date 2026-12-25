@@ -184,8 +184,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   const minStrategyAgreement = 1;
   const minOmniConfidence = config.minOmniConfidence;
   if (!symbols.length) return skippedResult(env, disabled, "no_valid_symbols", now);
-  const bitgetMarket = (env.ETI_AGENT_AUTOPILOT_BITGET_MARKET || "usdt-futures") as BitgetMarket;
-  if (liveMode && !["usdt-futures", "usdc-futures", "coin-futures"].includes(bitgetMarket)) return skippedResult(env, disabled, "autopilot_requires_bitget_futures", now);
+  const bitgetMarket: BitgetMarket = "usdt-futures";
   if (!strategies.length || minStrategyAgreement > strategies.length) return skippedResult(env, disabled, "invalid_strategy_configuration", now);
 
   const store = openStore(env as any, "internal_paper");
