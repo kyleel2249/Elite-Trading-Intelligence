@@ -1,52 +1,36 @@
-# Automated paper trading (all pairs)
+# Automated portfolio trading
 
-This page describes the **paper** engine: it opens, manages and closes simulated positions against live public prices and never contacts a broker. It is not the only engine. The scheduled agent autopilot is configured for `bitget_live` (real orders on Bitget futures), and sends them only when `ETI_BITGET_LIVE_ENABLED=true`, `ETI_BITGET_EGRESS_VERIFIED=true`, Bitget credentials, `ETI_EXECUTION_TOKEN` and storage are all present and `ETI_KILL_SWITCH` is not `true`. See AGENT_AUTOPILOT.md.
+Automated trading is restricted to three fixed portfolios and six assigned agents. The trading universe is compiled into the Worker and enforced again at execution boundaries.
 
-## What is switched on
+| Portfolio | Contract | Strategy | Day trader | Scalper |
+|---|---|---|---|---|
+| Gold | `XAUUSDT` | Intraday | LONG · 15m | SHORT · 1m |
+| GBP | `GBPUSDUSDT` | Swing | LONG · 15m | SHORT · 1m |
+| EUR | `EURUSDUSDT` | Position | LONG · 15m | SHORT · 1m |
 
-`worker/config/defaults.ts` (override with a Cloudflare dashboard variable of the same name):
+## Scheduler
 
-| Setting | Value | Effect |
-|---|---|---|
-| `ETI_PAPER_SYMBOLS` | `ALL` | Evaluate every pair in the scanned market universe, in rotation. A list such as `BTCUSDT,ETHUSDT` still works and pins those pairs. |
-| `ETI_PAPER_AUTOEXECUTE` | `true` | Open paper positions automatically when the plan is BUY or SELL and the safeguards pass. |
-| `ETI_PAPER_STRATEGY` | `intraday` | Strategy used for entries. |
-| `ETI_KILL_SWITCH` | `false` | Entries allowed. Set `true` to stop all new entries at once; open positions are still managed. |
-| `ETI_AUTO_ROLLBACK` | `true` | Restores the last human-approved configuration if recent results degrade. |
-| `ETI_UNIVERSE_ENABLED` | `true` | Builds and refreshes the universe from the exchange's 24h ticker list. |
-| `ETI_UNIVERSE_MAX_SYMBOLS` | `300` | Largest universe the code allows. |
-| `ETI_UNIVERSE_MIN_QUOTE_VOLUME` | `1000000` | Lowered from 5,000,000 USDT of 24h volume to include more pairs. |
-| `ETI_UNIVERSE_MAX_SPREAD_BPS` | `50` | Widened from 25 bps. |
-| `ETI_UNIVERSE_BATCH` | `3` | Pairs scanned per universe run (free-plan subrequest limit). |
+- Scalper profile: every minute.
+- Day-trader profile: every fifteen minutes.
+- Every cycle evaluates only the three portfolio assignments for that style.
+- Idempotency claims prevent duplicate cycles from creating duplicate entries.
+- The risk manager, market-data integrity, liquidity/FVG and assigned-strategy checks are binding.
 
-## What "all available pairs" means
+## Execution
 
-The universe is every Binance USDT spot pair that passes the liquidity filters, up to 300. Stablecoin pairs, leveraged tokens, pairs with no valid quote, fewer than 5,000 trades in 24 hours, volume under the minimum and spreads over the maximum are excluded, because paper fills on illiquid pairs are not meaningful. These filters are deliberate; remove them only by changing `worker/algo/universe.ts`.
+Day traders can use internal paper or the explicitly gated Bitget USDT-futures live route. The internal-paper ledger is long-only; it skips short-only scalper entries instead of treating a SELL as a short. Scalpers require live futures execution.
 
-Every scheduled run evaluates a few pairs: the ones never evaluated first, then the least recently evaluated (`eti:paper:rotation` in KV). One failing pair cannot block the rotation.
+Live execution remains disabled unless the Worker has complete Bitget credentials, explicit live enablement, verified private API egress, execution audit storage, protective levels, a passing risk decision and an inactive kill switch.
 
-**Pace.** Workers on the free plan allow about 50 subrequests per run and one pair costs about 10, so a run evaluates **3 pairs** and runs every 15 minutes. A full 300-pair sweep therefore takes about a day. With `ETI_ANALYSIS_PLAN=paid` (a Workers Paid deployment) a run evaluates up to 20 pairs, so a sweep takes about 4 hours. Check `/api/paper/status` for `scheduler.maxSymbolsPerRun` and the last run's `universe` summary.
+## Retired automation
 
-## Safeguards that always apply
+The broad-symbol paper scanner, universe rotation, Global Alpha, AOTI, precision trading and other legacy autonomous loops are not scheduled. Historical data is retained. New orders from retired actors and instruments outside the three portfolios are rejected.
 
-Every entry, scheduled or manual, passes the in-process risk policy (`worker/risk/policy.ts`). Its limits can only be tightened, never loosened past the built-in ceilings:
+## Operational checks
 
-- 0.5% of equity risked per trade, positions at most 50% of equity, at most 3 open positions, 50% cash kept in reserve
-- daily loss stop at 2%, stop after 3 consecutive losses, drawdown stop at 10%, minimum net reward to risk of 1.5, leverage 1
-- kill switch, idempotency, simulated balance and quantity checks
+- `GET /api/agents/autopilot` — current scheduler, assignments and cycle results.
+- `GET /api/agents/runtime` — market, audit and execution readiness.
+- `GET /api/agents/audit` — recorded decisions and outcomes.
+- `GET /api/system/health` — Worker health.
 
-Because of the 3-position ceiling, "all pairs" means all pairs are *watched and evaluated*; at most three can be open at once.
-
-## Not enabled, on purpose
-
-- **Real-money trading.** Not available in this build.
-- **Futures testnet automation (`ETI_FUTURES_ENABLED`).** It needs Binance futures testnet keys and has its own leverage and notional caps; enable it deliberately once the keys are set.
-- **Position monitor and alerts (`ETI_MANAGE_ACCOUNTS`, `ETI_MANAGE_AUTOCLOSE`, `ETI_ALERT_ACCOUNTS`).** They name specific accounts, which only you know.
-
-## Check it is working
-
-1. `GET /api/paper/status` (INTERNAL PAPER session or master token): `scheduler.allPairs` is `true`, `autoExecute` is `true`, `killSwitch` is `false`.
-2. After the next cron tick, `scheduler.lastRun.items` lists the pairs evaluated and `scheduler.lastRun.universe.size` is the universe size. If it says the universe has not been built, wait for the next `*/5` universe scan.
-3. `GET /api/paper/audit` shows every simulated order and rejection.
-
-Use `POST /api/paper/kill {"on": true}` or set `ETI_KILL_SWITCH=true` to halt new entries.
+Do not infer that an order filled from an HTTP acknowledgement. Confirm the exchange order/fill and reconciled portfolio state.
