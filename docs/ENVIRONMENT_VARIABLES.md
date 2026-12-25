@@ -46,21 +46,21 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ETI_OANDA_MAX_UNITS` | config | Hard maximum OANDA order units (default 100,000), further limited by the account instrument minimum, precision and maximum. |
 | `ETI_OPERATIONAL_CONFIG` | config | Optional single JSON override for central operational defaults, including monitoring intervals, market-data age, live-order freshness, reporting timezone and nested AOTI settings (`aoti.enabled`, `aoti.maxCandidates`, `aoti.sessionStartUtc`, `aoti.sessionEndUtc`). Not required; defaults are in worker/operational-config.ts and worker/aoti/engine.ts. |
 | `ETI_AGENT_AUTOPILOT_ENABLED` | config | Enables scheduled scalping and intraday agent cycles. Execution mode selects guarded Bitget live futures or internal paper; all live orders remain subject to exchange and Worker gates. |
-| `ETI_AGENT_AUTOPILOT_CONFIG` | config | Consolidated JSON configuration for symbols, interval, strategy quorum, confidence thresholds, cycle budget and position cap. Used to keep the Worker within the Cloudflare Free 64-variable limit. |
+| `ETI_AGENT_AUTOPILOT_CONFIG` | config | Consolidated JSON configuration for confidence thresholds and the three-portfolio position cap. The trading universe and pair-to-strategy assignments are fixed in code and cannot be expanded through environment variables. |
 | `ETI_AGENT_AUTOPILOT_SCALP_INTERVAL` | config | Scalping timeframe for the every-minute cycle (default `1m`; supported values include `1m`, `3m` and `5m`). |
 | `ETI_AGENT_AUTOPILOT_DAY_INTERVAL` | config | Intraday day-trading timeframe for the fifteen-minute cycle (default `15m`). |
 | `ETI_AGENT_AUTOPILOT_EXECUTION_MODE` | config | `bitget_live` (the configured default) enables scheduled USDT/USDC/coin perpetual futures orders only when Bitget credentials, live flag, verified egress, execution token, audit KV, account state and all risk/strategy gates pass; otherwise set `internal_paper`. |
 | `ETI_AGENT_AUTOPILOT_BITGET_MARKET` | config | Futures product for scheduled live trading (default `usdt-futures`). Spot is intentionally not accepted for live autopilot. |
 | `ETI_AGENT_AUTOPILOT_LEVERAGE` | config | Scheduled futures leverage (default `1`, clamped to 1–20). |
 | `ETI_AGENT_AUTOPILOT_MARGIN_MODE` | config | Scheduled futures margin mode: `isolated` (default) or `crossed`. |
-| `ETI_AGENT_AUTOPILOT_SYMBOLS` | config | Comma-separated symbols evaluated by the agent autopilot. Default: BTCUSDT,ETHUSDT,SOLUSDT. |
-| `ETI_AGENT_AUTOPILOT_INTERVAL` | config | Market timeframe used by the autopilot (default 15m). |
-| `ETI_AGENT_AUTOPILOT_MAX_PER_CYCLE` | config | Maximum symbols evaluated per style cycle (default 2). |
+| `ETI_AGENT_AUTOPILOT_SYMBOLS` | legacy | Retained for backwards compatibility but ignored by the production autopilot. Only XAUUSDT, GBPUSDUSDT and EURUSDUSDT are evaluated. |
+| `ETI_AGENT_AUTOPILOT_INTERVAL` | legacy | Retained for backwards compatibility; the day-trader profile is fixed at 15m and the scalper profile at 1m. |
+| `ETI_AGENT_AUTOPILOT_MAX_PER_CYCLE` | legacy | Retained for backwards compatibility; each enabled style cycle evaluates all three fixed portfolios. |
 | `ETI_AGENT_AUTOPILOT_MIN_CONFIDENCE` | config | Minimum Commander confidence required before an eligible order (default 0.65; heuristic, not a win probability). |
 | `ETI_AGENT_AUTOPILOT_MIN_AGREEMENT` | config | Minimum directional consensus agreement required before an eligible order (default 0.65). |
-| `ETI_AGENT_AUTOPILOT_MAX_POSITIONS` | config | Maximum open positions managed by the autopilot (default 3). |
-| `ETI_AGENT_AUTOPILOT_STRATEGIES` | config | Legacy strategy-list setting; scheduled cycles now select `scalp` for the one-minute profile and `intraday` for the fifteen-minute profile. |
-| `ETI_AGENT_AUTOPILOT_MIN_STRATEGY_AGREEMENT` | config | Minimum aligned strategy count; the active scalp/day profile requires its single matching strategy (1). |
+| `ETI_AGENT_AUTOPILOT_MAX_POSITIONS` | config | Maximum concurrent positions; clamped to 3 because only three portfolios exist. |
+| `ETI_AGENT_AUTOPILOT_STRATEGIES` | legacy | Retained for backwards compatibility but ignored; Gold uses intraday, GBP uses swing and EUR uses position for both assigned roles. |
+| `ETI_AGENT_AUTOPILOT_MIN_STRATEGY_AGREEMENT` | legacy | Retained for backwards compatibility; each portfolio has exactly one assigned strategy, so the required strategy count is fixed at 1. |
 | `ETI_AGENT_AUTOPILOT_MIN_OMNI_CONFIDENCE` | config | Minimum Omnisignal confidence score on its 0–100 heuristic scale (default 60; not a win probability). |
 | `ETI_ALPHA_KV` | binding | KV namespace for Global Alpha (falls back to ETI_EXECUTION_LOG). |
 | `ETI_ALPHA_TOKEN` | secret | Token for Global Alpha write routes (falls back to ETI_EXECUTION_TOKEN). |
@@ -89,7 +89,7 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ETI_BITGET_EGRESS_VERIFIED` | config | Must be `true` before Bitget live orders are available. Keep unset until private Bitget API connectivity from the Cloudflare Worker is independently verified; public browser-direct market data does not satisfy this gate. |
 | `ETI_BITGET_MAX_LEVERAGE` | config | Maximum allowed Bitget futures leverage (default 150x; capped by ETI at 150x and the exchange's own contract limit). |
 | `ETI_BITGET_MAX_NOTIONAL_USDT` | config | Maximum estimated notional per Bitget live order (default 1,000 quote units; checked against the submitted reference price or market-buy quote amount). |
-| `ETI_BITGET_MARGIN_SYMBOLS` | config | Comma-separated margin pairs whose fills are synced (Bitget margin fills require a symbol), e.g. `BTCUSDT,ETHUSDT`. |
+| `ETI_BITGET_MARGIN_SYMBOLS` | config | Comma-separated margin pairs whose fills are synced (Bitget margin fills require a symbol), e.g. `XAUUSDT,GBPUSDUSDT,EURUSDUSDT`. |
 | `ETI_EVENT_FEED_TOKEN` | secret | Bearer token for ETI_EVENT_FEED_URL. |
 | `ETI_EVENT_FEED_URL` | config | HTTPS JSON event feed for the readiness engine. |
 | `ETI_EXECUTION_API_TOKEN` | secret | Token for the optional Python execution engine. |
