@@ -45,6 +45,7 @@ export async function handleTestnetExecute(req: Request, env: TestnetEnv, deps: 
   const riskUsd = Number(body.riskUsd), maxNotionalUsd = Number(body.maxNotionalUsd);
   if (!/^[A-Z0-9]{5,20}$/.test(symbol) || !STRATEGIES.includes(strategy) || !/^[A-Za-z0-9_.-]{1,64}$/.test(accountId)) return reply({ error: "invalid_request", message: "symbol, strategy and accountId are required" }, 400);
   if (typeof body.riskUsd !== "number" || typeof body.maxNotionalUsd !== "number" || !(riskUsd > 0) || !(maxNotionalUsd > 0)) return reply({ error: "invalid_request", message: "riskUsd and maxNotionalUsd must be positive numbers (explicit operator limits)" }, 400);
+  return reply({ error: "legacy_testnet_executor_retired", message: "The standalone Omnisignal testnet executor is retired. Only the six assigned Gold, GBP and EUR agents may open new autonomous positions.", submitsOrder: false }, 410);
   const base = executionBase(env), token = env.ETI_EXECUTION_API_TOKEN, f = deps.fetchImpl ?? fetch, now = (deps.now ?? Date.now)();
   const engine = !!(base && token);
   const call = async (path: string, init?: RequestInit) => { const r = await f(base + path, { ...init, headers: { "content-type": "application/json", "x-api-key": token!, "x-operator": "omnisignal-worker" }, signal: AbortSignal.timeout(15000) }); return { status: r.status, body: await r.json().catch(() => ({})) as any }; };
