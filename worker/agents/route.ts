@@ -441,6 +441,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       let ticket = result.execution.ticket; const adjustments: string[] = [];
       if (String(ticket.side).toUpperCase() !== assignment.side) return block(["execution_ticket_direction_mismatch"]);
       ticket = Object.assign({}, ticket, {
+        interval: assignment.interval,
         strategyId: assignment.strategy,
         executionSource: { actorType: "automation", actorId: assignment.agentId, sourceName: assignment.portfolioLabel + " " + assignment.role, strategyId: assignment.strategy, triggerReason: "Assigned " + assignment.role + " " + assignment.side + " strategy for " + assignment.portfolioLabel },
       }) as typeof ticket;
