@@ -289,7 +289,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
   const sourceTypes = ["manual_user", "strategy", "system", "automation"];
   if (!source || !sourceTypes.includes(source.actorType) || typeof source.actorId !== "string" || !source.actorId.trim() || typeof source.sourceName !== "string" || !source.sourceName.trim())
     return refuse("validation", 400, "execution_source_required", ["Identify who or what initiated the order using executionSource.actorType, actorId and sourceName."]);
-  const manualCaller = !auth.agent && (auth.open || isOperator(auth));
+  const manualCaller = !auth.agent && (auth.open || auth.master || isOperator(auth) || can(auth, "paper"));
   if (source.actorType === "manual_user" && !manualCaller) return refuse("agent_scope", 403, "manual_actor_not_authenticated", ["Manual execution requires an authenticated operator session."]);
   const assignment = tradingAssignmentByAgentId(source.actorId);
   const requestedStrategy = body?.strategyId ?? source.strategyId;
