@@ -17,6 +17,7 @@ from app.execution.service import (REQUIRED_CREDENTIALS, adapter_for, get_engine
 from app.execution.store import AccountRecord
 from app.execution.vault import CredentialVault, VaultError
 from app.security.auth import require_api_key
+from app.trading_scope import ALLOWED_TRADING_SYMBOLS, is_enabled_trading_symbol, trading_scope_error
 
 router = APIRouter(prefix="/api/execution", tags=["execution"], dependencies=[Depends(require_api_key)])
 
@@ -197,6 +198,9 @@ async def verify_account(account_id: str):
 async def set_policy(account_id: str, body: PolicyBody, who: str = Depends(operator),
                      settings: Settings = Depends(get_settings)):
     a = _account(account_id)
+    disallowed = [x for x in body.allowed_symbols if not is_enabled_trading_symbol(x)]
+    if disallowed:
+        raise HTTPException(422, trading_scope_error(disallowed[0]))
     pol = AccountPolicy(**{**body.model_dump(), "mode": body.mode,
                            "allowed_symbols": [s.upper() for s in body.allowed_symbols]})
     pol.autonomous_enabled = False            # any policy change revokes autonomous authority; re-enable explicitly
@@ -226,8 +230,8 @@ async def enable_autonomous(account_id: str, confirm: str = Query(...), who: str
     p = a.policy
     if p.mode != Mode.AUTONOMOUS:
         raise HTTPException(409, "Set policy mode to 'autonomous' first")
-    if not p.allowed_symbols or p.max_order_notional <= 0 or p.max_total_notional <= 0:
-        raise HTTPException(422, "Approve instruments plus per-order and total capital limits before enabling")
+    if not p.allowed_symbols or any(not is_enabled_trading_symbol(x) for x in p.allowed_symbols) or p.max_order_notional <= 0 or p.max_total_notional <= 0:
+        raise HTTPException(422, "Approve only XAUUSDT, GBPUSDUSDT or EURUSDUSDT plus per-order and total capital limits before enabling")
     if a.halted:
         raise HTTPException(409, f"Account is halted: {a.halted_reason}")
     p.autonomous_enabled, p.autonomous_enabled_by, p.autonomous_enabled_at = True, who, utcnow().isoformat()
@@ -247,6 +251,8 @@ async def disable_autonomous(account_id: str, who: str = Depends(operator)):
 
 @router.post("/signals")
 async def submit_signal(body: SignalBody, settings: Settings = Depends(get_settings)):
+    if not body.reduce_only and not is_enabled_trading_symbol(body.symbol):
+        raise HTTPException(403, trading_scope_error(body.symbol))
     if not settings.execution_enabled:
         raise HTTPException(503, "Execution engine is disabled (EXECUTION_ENABLED=false)")
     qty, sizing = body.qty, None
