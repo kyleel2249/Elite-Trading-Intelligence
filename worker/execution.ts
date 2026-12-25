@@ -248,7 +248,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     if (!isAllowedPortfolioSymbol(liveSymbol) && !liveCloseOnly) return reply({ error: "portfolio_not_enabled", allowedSymbols: ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"], broker_contacted: false }, 403);
     const liveActorId = liveBody?.executionSource?.actorId;
     const liveRegisteredAgent = typeof liveActorId === "string" && ACTIVE_TRADING_AGENT_IDS.some((id) => id === liveActorId);
-    const liveManual = liveBody?.executionSource?.actorType === "manual_user" || (!auth.agent && isOperator(auth) && !liveBody?.executionSource);
+    const liveManual = !auth.agent && (liveBody?.executionSource?.actorType === "manual_user" || (!liveBody?.executionSource && isOperator(auth)));
     if (!liveCloseOnly && !liveManual && !liveRegisteredAgent) return reply({ error: "trading_agent_not_registered", broker_contacted: false }, 403);
     if (!auth.agent && !isOperator(auth) && (liveBody?.broker === "bitget" || liveBody?.broker === "oanda")) {
       const checked = await checkPublicLiveOrder(env as any, liveBody, now, deps.priceOf);
@@ -282,6 +282,8 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
   const sourceTypes = ["manual_user", "strategy", "system", "automation"];
   if (!source || !sourceTypes.includes(source.actorType) || typeof source.actorId !== "string" || !source.actorId.trim() || typeof source.sourceName !== "string" || !source.sourceName.trim())
     return refuse("validation", 400, "execution_source_required", ["Identify who or what initiated the order using executionSource.actorType, actorId and sourceName."]);
+  const manualCaller = !auth.agent && (auth.open || isOperator(auth));
+  if (source.actorType === "manual_user" && !manualCaller) return refuse("agent_scope", 403, "manual_actor_not_authenticated", ["Manual execution requires an authenticated operator session."]);
   const registeredTradingAgent = ACTIVE_TRADING_AGENT_IDS.some((id) => id === source.actorId);
   const closeOnlyRequest = internal ? side === "sell" : body?.reduceOnly === true;
   if (source.actorType !== "manual_user" && !registeredTradingAgent && !closeOnlyRequest)
