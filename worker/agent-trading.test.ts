@@ -20,7 +20,7 @@ test("agents authenticate with no token; an outside request cannot pose as one",
 });
 
 test("live orders: agents pass the auth gate without a token, anonymous callers do not", async () => {
-  const body = { broker: "bitget" };
+  const body = { broker: "bitget", symbol: "XAUUSDT", side: "buy", type: "market", quantity: 0.01, clientOrderId: "agent-live-0001", riskConfirmed: true, executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader" } };
   const agent = await entry.fetch(order("/api/orders/live", body, internalRequest), env());
   assert.ok(![401, 403].includes(agent.status), "agent got " + agent.status);
   assert.equal((await entry.fetch(order("/api/orders/live", body), env())).status, 401);
@@ -37,7 +37,7 @@ test("a demo session trades without a token but cannot touch live", async () => 
   const session = await entry.fetch(order("/api/auth/session", { environment: "paper" }, undefined, origin), e);
   assert.equal(session.status, 201);
   const headers = { ...origin, cookie: session.headers.get("set-cookie")!.split(";")[0] };
-  const demo = { mode: "demo", symbols: ["BTCUSDT"], styles: ["day_trading"] };
+  const demo = { mode: "demo", symbols: ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"], styles: ["scalping", "day_trading"] };
   for (const body of [{ ...demo, action: "stop" }, { ...demo, action: "start" }, { ...demo, action: "start", mode: "live", confirm: "LIVE" }])
     assert.equal((await entry.fetch(order("/api/autotrade", body, undefined, headers), e)).status, 403);
   assert.equal((await entry.fetch(order("/api/agents/execute", { execution: { broker: "bitget" } }, undefined, headers), e)).status, 403);
@@ -47,8 +47,8 @@ test("open trading: no sign-in needed, operator functions stay closed", async ()
   const e = env({ ETI_OPEN_TRADING: "true" });
   const stop = await entry.fetch(order("/api/autotrade", { action: "stop" }), e);
   assert.equal(stop.status, 200);
-  const live = await entry.fetch(order("/api/orders/live", { broker: "bitget" }), e);
-  assert.ok(![401, 403].includes(live.status), "got " + live.status);
+  const live = await entry.fetch(order("/api/orders/live", { broker: "bitget", symbol: "XAUUSDT", side: "buy", type: "market", quantity: 0.01, clientOrderId: "anonymous-live-0001", riskConfirmed: true }), e);
+  assert.equal(live.status, 403, "anonymous callers cannot submit a new live order without an operator session");
   const auth = await authenticate(new Request("https://x.test/"), e);
   assert.equal(isOperator(auth), false);
   assert.equal((await entry.fetch(order("/api/auth/rotate", {}), e)).status, 401);
@@ -56,7 +56,7 @@ test("open trading: no sign-in needed, operator functions stay closed", async ()
 
 test("public live orders are limited using the Worker's own price", async () => {
   const e = env(), price = async () => 100_000;
-  const base = { broker: "bitget", bitgetMarket: "usdt-futures", symbol: "BTCUSDT", side: "buy", type: "market", leverage: 1, referencePrice: 1 };
+  const base = { broker: "bitget", bitgetMarket: "usdt-futures", symbol: "XAUUSDT", side: "buy", type: "market", leverage: 1, referencePrice: 1 };
   const tooBig = await checkPublicLiveOrder(e, { ...base, quantity: 1 }, 0, price);
   assert.equal(!tooBig.ok && tooBig.error, "public_notional_limit");
   const lowLimit = await checkPublicLiveOrder(e, { ...base, side: "sell", type: "limit", limitPrice: 1, quantity: 1 }, 0, price);
