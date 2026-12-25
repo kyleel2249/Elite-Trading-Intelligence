@@ -39,9 +39,9 @@ async def list_symbols(
 ):
     """Return the fixed three-contract production trading universe. No exchange discovery or background sync is performed."""
     rows = [
-        {"symbol": "XAUUSDT", "base": "XAU", "quote": "USDT", "name": "Gold", "portfolio": "gold", "strategy": "intraday", "side": "long", "market": "futures", "product_type": "USDT-FUTURES", "exchange": "BITGET", "provider": "bitget", "tradable": True},
-        {"symbol": "GBPUSDUSDT", "base": "GBPUSD", "quote": "USDT", "name": "GBP", "portfolio": "gbp", "strategy": "swing", "side": "long", "market": "futures", "product_type": "USDT-FUTURES", "exchange": "BITGET", "provider": "bitget", "tradable": True},
-        {"symbol": "EURUSDUSDT", "base": "EURUSD", "quote": "USDT", "name": "EUR", "portfolio": "eur", "strategy": "position", "side": "long", "market": "futures", "product_type": "USDT-FUTURES", "exchange": "BITGET", "provider": "bitget", "tradable": True},
+        {"symbol": "XAUUSDT", "base": "XAU", "quote": "USDT", "name": "Gold", "portfolio": "gold", "strategy": "intraday", "day_agent": "gold_day_long", "day_side": "LONG", "scalper_agent": "gold_scalper_short", "scalper_side": "SHORT", "market": "futures", "product_type": "USDT-FUTURES", "exchange": "BITGET", "provider": "bitget", "tradable": True},
+        {"symbol": "GBPUSDUSDT", "base": "GBPUSD", "quote": "USDT", "name": "GBP", "portfolio": "gbp", "strategy": "swing", "day_agent": "gbp_day_long", "day_side": "LONG", "scalper_agent": "gbp_scalper_short", "scalper_side": "SHORT", "market": "futures", "product_type": "USDT-FUTURES", "exchange": "BITGET", "provider": "bitget", "tradable": True},
+        {"symbol": "EURUSDUSDT", "base": "EURUSD", "quote": "USDT", "name": "EUR", "portfolio": "eur", "strategy": "position", "day_agent": "eur_day_long", "day_side": "LONG", "scalper_agent": "eur_scalper_short", "scalper_side": "SHORT", "market": "futures", "product_type": "USDT-FUTURES", "exchange": "BITGET", "provider": "bitget", "tradable": True},
     ]
     if provider not in ("all", "bitget"):
         rows = []
