@@ -67,9 +67,8 @@ export interface AutopilotConfig {
 }
 export function autopilotSlot(style: "scalping" | "day_trading", now: number) { return Math.floor(now / (style === "scalping" ? 60_000 : 900_000)); }
 
-export function autopilotTradingProfile(style: "scalping" | "day_trading", env: AgentAutopilotEnv) {
-  const interval = style === "scalping" ? "1m" : "15m";
-  return { style, interval, strategies: style === "scalping" ? ["scalp"] : ["intraday"], minStrategyAgreement: 1 } as const;
+export function autopilotTradingProfile(style: "scalping" | "day_trading") {
+  return { style, interval: style === "scalping" ? "1m" : "15m" } as const;
 }
 
 export function readAutopilotConfig(env: AgentAutopilotEnv): AutopilotConfig {
@@ -174,7 +173,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
 
   const config = readAutopilotConfig(env);
   const symbols = [...TRADING_SYMBOLS];
-  const profile = autopilotTradingProfile(style, env);
+  const profile = autopilotTradingProfile(style);
   const interval = profile.interval;
   if (!ALLOWED_INTERVALS.has(interval)) return skippedResult(env, disabled, "invalid_interval", now);
   const maxPerCycle = TRADING_PORTFOLIOS.length;
