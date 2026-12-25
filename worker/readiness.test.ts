@@ -376,7 +376,7 @@ function orderHarness(now: number, gate: string | undefined, events: string, see
   const env = { ETI_EXECUTION_TOKEN: "tok-12345678", BINANCE_API_KEY: "k", BINANCE_SECRET_KEY: "s", ETI_EVENTS_JSON: events, ...(gate ? { ETI_READINESS_GATE: gate } : {}),
     ETI_EXECUTION_LOG: { put: async (k: string, v: string) => { kv.set(k, v); }, get: async (k: string) => kv.get(k) ?? null, delete: async (k: string) => { kv.delete(k); }, list: async (o: { prefix: string }) => ({ keys: [...kv.keys()].filter((k) => k.startsWith(o.prefix)).map((name) => ({ name })) }) } };
   const order = () => handleExecution(new Request("https://eti.test/api/orders", { method: "POST", headers: { authorization: "Bearer tok-12345678", "content-type": "application/json" },
-    body: JSON.stringify({ broker: "eti_paper", symbol: "XAUUSDT", side: "buy", type: "market", quantity: 0.01, clientOrderId: "order-12345678", riskConfirmed: true, executionSource: { actorType: "manual_user", actorId: "u1", sourceName: "test" } }) }), env as never);
+    body: JSON.stringify({ broker: "eti_paper", symbol: "XAUUSDT", side: "buy", type: "market", quantity: 0.01, strategyId: "intraday", interval: "15m", clientOrderId: "order-12345678", riskConfirmed: true, executionSource: { actorType: "manual_user", actorId: "gold_day_long", sourceName: "test", strategyId: "intraday" } }) }), env as never);
   const keys = (prefix: string) => [...kv.keys()].filter((k) => k.startsWith(prefix)), stored = { get orders() { return keys("order:").map((k) => kv.get(k)!); }, get rejects() { return keys("reject:").map((k) => JSON.parse(kv.get(k)!)); } };
   return { order, brokerCalls, stored, env };
 }
