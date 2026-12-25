@@ -14,10 +14,6 @@ export interface AgentCard {
   executed: number | null; realized: number | null; unrealized: number | null; winRate: number | null; trades: boolean;
 }
 
-const FOCUS = {
-  Scalping: ["Short-duration opportunities", "One-minute execution profile", "Liquidity sweeps and momentum", "Fast rejection and reversal confirmation", "Short-only futures execution"],
-  "Day trading": ["Intraday market structure", "Fifteen-minute execution profile", "Breakout and retest confirmation", "Higher-timeframe directional context", "Long-only position management"],
-};
 const sum = (xs: (number | null)[]) => xs.reduce<number>((s, x) => s + (x ?? 0), 0);
 const json = async (kv: any, key: string) => { try { return JSON.parse((await kv?.get(key)) || "null"); } catch { return null; } };
 const resultStats = (closed: AgentCard["history"] | null) => {
@@ -29,9 +25,9 @@ const resultStats = (closed: AgentCard["history"] | null) => {
 export async function workforce(env: any, mode: "live" | "demo", control: Control | null, positions: any[], now = Date.now()): Promise<{ agents: AgentCard[]; warnings: string[] }> {
   const kv = env.ETI_EXECUTION_LOG, warnings: string[] = [], demo = mode === "demo";
   const guard = async <T>(label: string, p: Promise<T>, fallback: T) => p.catch(() => { warnings.push(label + " could not be read"); return fallback; });
-  const [records, last, scalp, day, beat] = await Promise.all([
+  const [records, scalp, day, beat] = await Promise.all([
     guard("Execution log", readRecords(kv), []),
-    json(kv, "agent-autopilot:last"), json(kv, "agent-autopilot:last:scalping"),
+    json(kv, "agent-autopilot:last:scalping"),
     json(kv, "agent-autopilot:last:day_trading"), json(kv, "agent-autopilot:heartbeat"),
   ]);
   const mine = records.map((r: any) => r.record).filter((r: any) => (r.mode === "live") !== demo);
@@ -68,7 +64,7 @@ export async function workforce(env: any, mode: "live" | "demo", control: Contro
     const history = closed ?? orders.map((r: any) => ({ symbol: r.symbol, side: r.side, pnl: null, at: Date.parse(r.at), note: String(r.outcome) }));
     cards.push({
       id: agent.id, name: agent.name, category: label, strategy: assignment.strategy + " · " + assignment.interval,
-      focus: FOCUS[label], instruments: [assignment.symbol], direction: assignment.side,
+      focus: agent.responsibilities, instruments: [assignment.symbol], direction: assignment.side,
       analysis: !cycle ? "No cycle recorded yet." : cycle.skipped ? "Cycle skipped: " + cycle.skipped : outcome ? assignment.symbol + ": " + String(outcome.status).replace(/_/g, " ") : "Awaiting this agent's result.",
       reasoning, status,
       execution: stuck ? "Outcome unknown: reconcile before retrying" : outcome?.error ? String(outcome.error) : orders.length ? "Last order " + orders.map((r: any) => r.at).sort().pop()!.slice(0, 19).replace("T", " ") + " UTC" : style === "scalping" && demo ? "Live futures required; paper short entries disabled" : "No orders sent",
