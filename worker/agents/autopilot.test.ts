@@ -104,6 +104,16 @@ test("autopilot is disabled unless explicitly enabled", async () => {
   assert.equal(result.skipped, "autopilot_disabled");
 });
 
+test("paper scalping fails closed instead of treating SELL as a long-position close", async () => {
+  const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_EXECUTION_LOG: memoryKV(), ETI_PAPER_START_BALANCE: "10000" };
+  let calls = 0;
+  const app = { fetch: async () => { calls++; return Response.json({}); } };
+  const result = await runAgentAutopilotCycle(env, app, 1_860_000, "scalping");
+  assert.equal(result.submitted, 0);
+  assert.equal(result.skipped, "short_agent_requires_live_futures");
+  assert.equal(calls, 0);
+});
+
 test("autopilot preflights Commander, confidence and Risk Manager before paper order submission", async () => {
   const kv = memoryKV();
   const env: any = {
@@ -160,6 +170,7 @@ test("live autopilot opens guarded Bitget futures in either direction after acco
  assert.equal(calls[3].body.execution.tradeSide,"open");assert.equal(calls[3].body.execution.riskConfirmed,true);
  assert.equal(calls[3].body.execution.executionSource.actorType,"automation");
  assert.equal(result.outcomes[0].status,"live_order_accepted");assert.equal(result.outcomes[0].simulated,false);
+ assert.deepEqual(result.outcomes.map((o:any)=>[o.agentId,o.assignedSide,o.strategy]),[["gold_scalper_short","SELL","intraday"],["gbp_scalper_short","SELL","swing"],["eur_scalper_short","SELL","position"]]);
 });
 test("live autopilot refuses new entries when any existing futures position lacks a stop",async()=>{
  const kv=memoryKV();let executed=0;
