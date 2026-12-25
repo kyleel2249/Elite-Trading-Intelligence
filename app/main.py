@@ -153,11 +153,6 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         # Keep cleaning up even if one component fails during shutdown.
-        try:
-            from app.market import symbols as symbol_catalogue
-            await symbol_catalogue.stop_sync()
-        except Exception:
-            logger.warning("shutdown: symbol sync did not stop cleanly", exc_info=True)
         stops = [reconcile_job.stop(), mtm_job.stop(), stream_hub.stop()]
         results = await asyncio.gather(*stops, return_exceptions=True)
         for result in results:
