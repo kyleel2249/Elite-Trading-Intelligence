@@ -262,17 +262,15 @@ test("/api/market/symbols fills a failed futures product type from the snapshot 
   assert.deepEqual(body.sources.futures.partial, ["COIN-FUTURES"]);
 });
 
-test("the minute dispatcher runs Bitget catalogue sync only on 15-minute boundaries (and the opt-out disables it)", async () => {
-  const run = async (extra: Record<string, unknown>) => {
-    const { db, raw } = realDb(), { fetchImpl } = setup();
-    globalThis.fetch = fetchImpl;
-    const realNow = Date.now; Date.now = () => T0;
-    const pending: Promise<unknown>[] = [];
-    await (main as any).scheduled({ cron: "* * * * *" }, { ETI_MARKET_DB: db, ...extra }, { waitUntil: (p: Promise<unknown>) => { pending.push(p); } });
-    await Promise.allSettled(pending);
-    Date.now = realNow;
-    return (raw.prepare("SELECT COUNT(*) n FROM eti_bitget_catalogue").get() as any).n;
-  };
-  assert.equal(await run({}), 5);
-  assert.equal(await run({ ETI_BITGET_CATALOGUE_SYNC: "false" }), 0);
+test("the minute dispatcher never runs the retired broad Bitget catalogue sync", async () => {
+  const { db, raw } = realDb(), { fetchImpl } = setup();
+  globalThis.fetch = fetchImpl;
+  const realNow = Date.now; Date.now = () => T0;
+  const pending: Promise<unknown>[] = [];
+  await (main as any).scheduled({ cron: "* * * * *" }, { ETI_MARKET_DB: db }, { waitUntil: (p: Promise<unknown>) => { pending.push(p); } });
+  await Promise.allSettled(pending);
+  Date.now = realNow;
+  assert.equal((raw.prepare("SELECT COUNT(*) n FROM eti_bitget_catalogue").get() as any).n, 0);
+  assert.equal((raw.prepare("SELECT COUNT(*) n FROM eti_bitget_catalogue_events").get() as any).n, 0);
+  assert.equal(world.calls.length, 0, "no exchange catalogue request is made by scheduled events");
 });
