@@ -236,10 +236,10 @@ test("autopilot runs and records the full council before abstaining on strategy 
   } };
   const result = await runAgentAutopilotCycle(env, app, 1_950_000);
   assert.equal(result.submitted, 0);
-  assert.equal(calls.length, 27);
-  assert.equal(calls.filter(x => x === "/api/agents/analyze").length, 3);
-  assert.equal(calls.filter(x => x === "/api/analysis/liquidity-fvg").length, 3);
-  assert.equal(calls.filter(x => x === "/api/omnisignal").length, 21);
+  assert.equal(calls.length, 9);
+  assert.equal(calls.filter(x => x === "/api/agents/analyze").length, 1);
+  assert.equal(calls.filter(x => x === "/api/analysis/liquidity-fvg").length, 1);
+  assert.equal(calls.filter(x => x === "/api/omnisignal").length, 7);
   assert.equal(result.outcomes[0].reason, "omnisignal_strategy_consensus_not_met");
   assert.equal(result.outcomes[0].council.auditPersistence, "d1");
 });
