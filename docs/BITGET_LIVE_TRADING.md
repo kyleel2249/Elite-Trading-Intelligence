@@ -12,6 +12,16 @@ The pair-to-strategy assignments and direction are fixed in code. No user-suppli
 
 ## Credentials and permissions
 
+Configure dedicated Cloudflare Worker secrets for Bitget Demo:
+
+- `BITGET_DEMO_API_KEY`
+- `BITGET_DEMO_API_SECRET`
+- `BITGET_DEMO_API_PASSPHRASE`
+
+Set `ETI_BITGET_DEMO_ENABLED=true` and set `ETI_BITGET_DEMO_EGRESS_VERIFIED=true` only after a successful signed, read-only Demo API verification. Demo requests use the separate demo credentials and the mandatory `paptrading: 1` header. Live credentials are never used as a Demo fallback.
+
+The Demo API key must be created while switched to Bitget Demo mode. Keep withdrawal/transfer permissions disabled.
+
 Configure Cloudflare Worker secrets:
 
 - `BITGET_API_KEY`
