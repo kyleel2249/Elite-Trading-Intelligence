@@ -54,8 +54,8 @@ test("[d1] end to end through the API: state says d1; migration from KV is maste
   const kv = new MemKV(), env: any = { ETI_EXECUTION_LOG: kv, ETI_EXECUTION_TOKEN: "master-token-value-0123456789", ETI_PAPER_START_BALANCE: "100000", ETI_PAPER_SLIPPAGE_BPS: "0" };
   const deps = { now: () => 1_800_000_000_000, priceOf: async () => 50_000 };
   // history written while only KV existed
-  await placeInternal(env, deps, { clientOrderId: "kvorder0001", symbol: "BTCUSDT", side: "buy", type: "market", qty: 1 }, deps.now());
-  const kvLedger = (await openStore(env, "internal_paper")!.ledger()).ledger; assert.equal(kvLedger.positions.BTCUSDT.qty, 1);
+  await placeInternal(env, deps, { clientOrderId: "kvorder0001", symbol: "XAUUSDT", side: "buy", type: "market", qty: 1 }, deps.now());
+  const kvLedger = (await openStore(env, "internal_paper")!.ledger()).ledger; assert.equal(kvLedger.positions.XAUUSDT.qty, 1);
   env.ETI_PORTFOLIO_DB = sqliteD1();
   const call = async (path: string, token?: string, body?: unknown) => { const r = await handlePortfolio(new Request("https://eti.test" + path, { method: body ? "POST" : "GET", headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) }, body: body ? JSON.stringify(body) : undefined }), env, deps); return { r, b: await r.json() as any }; };
   assert.equal((await call("/api/portfolio/state?environment=internal_paper", env.ETI_EXECUTION_TOKEN)).b.positions.length, 0, "D1 starts empty");
