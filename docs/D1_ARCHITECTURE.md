@@ -6,7 +6,7 @@ The production Worker uses three D1 databases, each with a clear ownership bound
 
 - `ETI_PORTFOLIO_DB` / `eti-portfolio-db`: authoritative trading and portfolio ledger, orders, fills, positions, balances, and reconciliation. It remains the source of truth.
 - `ETI_AGENT_DB` / `sigmael-agent-db`: agent state, heartbeats, short-lived execution coordination, and legacy KV-compatible agent activity. Its schema is installed by `migrations-agent/`; request handling does not issue runtime DDL.
-- `ETI_MARKET_DB` / `sigmael-market-db`: Bitget instrument catalogue snapshots, listing/delisting observations, and catalogue status metadata. Its schema is installed by `migrations-market/`.
+- `ETI_MARKET_DB` / `sigmael-market-db`: Bitget instrument catalogue snapshots, listing/delisting observations, and catalogue status metadata. Its schema is installed by `migrations-market/`. Market catalogue reads and writes do not fall back to the portfolio database; an absent market binding is reported as unavailable rather than issuing writes to the trading ledger.
 
 The deployment workflow idempotently provisions only the two active workload databases, generates Wrangler configuration with their real IDs, and applies their migrations before deploying. A one-time, retry-safe migration copies active legacy agent KV keys into the agent database using insert-only batches, verifies each key, and records its completion marker separately from application KV data. The portfolio database is retained as the core ledger and is not copied or replaced. Migration 0022 also preserves the KV adapter fallback schema in the portfolio database.
 
