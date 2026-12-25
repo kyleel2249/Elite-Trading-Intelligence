@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,9 +27,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -72,6 +70,15 @@ import com.sigmael.bot.domain.WalkForwardEngine
 import com.sigmael.bot.domain.ResearchRiskAnalytics
 import com.sigmael.bot.domain.TechnicalSignalEngine
 import com.sigmael.bot.ui.AlertsState
+import com.sigmael.bot.ui.BottomBar
+import com.sigmael.bot.ui.NavButton
+import com.sigmael.bot.ui.PhoneDirectSection
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.platform.LocalDensity
 import com.sigmael.bot.ui.MarketSparkline
 import com.sigmael.bot.ui.CommandCentre
 import com.sigmael.bot.ui.TradeDesk
@@ -109,13 +116,14 @@ private enum class TradeTab(val label: String) {
     val wire = label.lowercase()
 }
 
-private enum class Destination(val label: String, val glyph: String) {
-    HOME("Home", "⌂"), TRADE("Trade", "↗"), AGENTS("Agents", "◎"), REPORTS("Reports", "▤")
+private enum class Destination(val label: String, val icon: Int) {
+    MARKET("Market", R.drawable.ic_nav_market), TRADE("Trade", R.drawable.ic_nav_trade), AGENTS("Agents", R.drawable.ic_nav_agents),
+    ASSETS("Assets", R.drawable.ic_nav_assets), INTEL("Intel", R.drawable.ic_nav_intel), DESK("Desk", R.drawable.ic_nav_desk)
 }
 
 @Composable
 private fun SigmaelApp() {
-    var selected by remember { mutableStateOf(Destination.HOME) }
+    var selected by rememberSaveable { mutableStateOf(Destination.MARKET) }
     var connection by remember { mutableStateOf(ApiConnectivity(false, "Checking Worker API…")) }
     var dashboard by remember { mutableStateOf<NativeDashboard?>(null) }
     var selectedSymbol by rememberSaveable { mutableStateOf("XAUUSDT") }
@@ -172,8 +180,11 @@ private fun SigmaelApp() {
 
     var tradeTab by rememberSaveable { mutableStateOf(TradeTab.POSITIONS) }
     var newOrder by rememberSaveable { mutableStateOf(false) }
-    var showIntelligence by remember { mutableStateOf(true) }
-    var pdfReports by remember { mutableStateOf(false) }
+    var intelPage by rememberSaveable { mutableStateOf(0) }
+    var assetsPage by rememberSaveable { mutableStateOf(0) }
+    var deskPage by rememberSaveable { mutableStateOf(0) }
+    val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    BackHandler(enabled = selected != Destination.MARKET) { selected = Destination.MARKET }
     MaterialTheme(colorScheme = darkColorScheme(
         primary = Accent, secondary = Positive, background = Ink, surface = Panel,
         onPrimary = Ink, onBackground = Color.White, onSurface = Color.White
@@ -182,55 +193,70 @@ private fun SigmaelApp() {
             containerColor = Ink,
             topBar = { NativeTopBar(connection, onRefresh = { refresh(selectedSymbol) }, updateLabel = updateLabel, onUpdate = { startUpdate() }, unread = alerts.unread, onAlerts = { showAlerts = true }) },
             bottomBar = {
-                NavigationBar(containerColor = Panel, contentColor = Color.White) {
-                    Destination.entries.forEach { destination ->
-                        NavigationBarItem(
-                            selected = selected == destination,
-                            onClick = { selected = destination },
-                            icon = { Text(destination.glyph, fontSize = 19.sp, fontWeight = FontWeight.SemiBold) },
-                            label = { Text(destination.label, fontSize = 11.sp) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Accent, selectedTextColor = Accent,
-                                indicatorColor = PanelRaised, unselectedIconColor = Muted,
-                                unselectedTextColor = Muted
-                            )
-                        )
-                    }
-                }
+                // Hidden while typing so the keyboard does not push the buttons over the fields.
+                if (!keyboardOpen) BottomBar(Destination.entries.map { NavButton(it.label, it.icon) }, selected.ordinal) { selected = Destination.entries[it] }
             }
         ) { padding ->
             if (showAlerts) alerts.Dialog { showAlerts = false }
-            if (selected == Destination.TRADE) {
-                Column(Modifier.fillMaxSize().padding(padding)) {
-                    TradeTabs(tradeTab) { tradeTab = it }
-                    if (tradeTab == TradeTab.ORDERS) OrdersSwitch(newOrder) { newOrder = it }
-                    if (tradeTab == TradeTab.ORDERS && newOrder) {
-                        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) {
-                            TradeDesk(tradeDesk)
-                        }
-                    } else {
-                        CommandCentre(Modifier.fillMaxWidth().weight(1f), tab = tradeTab.wire) { shown ->
-                            TradeTab.entries.firstOrNull { it.wire == shown }?.let { tradeTab = it }
-                        }
-                    }
-                }
-            } else if (selected == Destination.REPORTS && showIntelligence) {
-                Column(Modifier.fillMaxSize().padding(padding)) {
-                    Row {
-                        TextButton(onClick = { pdfReports = false }) { Text("Intelligence", color = if (pdfReports) Muted else Accent) }
-                        TextButton(onClick = { pdfReports = true }) { Text("Session PDFs", color = if (pdfReports) Accent else Muted) }
-                        TextButton(onClick = { showIntelligence = false }) { Text("Data quality", color = Muted) }
-                    }
-                    androidx.compose.runtime.key(pdfReports) { CommandCentre(Modifier.fillMaxWidth().weight(1f), if (pdfReports) "/trade-reports" else "/trade-intelligence") }
-                }
-            } else Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp)) {
+            val page = Modifier.fillMaxSize().padding(padding).then(if (keyboardOpen) Modifier.imePadding() else Modifier)
+            androidx.compose.runtime.key(selected) {
                 when (selected) {
-                    Destination.HOME -> HomeScreen(connection, checking, dashboard, selectedSymbol, onSelectPortfolio = { symbol -> selectedSymbol = symbol; tradeDesk.select(symbol) })
-                    Destination.TRADE -> Unit // drawn above with its own tabs
-                    Destination.AGENTS -> AgentsScreen(connection, dashboard)
-                    Destination.REPORTS -> { TextButton(onClick = { showIntelligence = true }) { Text("Trade intelligence and session PDF reports", color = Accent) }; ReportsScreen(dashboard) }
+                    Destination.MARKET -> ScrollPage(page) { HomeScreen(connection, checking, dashboard, selectedSymbol, onSelectPortfolio = { symbol -> selectedSymbol = symbol; tradeDesk.select(symbol) }) }
+                    Destination.TRADE -> Column(page) {
+                        TradeTabs(tradeTab) { tradeTab = it }
+                        if (tradeTab == TradeTab.ORDERS) OrdersSwitch(newOrder) { newOrder = it }
+                        if (tradeTab == TradeTab.ORDERS && newOrder) {
+                            ScrollPage(Modifier.fillMaxWidth().weight(1f)) { TradeDesk(tradeDesk) }
+                        } else {
+                            CommandCentre(Modifier.fillMaxWidth().weight(1f), tab = tradeTab.wire) { shown ->
+                                TradeTab.entries.firstOrNull { it.wire == shown }?.let { tradeTab = it }
+                            }
+                        }
+                    }
+                    Destination.AGENTS -> ScrollPage(page) { AgentsScreen(connection, dashboard) }
+                    Destination.ASSETS -> Column(page) {
+                        Sections(listOf("Paper wallet", "On-chain", "Phone"), assetsPage) { assetsPage = it }
+                        if (assetsPage == 2) ScrollPage(Modifier.fillMaxWidth().weight(1f)) { PhoneDirectSection(tradeDesk) }
+                        else WebPage(Modifier.fillMaxWidth().weight(1f), if (assetsPage == 1) "/wallet/chain" else "/wallet")
+                    }
+                    Destination.INTEL -> Column(page) {
+                        Sections(listOf("Intelligence", "Session PDFs"), intelPage) { intelPage = it }
+                        WebPage(Modifier.fillMaxWidth().weight(1f), if (intelPage == 1) "/trade-reports" else "/trade-intelligence")
+                    }
+                    Destination.DESK -> Column(page) {
+                        Sections(listOf("Order desk", "Research", "Command"), deskPage) { deskPage = it }
+                        when (deskPage) {
+                            0 -> ScrollPage(Modifier.fillMaxWidth().weight(1f)) { TradeDesk(tradeDesk) }
+                            1 -> ScrollPage(Modifier.fillMaxWidth().weight(1f)) { ReportsScreen(dashboard) }
+                            else -> WebPage(Modifier.fillMaxWidth().weight(1f), "/command")
+                        }
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ScrollPage(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp), content = content)
+}
+
+/** A page of the website; a new path gets a new WebView. */
+@Composable
+private fun WebPage(modifier: Modifier, path: String) {
+    androidx.compose.runtime.key(path) { CommandCentre(modifier, path) }
+}
+
+@Composable
+private fun Sections(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    TabRow(selectedTabIndex = selected, containerColor = Ink, contentColor = Accent) {
+        labels.forEachIndexed { index, label ->
+            Tab(
+                selected = index == selected, onClick = { onSelect(index) },
+                selectedContentColor = Accent, unselectedContentColor = Muted,
+                text = { Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+            )
         }
     }
 }
@@ -240,7 +266,7 @@ private fun NativeTopBar(connection: ApiConnectivity, onRefresh: () -> Unit, upd
     val compact = PaddingValues(horizontal = 8.dp)
     Surface(color = Ink, shadowElevation = 0.dp) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
