@@ -49,7 +49,9 @@ export class PortfolioStore {
       
       const r = await this.db.batch([
         this.db.prepare("INSERT OR IGNORE INTO pf_events (env, id, at, body) VALUES (?, ?, ?, ?)").bind(this.env, ev.id, Math.floor(ev.at), JSON.stringify(ev)),
-        this.db.prepare("INSERT INTO pf_kv (env, k, v, exp) VALUES (?, 'head', '1', NULL) ON CONFLICT (env, k) DO UPDATE SET v = CAST(CAST(v AS INTEGER) + 1 AS TEXT)").bind(this.env),
+        // changes() is the preceding INSERT's affected-row count. Duplicate event IDs
+        // therefore do not write or advance the ledger head.
+        this.db.prepare("INSERT INTO pf_kv (env, k, v, exp) SELECT ?, 'head', '1', NULL WHERE changes() > 0 ON CONFLICT (env, k) DO UPDATE SET v = CAST(CAST(v AS INTEGER) + 1 AS TEXT)").bind(this.env),
       ]);
       return (r[0]?.meta?.changes ?? 1) > 0;
     }
