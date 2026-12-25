@@ -28,7 +28,7 @@ test("a demo order for a forex perpetual fills from the Bitget price", async () 
   try {
     const res = await entry.fetch(new Request("https://x.test/api/orders", {
       method: "POST", headers: { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN, "content-type": "application/json" },
-      body: JSON.stringify({ broker: "eti_paper", symbol: "EURUSDUSDT", side: "buy", type: "market", quantity: 10, clientOrderId: "eti0123456789abcdef", riskConfirmed: true, executionSource: { actorType: "manual_user", actorId: "test", sourceName: "test" } }),
+      body: JSON.stringify({ broker: "eti_paper", symbol: "EURUSDUSDT", side: "buy", type: "market", quantity: 10, clientOrderId: "eti0123456789abcdef", riskConfirmed: true, strategyId: "position", interval: "15m", executionSource: { actorType: "automation", actorId: "eur_day_long", sourceName: "EUR day trader", strategyId: "position" } }),
     }), env);
     const body: any = await res.json();
     assert.equal(res.status, 201, JSON.stringify(body));
