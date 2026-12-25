@@ -273,7 +273,7 @@ private fun HomeScreen(connection: ApiConnectivity, checking: Boolean, dashboard
     Spacer(Modifier.height(12.dp))
     InfoCard("SYSTEM CONNECTION", connection.detail + if (checking) " · refreshing" else "")
     Spacer(Modifier.height(12.dp))
-    InfoCard("Execution authority", "Trade from Trade → Orders → New order. Every order and agent run goes through the Worker's risk gates; exchange keys never leave the server. Kotlin analysis is informational.")
+    InfoCard("Execution authority", "New orders are assigned to one of the six portfolio roles. Every order and agent run passes the Worker's independent risk and execution gates; exchange keys never leave the server.")
     dashboard?.warnings?.takeIf { it.isNotEmpty() }?.let { InfoCard("Data quality notices", it.joinToString("\n")) }
 }
 
@@ -304,7 +304,7 @@ private fun OrdersSwitch(newOrder: Boolean, onChange: (Boolean) -> Unit) {
 @Composable
 private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard?) {
     Eyebrow("INTELLIGENCE")
-    Text("Agent council", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+    Text("Six portfolio agents", fontSize = 25.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(8.dp))
     Text("Live server roster · start or stop auto-trade from Trade → Bots", color = Muted, fontSize = 13.sp)
     Spacer(Modifier.height(16.dp))
@@ -316,7 +316,7 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
         InfoCard("SERVER COUNCIL · ${council.action}", "Heuristic confidence: ${(council.confidence * 100).toInt()}% · informational only")
         if (council.vetoedBy != null) InfoCard("Risk / governance veto", council.vetoedBy)
         if (council.rationale.isNotEmpty()) InfoCard("Commander rationale", council.rationale.joinToString("\n"))
-        if (council.reports.isNotEmpty()) InfoCard("Agent reports", council.reports.joinToString("\n\n"))
+        
         Text("Confidence is a heuristic score, not a probability of profit. No order is submitted.", color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(10.dp))
     }
@@ -349,7 +349,7 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
         }
     }
     Spacer(Modifier.height(9.dp))
-    InfoCard("Decision governance", "The Cloudflare Worker runs the twelve-agent deterministic council. This screen shows its public analysis. Auto-trade is controlled from Trade → Bots.")
+    InfoCard("Decision governance", "Exactly six portfolio agents can open trades: one long-only day trader and one short-only scalper for each of Gold, GBP and EUR. Shared deterministic analysis, risk, security and audit services are controls, not additional trading agents. Auto-trade is controlled from Trade → Bots.")
 }
 
 @Composable
