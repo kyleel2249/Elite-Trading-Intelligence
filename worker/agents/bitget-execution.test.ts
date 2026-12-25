@@ -11,6 +11,7 @@ test("Bitget is a first-class agent execution ticket and is explicitly labelled 
  assert.equal(r.eligible,true);
  assert.equal(r.mode,"bitget_live");
  assert.equal(r.ticket?.broker,"bitget");
+ assert.equal(r.ticket?.bitgetMarket,"usdt-futures");
  assert.equal(r.ticket?.quantity,0.1);
  assert.equal(r.ticket?.type,"limit");
 });
@@ -38,10 +39,10 @@ test("Bitget USDT futures tickets preserve short-side, leverage, margin and prot
  assert.equal(r.ticket?.leverage,5);
  assert.equal(r.ticket?.plan?.stop,95);
 });
-test("Bitget spot sells still require existing inventory; futures sells can open shorts",()=>{
- const spot=prepareTicket({request:{broker:"bitget",bitgetMarket:"spot",clientOrderId:"agent-order-0006",riskConfirmed:true},action:"SELL",proposal:{...proposal,side:"sell"},risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:0},integrity,decisionId:"decision-0006"});
- assert.ok(spot.blockers.includes("spot_short_not_supported"));
- const futures=prepareTicket({request:{broker:"bitget",bitgetMarket:"coin-futures",clientOrderId:"agent-order-0007",riskConfirmed:true},action:"SELL",proposal:{...proposal,side:"sell"},risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:0},integrity,decisionId:"decision-0007"});
+test("only Bitget USDT futures are eligible for the three active portfolios",()=>{
+ const spot=prepareTicket({request:{broker:"bitget",bitgetMarket:"spot",clientOrderId:"agent-order-0006",riskConfirmed:true} as any,action:"SELL",proposal:{...proposal,side:"sell"},risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:0},integrity,decisionId:"decision-0006"});
+ assert.ok(spot.blockers.includes("portfolio_contract_type_not_enabled"));
+ const futures=prepareTicket({request:{broker:"bitget",bitgetMarket:"usdt-futures",clientOrderId:"agent-order-0007",riskConfirmed:true},action:"SELL",proposal:{...proposal,side:"sell"},risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:0},integrity,decisionId:"decision-0007"});
  assert.equal(futures.eligible,true);
 });
 
@@ -69,19 +70,10 @@ test("Bitget coin-margined futures balances are converted to USD before risk siz
  assert.deepEqual(account,{equityUsd:1000,availableUsd:750,positionQuantity:0});
 });
 
-test("OANDA closes only the matching live long or short position with reduce-only intent",()=>{
- const long=prepareTicket({request:{broker:"oanda",tradeSide:"close",reduceOnly:true,clientOrderId:"agent-oanda-close1",riskConfirmed:true},action:"SELL",proposal:{...proposal,symbol:"EUR_USD",side:"sell"},risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:0.05},integrity,decisionId:"decision-oanda-close1"});
- assert.equal(long.eligible,true);assert.equal(long.ticket?.quantity,0.05);assert.equal(long.ticket?.tradeSide,"close");assert.equal(long.ticket?.plan,undefined);
- const short=prepareTicket({request:{broker:"oanda",tradeSide:"close",reduceOnly:true,clientOrderId:"agent-oanda-close2",riskConfirmed:true},action:"BUY",proposal:{...proposal,symbol:"EUR_USD",side:"buy"},risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:-0.08},integrity,decisionId:"decision-oanda-close2"});
- assert.equal(short.eligible,true);assert.equal(short.ticket?.quantity,0.08);
-});
-test("OANDA close rejects missing opposite position and non-reduce-only requests",()=>{
- const noPosition=prepareTicket({request:{broker:"oanda",tradeSide:"close",reduceOnly:true,clientOrderId:"agent-oanda-close3",riskConfirmed:true},action:"SELL",proposal:{...proposal,side:"sell"},risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:0},integrity,decisionId:"decision-oanda-close3"});
- assert.ok(noPosition.blockers.includes("no_matching_oanda_position_to_close"));
- const unsafe=prepareTicket({request:{broker:"oanda",tradeSide:"close",reduceOnly:false,clientOrderId:"agent-oanda-close4",riskConfirmed:true},action:"SELL",proposal:{...proposal,side:"sell"},risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:0.1},integrity,decisionId:"decision-oanda-close4"});
- assert.ok(unsafe.blockers.includes("oanda_close_requires_reduce_only"));
-});
-test("OANDA execution reviews are classified as live and carry protective levels",()=>{
- const r=prepareTicket({request:{broker:"oanda",clientOrderId:"agent-oanda-001",riskConfirmed:true},action:"BUY",proposal,risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:0},integrity,decisionId:"decision-oanda-001"});
- assert.equal(r.eligible,true);assert.equal(r.mode,"oanda_live");assert.equal(r.ticket?.plan?.stop,95);assert.equal(r.ticket?.plan?.tp1,105);
+test("retired Binance, Alpaca and OANDA brokers cannot create agent tickets",()=>{
+ for (const broker of ["binance","alpaca","oanda"]) {
+  const r=prepareTicket({request:{broker,clientOrderId:"agent-retired-001",riskConfirmed:true},action:"BUY",proposal,risk,account:{equityUsd:1000,availableUsd:500,positionQuantity:0},integrity,decisionId:"retired-"+broker});
+  assert.equal(r.eligible,false,broker);
+  assert.ok(r.blockers.includes("unsupported_broker"),broker);
+ }
 });
