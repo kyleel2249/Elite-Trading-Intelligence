@@ -17,6 +17,8 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Awaitable, Callable, Optional
 
+from app.trading_scope import is_enabled_trading_symbol, trading_scope_error
+
 from . import guards, protective
 from .domain import (AccountPolicy, BrokerOrder, ExecutionResult, Mode, OrderIntent, OrderStatus,
                      OrderType, Side, utcnow)
@@ -199,6 +201,9 @@ class ExecutionEngine:
             policy = acct.policy
             fail = lambda reasons, **kw: self._fail(acct.account_id, reasons, mode=mode, symbol=intent.symbol, **kw)
 
+            # Final enforcement boundary: all direct, assisted and autonomous order paths share this policy.
+            if not intent.reduce_only and not is_enabled_trading_symbol(intent.symbol):
+                return fail([trading_scope_error(intent.symbol)], event="portfolio_scope_blocked")
             if self._kill():
                 return fail(["Global KILL_SWITCH is active"])
             if acct.halted:
