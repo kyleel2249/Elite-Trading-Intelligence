@@ -18,7 +18,8 @@
     "typecheck": "tsc -p tsconfig.worker.json",
     "calibrate": "node scripts/calibrate-analysis.ts",
     "provision:d1": "node scripts/provision-d1.mjs",
-    "migrate:agent-kv": "node scripts/migrate-agent-kv.mjs"
+    "migrate:agent-kv": "node scripts/migrate-agent-kv.mjs",
+    "migrate:market-catalogue": "node scripts/migrate-market-catalogue.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261110.1",
