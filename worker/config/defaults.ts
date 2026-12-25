@@ -19,6 +19,9 @@ export const DEFAULT_VARS: Readonly<Record<string, string>> = Object.freeze({
   "OANDA_ENVIRONMENT": "live",
   "OANDA_LIVE_ENABLED": "false",
   "ETI_OPEN_TRADING": "true",
+  // Owner's decision: execution is open on demo and live. To close live, set a dashboard variable of the same name to "false".
+  "ETI_BITGET_LIVE_ENABLED": "true",
+  "ETI_BITGET_EGRESS_VERIFIED": "true",
   "OANDA_EGRESS_VERIFIED": "false",
   "ETI_OANDA_MAX_UNITS": "100000",
   "ETI_AGENT_AUTOPILOT_CONFIG": "{\"minConfidence\":0.65,\"minAgreement\":0.65,\"maxPositions\":3,\"minOmniConfidence\":60}",

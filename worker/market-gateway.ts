@@ -21,6 +21,23 @@ const ALLOWED_PATHS = new Set([
   "/api/v2/spot/market/orderbook",
   "/api/v2/spot/market/fills",
 ]);
+/** Signed endpoints the Worker uses. Transfers and withdrawals are deliberately absent. */
+export const PRIVATE_GET = new Set([
+  "/api/v2/public/time",
+  "/api/v2/spot/account/assets", "/api/v2/spot/trade/fills", "/api/v2/spot/trade/history-orders", "/api/v2/spot/trade/unfilled-orders", "/api/v2/spot/trade/orderInfo",
+  "/api/v2/margin/crossed/account/assets", "/api/v2/margin/crossed/fills", "/api/v2/margin/crossed/history-orders", "/api/v2/margin/crossed/open-orders",
+  "/api/v2/margin/isolated/account/assets", "/api/v2/margin/isolated/fills", "/api/v2/margin/isolated/history-orders", "/api/v2/margin/isolated/open-orders",
+  "/api/v2/mix/account/accounts", "/api/v2/mix/account/account", "/api/v2/mix/order/fills", "/api/v2/mix/order/orders-history", "/api/v2/mix/order/orders-pending",
+  "/api/v2/mix/order/detail", "/api/v2/mix/order/orders-plan-pending", "/api/v2/mix/position/all-position", "/api/v2/mix/position/history-position",
+]);
+export const PRIVATE_POST = new Set([
+  "/api/v2/spot/trade/place-order", "/api/v2/spot/trade/cancel-order",
+  "/api/v2/margin/crossed/place-order", "/api/v2/margin/isolated/place-order",
+  "/api/v2/mix/account/set-margin-mode", "/api/v2/mix/account/set-leverage",
+  "/api/v2/mix/order/place-order", "/api/v2/mix/order/place-tpsl-order", "/api/v2/mix/order/cancel-order",
+  "/api/v2/mix/order/cancel-plan-order", "/api/v2/mix/order/close-positions",
+]);
+const PRIVATE_HEADERS = ["access-key", "access-sign", "access-timestamp", "access-passphrase", "content-type", "locale"];
 const UA = "Mozilla/5.0 (compatible; Sigmael-Market-Gateway/1.0)";
 
 function reject(error: string, status = 403): Response {
@@ -30,7 +47,33 @@ function reject(error: string, status = 403): Response {
   });
 }
 
-/** Private service-binding-only relay. It cannot proxy arbitrary hosts, paths, or instruments. */
+async function relayPrivate(request: Request, incoming: URL, fetchImpl: typeof fetch): Promise<Response> {
+  const path = incoming.pathname.slice("/private".length);
+  const allowed = request.method === "GET" ? PRIVATE_GET : request.method === "POST" ? PRIVATE_POST : null;
+  if (!allowed) return reject("method_not_allowed", 405);
+  if (!allowed.has(path)) return reject("private_path_not_allowed", 404);
+  const upstreamKey = request.headers.get("x-eti-market-upstream");
+  if (upstreamKey !== "api" && upstreamKey !== "capi") return reject("invalid_upstream");
+  const headers = new Headers({ accept: "application/json", "user-agent": UA });
+  for (const name of PRIVATE_HEADERS) { const value = request.headers.get(name); if (value) headers.set(name, value); }
+  try {
+    const upstream = await fetchImpl(new URL(path + incoming.search, UPSTREAMS[upstreamKey]), {
+      method: request.method, headers, body: request.method === "POST" ? await request.text() : undefined,
+      signal: AbortSignal.timeout(12_000), cf: { cacheTtl: 0 },
+    } as RequestInit);
+    const out = new Headers(upstream.headers);
+    out.set("cache-control", "no-store");
+    out.set("x-eti-market-gateway", "sigmael-market-gateway");
+    return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers: out });
+  } catch {
+    // Marked as forwarded: the outcome is unknown and the caller must not resend.
+    return new Response(JSON.stringify({ error: "bitget_upstream_unreachable" }), {
+      status: 502, headers: { "content-type": "application/json", "cache-control": "no-store", "x-eti-market-gateway": "sigmael-market-gateway" },
+    });
+  }
+}
+
+/** Private service-binding relay. It cannot proxy arbitrary hosts, paths, or instruments. */
 export async function handleMarketGatewayRequest(request: Request, fetchImpl: typeof fetch = fetch, env: MarketGatewayEnv = {}): Promise<Response> {
   const expected = env.ETI_EXECUTION_TOKEN ?? "";
   const supplied = request.headers.get("x-eti-market-gateway-auth") ?? "";
@@ -38,8 +81,9 @@ export async function handleMarketGatewayRequest(request: Request, fetchImpl: ty
   let mismatch = 0;
   for (let i = 0; i < expected.length; i++) mismatch |= expected.charCodeAt(i) ^ supplied.charCodeAt(i);
   if (mismatch !== 0) return reject("gateway_auth_required", 401);
-  if (request.method !== "GET") return reject("method_not_allowed", 405);
   const incoming = new URL(request.url);
+  if (incoming.pathname.startsWith("/private/")) return relayPrivate(request, incoming, fetchImpl);
+  if (request.method !== "GET") return reject("method_not_allowed", 405);
   if (!incoming.pathname.startsWith("/proxy/")) return reject("not_found", 404);
   const path = incoming.pathname.slice("/proxy".length);
   if (!ALLOWED_PATHS.has(path)) return reject("market_path_not_allowed", 404);
