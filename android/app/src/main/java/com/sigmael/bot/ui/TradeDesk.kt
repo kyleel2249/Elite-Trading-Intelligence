@@ -172,7 +172,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
         if (next == mode) return
         mode = next
         orderEntry = false
-        message = if (next == DeskMode.LIVE) "LIVE uses real money on Bitget USDT futures." else "DEMO fills are simulated. No exchange is contacted."
+        message = if (next == DeskMode.LIVE) "LIVE uses real money on Bitget USDT futures." else "PAPER fills are simulated. No exchange is contacted."
     }
 
     private fun clearMarket() {
@@ -277,7 +277,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
             null -> Unit
             is Pending.Order -> AlertDialog(
                 onDismissRequest = { pending = null },
-                title = { Text(if (current.ticket.mode == DeskMode.LIVE) "Send REAL order?" else "Place demo order?") },
+                title = { Text(if (current.ticket.mode == DeskMode.LIVE) "Send REAL order?" else "Place paper order?") },
                 text = { Text(current.ticket.summary() + if (current.ticket.mode == DeskMode.LIVE) "\n${leverage}x $marginMode" else "") },
                 confirmButton = {
                     TextButton(onClick = { pending = null; perform { api.placeOrder(current.ticket) } }) {
@@ -338,7 +338,7 @@ fun TradeDesk(state: TradeDeskState) {
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Toggle("DEMO", state.mode == DeskMode.DEMO, Modifier.weight(1f)) { state.changeMode(DeskMode.DEMO) }
+            Toggle("PAPER", state.mode == DeskMode.DEMO, Modifier.weight(1f)) { state.changeMode(DeskMode.DEMO) }
             Toggle("LIVE", state.mode == DeskMode.LIVE, Modifier.weight(1f), Negative) { state.changeMode(DeskMode.LIVE) }
         }
 
@@ -398,7 +398,7 @@ fun TradeDesk(state: TradeDeskState) {
                 }
                 Text(
                     if (state.mode == DeskMode.LIVE) "Live orders open a position and require stop loss and take profit. Close positions in Bitget."
-                    else "Demo sell closes demo holdings; it cannot open a short.",
+                    else "Paper sell closes paper holdings; it cannot open a short.",
                     fontSize = 11.sp, color = Muted
                 )
             }
