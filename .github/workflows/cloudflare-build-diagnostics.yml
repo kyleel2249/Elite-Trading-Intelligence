@@ -1,0 +1,101 @@
+name: Cloudflare Workers Build Diagnostics
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/cloudflare-build-diagnostics.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Inspect latest Cloudflare Workers Build and its logs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          node <<'NODE'
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          if (!account || !token) {
+            console.log("Cloudflare build diagnostics skipped: account/token secrets are unavailable.");
+            process.exit(0);
+          }
+          const base = `https://api.cloudflare.com/client/v4/accounts/${account}`;
+          async function api(path) {
+            const response = await fetch(base + path, { headers: { Authorization: `Bearer ${token}` } });
+            const body = await response.json().catch(() => ({}));
+            if (!response.ok || body.success !== true) {
+              const errors = (body.errors || []).map(e => ({ code: e.code, message: e.message }));
+              throw new Error(`Cloudflare API ${response.status} for ${path}: ${JSON.stringify(errors)}`);
+            }
+            return body.result;
+          }
+          const redact = value => String(value)
+            .replace(/(authorization|token|secret|password|api[_ -]?key)(\\s*[:=]\\s*)[^\\s,;]+/ig, "$1$2[redacted]")
+            .replace(/Bearer\\s+[^\\s]+/ig, "Bearer [redacted]");
+          try {
+            const scripts = await api("/workers/scripts");
+            const worker = (Array.isArray(scripts) ? scripts : []).find(x => x.id === "sigmael-auto-trade");
+            if (!worker?.tag) throw new Error("Worker sigmael-auto-trade was not found in the account scripts list.");
+            console.log("Worker tag:", worker.tag);
+            const [settings, builds, tokens] = await Promise.all([
+              api(`/builds/workers/${worker.tag}`),
+              api(`/builds/workers/${worker.tag}/builds`),
+              api("/builds/tokens").catch(e => ({ diagnosticError: e.message })),
+            ]);
+            const rows = Array.isArray(builds) ? builds : (builds?.builds || []);
+            const current = rows.find(x => x.build_trigger_metadata?.commit_hash === process.env.GITHUB_SHA)
+              || rows.find(x => x.build_outcome === "failure")
+              || rows[0];
+            console.log("Build configuration:", JSON.stringify({
+              provider: settings.git_repository?.provider_type,
+              repository: settings.git_repository?.repo_name,
+              branch: settings.git_repository?.branch,
+              root_directory: settings.production_settings?.root_directory,
+              build_command: settings.production_settings?.build_command,
+              deploy_command: settings.production_settings?.deploy_command,
+              build_token_uuid_suffix: settings.production_settings?.build_token_uuid?.slice(-8) || null,
+              previews_enabled: settings.previews_enabled,
+            }));
+            if (tokens.diagnosticError) {
+              console.log("Build-token inventory unavailable:", redact(tokens.diagnosticError));
+            } else {
+              const list = Array.isArray(tokens) ? tokens : [];
+              const configured = settings.production_settings?.build_token_uuid;
+              const match = list.find(x => x.build_token_uuid === configured);
+              console.log("Configured build token:", match
+                ? `present (${match.build_token_name || "unnamed"})`
+                : "not present in the account build-token inventory");
+            }
+            if (!current) {
+              console.log("No Worker Builds record was returned.");
+              process.exit(0);
+            }
+            console.log("Selected build:", JSON.stringify({
+              build_uuid: current.build_uuid,
+              build_outcome: current.build_outcome,
+              status: current.status,
+              commit_hash: current.build_trigger_metadata?.commit_hash,
+              build_command: current.build_trigger_metadata?.build_command,
+              deploy_command: current.build_trigger_metadata?.deploy_command,
+              created_on: current.created_on,
+            }));
+            const logs = await api(`/builds/builds/${current.build_uuid}/logs`);
+            const lines = Array.isArray(logs?.lines) ? logs.lines : [];
+            console.log("Build log tail:");
+            for (const entry of lines.slice(-120)) {
+              const message = Array.isArray(entry) ? entry[1] : entry;
+              console.log(redact(message));
+            }
+          } catch (error) {
+            console.log("Cloudflare Workers Build diagnosis:", redact(error.message));
+            console.log("The token may need Workers Scripts:Read and Workers CI:Read permissions to inspect build settings/logs.");
+          }
+          NODE
