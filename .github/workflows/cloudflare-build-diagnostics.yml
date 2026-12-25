@@ -97,6 +97,6 @@ jobs:
             }
           } catch (error) {
             console.log("Cloudflare Workers Build diagnosis:", redact(error.message));
-            console.log("The selected token may need Workers Scripts:Read and Workers CI:Read permissions to inspect build settings/logs.");
+            console.log("Workers Builds API requires a user-owned Cloudflare API token with Account permissions: Workers Builds Configuration:Edit and Workers Scripts:Read. A build-token UUID or account-owned API token is not accepted for this API.");
           }
           NODE
