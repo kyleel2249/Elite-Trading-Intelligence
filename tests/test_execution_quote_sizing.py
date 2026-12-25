@@ -110,4 +110,4 @@ def test_signals_endpoint_still_accepts_qty_and_rejects_both_or_neither(client):
         r = client.post("/api/execution/signals", json={"account_id": "a1", "symbol": "XAUUSDT", "side": "buy", **body})
         assert r.status_code == 422
     r = client.post("/api/execution/signals", json={"account_id": "a1", "symbol": "AAPL", "side": "buy", "quote_amount": 10})
-    assert r.status_code == 422
+    assert r.status_code == 403
