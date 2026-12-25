@@ -235,6 +235,23 @@ test("market diagnostics probe every native exchange adapter independently", asy
   assert.ok(body.providers.every((p: any) => p.connectionStatus === "connected"));
 });
 
+test("market diagnostics cache is isolated by portfolio symbol and timeframe", async () => {
+  globalThis.fetch = (async (input: any) => {
+    const host = new URL(String(input)).hostname;
+    if (host.includes("bitget.com")) return new Response(JSON.stringify(bitgetKline));
+    if (host.includes("bybit") || host.includes("bytick")) return new Response(JSON.stringify(bybitKline));
+    if (host.includes("okx.com")) return new Response(JSON.stringify({ code: "0", data: [[String(now), "100", "103", "99", "102", "12"]] }));
+    if (host.includes("binance")) return new Response(JSON.stringify([[String(now), "100", "103", "99", "102", "12"]]));
+    return new Response("unsupported host", { status: 502 });
+  }) as any;
+  const gold = await handleMarket(req("/api/market/diag?symbol=XAUUSDT&interval=15m"), {});
+  const gbp = await handleMarket(req("/api/market/diag?symbol=GBPUSDUSDT&interval=15m"), {});
+  const eur = await handleMarket(req("/api/market/diag?symbol=EURUSDUSDT&interval=1m"), {});
+  assert.equal((await gold.json() as any).symbol, "XAUUSDT");
+  assert.equal((await gbp.json() as any).symbol, "GBPUSDUSDT");
+  assert.equal((await eur.json() as any).symbol, "EURUSDUSDT");
+});
+
 test("Binance spot and USD-M futures route through native Worker providers", async () => {
   const urls: string[] = [];
   globalThis.fetch = (async (input: any) => {
