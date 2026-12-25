@@ -33,12 +33,19 @@ export const overrides = (c: Control): Record<string, string> => ({
 });
 
 /** Cron must obey the saved in-app switch. Without an explicit saved selection, scheduled trading is OFF. */
-export async function scheduledAutopilotEnv<T extends Record<string, any>>(env: T): Promise<T & Record<string, string>> {
+export interface ScheduledAutopilotSettings {
+  ETI_AGENT_AUTOPILOT_ENABLED: string;
+  ETI_AGENT_AUTOPILOT_EXECUTION_MODE: string;
+  ETI_AGENT_AUTOPILOT_SYMBOLS?: string;
+  ETI_AGENT_AUTOPILOT_LEVERAGE?: string;
+  ETI_AGENT_AUTOPILOT_MARGIN_MODE?: string;
+}
+export async function scheduledAutopilotEnv<T extends Record<string, any>>(env: T): Promise<T & ScheduledAutopilotSettings> {
   const control = await readControl(env.ETI_EXECUTION_LOG);
   return {
     ...env,
     ...(control ? overrides(control) : { ETI_AGENT_AUTOPILOT_ENABLED: "false", ETI_AGENT_AUTOPILOT_EXECUTION_MODE: "internal_paper" }),
-  };
+  } as T & ScheduledAutopilotSettings;
 }
 
 export function liveBlockers(env: any): string[] {
