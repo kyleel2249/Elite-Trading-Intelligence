@@ -291,13 +291,13 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
             .put("leverage", status.leverage)
             .put("marginMode", status.marginMode)
         if (status.live) body.put("confirm", "LIVE")
-        val reply = request("/api/autotrade", body, readTimeoutMs = 90_000)
+        val reply = request("/api/autotrade", body, cookie = if (status.live) null else session(), readTimeoutMs = 90_000)
         if (!reply.ok) throw TradeException(reply.error())
     }
 
     /** Sends the current selection to running agents. Never starts them or changes paper/live. */
     suspend fun sync(symbols: List<String>, styles: Collection<DeskStyle>) = io("Agents were not updated: network unavailable.") {
-        val reply = request("/api/autotrade", agentBody("sync", symbols, styles))
+        val reply = request("/api/autotrade", agentBody("sync", symbols, styles), cookie = session())
         if (!reply.ok) throw TradeException("Agents were not updated: " + reply.error())
     }
 
@@ -306,7 +306,7 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
         return io("No reply from the server. Refresh agent status before trying again.") {
             val body = agentBody(action, symbols, styles).put("mode", mode.wire)
             if (mode == DeskMode.LIVE && action != "stop") body.put("confirm", "LIVE")
-            val reply = request("/api/autotrade", body, readTimeoutMs = 90_000)
+            val reply = request("/api/autotrade", body, cookie = if (mode == DeskMode.DEMO) session() else null, readTimeoutMs = 90_000)
             if (!reply.ok) throw TradeException(reply.error())
             when (action) {
                 "start" -> "Auto-trade is ON. Keep this phone online: it runs the agents until you press Stop."
