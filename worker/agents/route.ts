@@ -228,8 +228,8 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
           mode: autopilotMode, executionModeRequested: runtimeStatus.autopilot.executionModeRequested, liveOrdersAllowed, liveBlockers: runtimeStatus.autopilot.blockers, killSwitch: integrity.killSwitch,
           scheduler: {
             enabled, cron: "*/15 * * * *", scalpCron: "* * * * *", cadenceMinutes: 15, scalpCadenceMinutes: 1,
-            sharesCronWithUniverse: true,
-            dispatchOrder: "autopilot_before_universe_early_return",
+            sharesCronWithUniverse: false,
+            dispatchOrder: "portfolio_autopilot_only",
             dispatchRegistered: true,
           },
           lastCycleAgeMs, lastCycleFresh,
