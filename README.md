@@ -64,7 +64,7 @@ Profiles & methods: `GET /api/intelligence/traders`
 
 ## Deterministic Agents
 
-`/agents` lists twelve deterministic statistical/rule-based agents. No LLM SDK,
+`/agents` lists six deterministic portfolio-bound trading agents (Gold, GBP and EUR; one day-trader long and one scalper short per portfolio). No LLM SDK,
 hosted model provider, prompt runtime or external model inference is used. The
 scheduled agent autopilot runs the council and can submit internal-paper orders
 only. It cannot place real-money orders. The separate Bitget gateway is not yet
@@ -94,7 +94,7 @@ The following `X-API-Key` instructions apply to the optional Python service, not
 ```bash
 curl -X POST localhost:8000/api/trading/order \
   -H "X-API-Key: $API_KEY" -H "Content-Type: application/json" \
-  -d '{"provider":"binance","environment":"paper","symbol":"BTCUSDT","side":"buy","qty":0.01}'
+  -d '{"provider":"binance","environment":"paper","symbol":"XAUUSDT","side":"buy","qty":0.01}'
 ```
 
 - **Local development** (`APP_ENV=development`): routes are open if `API_KEY` is unset.
@@ -106,7 +106,7 @@ curl -X POST localhost:8000/api/trading/order \
 
 ## Sigmael Android app
 
-The native Android client under `android/` uses the same Cloudflare Worker API as the PWA and needs no user login. Its **Trade** tab places demo or live orders from the phone, manages trading pairs, and starts or stops agent auto-trade (scalping 1m, day trading 15m). Live orders and agent control require the ETI execution token, which is typed in and never stored. Broker credentials stay server-side; do not embed them in the APK. The pair list includes Bitget's forex perpetual futures (EURUSD, GBPUSD, USDJPY, plus any more found in Bitget's contract list); `EUR/USD` and `EURUSD` are accepted, and these symbols are always priced from Bitget USDT futures. Bitget's forex CFDs are a separate product and are not supported. The **Update** button downloads and installs the newest signed release inside the app.
+The native Android client under `android/` uses the same Cloudflare Worker API as the PWA and needs no user login. Its **Trade** tab exposes exactly three fixed portfolios: Gold (`XAUUSDT`), GBP (`GBPUSDUSDT`) and EUR (`EURUSDUSDT`). Each portfolio has one 15m day trader assigned LONG and one 1m scalper assigned SHORT. Pair discovery, pair editing and strategy switching have been removed. Broker credentials stay server-side; do not embed them in the APK. The **Update** button downloads and installs the newest signed release inside the app.
 
 The same controls are on the web terminal at `/terminal`.
 
@@ -368,7 +368,7 @@ Outcomes are explicit: `executed` (broker order ID and status returned), `reject
 
 The same checks cover every pathway: the dashboard Buy/Sell buttons, `POST /api/orders`, the Global Alpha executor and the agent execution route all call this one handler; futures testnet orders (`POST /api/futures/orders`) use the same kill switch, duplicate protection and refusal audit with their own hard limits. The simulated engine behind `/api/paper/*` applies its own in-process safeguards (kill switch, idempotency, position and loss limits, quantity cap, simulated free-cash check) and its scheduled cycle runs from the cron trigger (analyse-only unless `ETI_PAPER_AUTOEXECUTE=true`).
 
-**Multi-agent autopilot:** twelve specialist agents coordinate through Commander consensus and a binding Risk Manager veto. For each symbol, the autopilot also runs the existing Swift and GainzAlgo engines across scalp, intraday, swing and position strategies; at least three of four strategies must independently agree on a tradeable direction before execution. The five-minute scheduler checks agent confidence, strategy quorum and risk thresholds, then sends eligible orders to ETI INTERNAL PAPER only with attached stop/TP levels. It is enabled for BTCUSDT, ETHUSDT and SOLUSDT with a 15m analysis interval, 0.65 minimum confidence/agreement and a three-position cap. It never calls the Bitget live route. See [docs/AGENT_AUTOPILOT.md](docs/AGENT_AUTOPILOT.md), the [Agent Intelligence Center](/agents), and `GET /api/agents/autopilot` for current status. The twelve agents are structured rule/statistical modules; the optional LLM brief is advisory and cannot override the Risk Manager.
+**Portfolio autopilot:** six dedicated trading agents operate only Gold (`XAUUSDT`), GBP (`GBPUSDUSDT`) and EUR (`EURUSDUSDT`). Each portfolio has one 15m day trader LONG and one 1m scalper SHORT, both bound to that portfolio's single strategy (Gold: intraday; GBP: swing; EUR: position). The day profile runs every 15 minutes and the scalper profile every minute. Both use deterministic analysis, liquidity/FVG confirmation and binding risk checks. Day traders can run internal paper or gated Bitget live futures. Short-only scalpers require live futures; internal paper skips short entries because its ledger is long-only. Execution gateways reject new orders outside the three portfolios while preserving close-only handling for legacy positions. No LLM is used. See [docs/AGENT_AUTOPILOT.md](docs/AGENT_AUTOPILOT.md), the [Agent Intelligence Center](/agents), and `GET /api/agents/autopilot` for current status.
 
 **Omnisignal execute (`POST /api/omnisignal/execute`)** works with no extra service: a BUY plan becomes an ordinary limit order for the same in-Worker flow (ETI Internal Paper, or Binance testnet) and is subject to every safeguard above; the plan's stop and targets are returned but the Worker does not place resting stop/take-profit orders. Optionally set `ETI_EXECUTION_API_URL` + `ETI_EXECUTION_API_TOKEN` to route plans to the Python execution engine instead, which adds per-account limits and protective OCO orders. **Retired settings:** `ETI_RISK_GATE_URL` / `ETI_RISK_GATE_TOKEN` are never read; a deployment that still has them keeps working and `/api/execution/status` reports `legacy_gateway_config_ignored: true` so they can be deleted. A test (`worker/execution.test.ts`) fails the build if any Worker source or config file starts depending on a risk gateway or a live-trading switch again.
 
