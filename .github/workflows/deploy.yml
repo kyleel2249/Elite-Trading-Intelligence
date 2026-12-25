@@ -18,6 +18,7 @@ on:
       - "scripts/prune-cloudflare-vars.mjs"
       - "migrations/**"
       - "package.json"
+      - "docs/ENVIRONMENT_VARIABLES.md"
       - "package-lock.json"
       - ".github/workflows/deploy.yml"
       - ".github/workflows/eti-diagnostics.yml"
