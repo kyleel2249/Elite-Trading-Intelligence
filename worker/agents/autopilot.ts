@@ -235,7 +235,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       const paperExpectedAction = "BUY";
       const accountPayload = body.account as Record<string, number> | undefined;
       if (accountPayload && paperExpectedAction === "SELL" && account) accountPayload.availableUsd = account.equityUsd;
-      // Run the complete twelve-agent council first for every scheduled symbol.
+      // Run the deterministic evidence-analysis and independent risk/security controls first for every scheduled symbol.
       // Authenticated opt-in recording keeps every automatic decision (including NO_TRADE)
       // in the durable D1 archive before any strategy gate can short-circuit the cycle.
       const preflightBody = { ...body, record: true };
