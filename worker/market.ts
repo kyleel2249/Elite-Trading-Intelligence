@@ -473,7 +473,7 @@ export async function getMarketData(endpoint: Endpoint, pIn: Params, orderIn: Pr
       continue; // not compatible -> skip, never substitute data
     }
     for (const host of spec.hosts) {
-      const transport = host.includes("bitget.com") ? ((input: RequestInfo | URL, init?: RequestInit) => bitgetAwareFetch(input, init, marketFetch)) : fetchImpl;
+      const transport = host.includes("bitget.com") ? ((input: RequestInfo | URL, init?: RequestInit) => bitgetAwareFetch(input, init, fetchImpl)) : fetchImpl;
       const raw = await fetchHost(host, req, transport);
       const base = { provider: id, host: raw.headers?.get("x-eti-upstream-host") || host.replace("https://", ""), status: raw.status, latencyMs: raw.latencyMs };
       if (raw.errorClass) {
@@ -516,8 +516,7 @@ async function runDiagnostics(env: MarketEnv, symbol: string, interval: string, 
   if (diagCache?.key === cacheKey && Date.now() - diagCache.at < 10_000) return diagCache.body;
   const order: ProviderId[] = ["bybit", "binance", "okx", "bitget", "bitget_mix"];
   const intervalSec = INTERVAL_SECONDS[interval] || 60;
-  // Diagnostics must exercise the same authenticated service-binding egress path as live analysis.
-  const marketFetch = createMarketFetcher(env, fetchImpl);
+  // The caller passes the already-configured market fetcher so diagnostics use the same service binding as live analysis.
   const providers = await Promise.all((["binance", "binance_usdm", "bybit", "okx", "bitget", "bitget_mix"] as ProviderId[]).map(async (id) => {
     const params: Params = id === "bybit" ? { symbol, interval, limit: 5, market: "spot", category: "spot" }
       : id === "bitget_mix" || id === "binance_usdm" ? { symbol, interval, limit: 5, market: "futures", category: id === "bitget_mix" ? "USDT-FUTURES" : "linear" }
