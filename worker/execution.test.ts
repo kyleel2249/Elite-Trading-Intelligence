@@ -74,9 +74,13 @@ test("automated entries must match the exact agent, portfolio, side and strategy
   assert.equal(((await wrongSide.json()) as any).error, "trading_agent_assignment_mismatch");
   const wrongPair = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday", symbol: "GBPUSDUSDT" }));
   assert.equal(wrongPair.status, 403);
-  const wrongStrategy = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "swing" }, strategyId: "swing" }));
+  const wrongStrategy = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "swing" }, strategyId: "swing", interval: "15m" }));
   assert.equal(wrongStrategy.status, 403);
-  const accepted = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday" }));
+  const missingTimeframe = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday" }));
+  assert.equal(missingTimeframe.status, 403);
+  const wrongTimeframe = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday", interval: "1m" }));
+  assert.equal(wrongTimeframe.status, 403);
+  const accepted = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday", interval: "15m" }));
   assert.equal(accepted.status, 201);
   const body: any = await accepted.json();
   assert.equal(body.mode, "internal_paper");
