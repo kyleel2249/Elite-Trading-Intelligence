@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { executionStatus, handleExecution, type ExecutionEnv } from "./execution.ts";
+import { internalRequest } from "./auth/internal.ts";
 import { releaseReservation, reserveOrder, type OrderFacts } from "./safeguards.ts";
 
 const TOKEN = "t".repeat(40), NOW = 1_900_000_000_000;
@@ -29,6 +30,8 @@ const deps: any = { now: () => NOW, priceOf: async () => 100, fetchImpl: async (
 const post = (env: ExecutionEnv, body: unknown, path = "/api/orders", token: string | null = TOKEN) =>
   handleExecution(new Request("https://e.test" + path, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) }, body: typeof body === "string" ? body : JSON.stringify(body) }), env, deps);
 const history = (env: ExecutionEnv, qs = "") => handleExecution(new Request("https://e.test/api/execution/history" + qs, { headers: { authorization: "Bearer " + TOKEN } }), env, deps);
+const postInternal = (env: ExecutionEnv, body: unknown, path = "/api/orders") =>
+  handleExecution(internalRequest("https://e.internal" + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), env, deps);
 
 test("execution status reports Bitget live readiness and no external risk gateway", () => {
   const { env } = mkEnv({ ETI_LIVE_TRADING_ENABLED: "true" });
@@ -66,14 +69,14 @@ test("legacy Binance and Alpaca new entries are retired; close-only handling rem
 
 test("automated entries must match the exact agent, portfolio, side and strategy assignment", async () => {
   const { env } = mkEnv();
-  const wrongSide = await post(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday", side: "sell" }));
+  const wrongSide = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday", side: "sell" }));
   assert.equal(wrongSide.status, 403);
   assert.equal(((await wrongSide.json()) as any).error, "trading_agent_assignment_mismatch");
-  const wrongPair = await post(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday", symbol: "GBPUSDUSDT" }));
+  const wrongPair = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday", symbol: "GBPUSDUSDT" }));
   assert.equal(wrongPair.status, 403);
-  const wrongStrategy = await post(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "swing" }, strategyId: "swing" }));
+  const wrongStrategy = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "swing" }, strategyId: "swing" }));
   assert.equal(wrongStrategy.status, 403);
-  const accepted = await post(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday" }));
+  const accepted = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday" }));
   assert.equal(accepted.status, 201);
   const body: any = await accepted.json();
   assert.equal(body.mode, "internal_paper");
@@ -85,7 +88,7 @@ test("Bitget live entries fail closed until live flag, egress and credentials ar
   const { env } = mkEnv();
   const live = order({ broker: "bitget", liveConfirmed: true, strategyId: "intraday",
     executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" } });
-  const r = await post(env, live, "/api/orders/live");
+  const r = await postInternal(env, live, "/api/orders/live");
   assert.ok([423, 503].includes(r.status));
   assert.equal((await r.json() as any).broker_contacted, false);
 });
