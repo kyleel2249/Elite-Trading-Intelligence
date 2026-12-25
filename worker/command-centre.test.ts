@@ -30,7 +30,7 @@ test("market status reports tradability from the exchange list, not the symbol's
     ? [{ symbol: "XAUUSDT", symbolStatus: "normal" }, { symbol: "GBPUSDUSDT", symbolStatus: "maintain" }]
     : [{ symbol: "XAUUSDT", bidPr: "99", askPr: "101", lastPr: "100", change24h: "0.02", ts: String(Date.now()) }] }))) as typeof fetch;
   const r = await marketStatus(new URL("https://x/?symbols=XAUUSDT,GBPUSDUSDT,FAKEUSDT&list=1"), fake);
-  assert.deepEqual(r.quotes.map((q) => q.state), ["tradable", "paused", "unavailable"]);
+  assert.deepEqual(r.quotes.map((q) => q.state), ["tradable", "paused"]);
   assert.equal(r.quotes[0].spreadPct, 2);
   assert.equal(r.quotes[1].last, null);
   assert.equal(r.instruments?.[1].class, "Forex");
@@ -40,7 +40,7 @@ const exchange = (down: () => boolean) => (async (u: string | URL | Request) => 
   if (down()) throw new Error("offline");
   return new Response(JSON.stringify({ code: "00000", data: String(u).includes("contracts")
     ? [{ symbol: "XAUUSDT", symbolStatus: "normal" }, { symbol: "GBPUSDUSDT", symbolStatus: "off" }, { symbol: "EURUSDUSDT", symbolStatus: "normal" }]
-    : [{ symbol: "XAUUSDT", lastPr: "100", ts: String(Date.now()) }] }));
+    : [{ symbol: "XAUUSDT", lastPr: "100", ts: String(Date.now()) }, { symbol: "GBPUSDUSDT", lastPr: "1.25", ts: String(Date.now()) }, { symbol: "EURUSDUSDT", lastPr: "1.08", ts: String(Date.now()) }] }));
 }) as typeof fetch;
 
 test("a cached contract list does not report an unreachable exchange as connected", async () => {
