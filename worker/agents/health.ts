@@ -16,6 +16,7 @@ type RuntimeEnv = {
   ETI_EXECUTION_TOKEN?: string;
   ETI_EXECUTION_LOG?: unknown;
   ETI_PORTFOLIO_DB?: unknown;
+  ETI_AGENT_DB?: unknown;
   ETI_KILL_SWITCH?: string;
   ETI_BITGET_LIVE_ENABLED?: string;
   ETI_BITGET_EGRESS_VERIFIED?: string;
@@ -61,7 +62,7 @@ export function agentRuntimeStatus(env: RuntimeEnv) {
       externalDataRequired: agent.externalDataRequired,
     })),
     persistence: {
-      durableD1: !!env.ETI_PORTFOLIO_DB,
+      durableD1: !!env.ETI_AGENT_DB,
       executionKv: !!env.ETI_EXECUTION_LOG,
     },
     marketData: {
