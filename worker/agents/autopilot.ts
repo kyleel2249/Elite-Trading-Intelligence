@@ -214,7 +214,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   for (const symbol of scheduledSymbols) {
     const assignment = tradingAssignment(symbol, style)!;
     const pairStrategy = assignment.strategy;
-    const recordOutcome = (value: Record<string, unknown>) => recordOutcome({ portfolio: assignment.portfolioId, agentId: assignment.agentId, role: assignment.role, assignedSide: assignment.side, strategy: pairStrategy, symbol, ...value });
+    const recordOutcome = (value: Record<string, unknown>) => outcomes.push({ portfolio: assignment.portfolioId, agentId: assignment.agentId, role: assignment.role, assignedSide: assignment.side, strategy: pairStrategy, symbol, ...value });
     // Paper runs claim separately, so an on-demand demo run can never take the live schedule's slot.
     const claim = "agent-autopilot:slot:" + (liveMode ? "" : "paper:") + symbol + ":" + interval + ":" + slot;
     if (await env.ETI_EXECUTION_LOG.get(claim)) { recordOutcome({ symbol, status: "skipped", reason: "already_processed_this_slot" }); continue; }
