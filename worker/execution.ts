@@ -361,7 +361,9 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
   const gate = readinessMode(env);
   if (gate !== "off") {
     try {
-      const r = await readinessForOrder(env as any, broker === "binance" ? "crypto" : "equities", symbol, now);
+      const readinessMarket = broker === "eti_paper" ? (symbol === "XAUUSDT" ? "crypto" : "forex") : broker === "binance" ? "crypto" : "equities";
+      const readinessSymbol = broker === "eti_paper" && readinessMarket === "forex" ? symbol.slice(0, 6) : symbol;
+      const r = await readinessForOrder(env as any, readinessMarket, readinessSymbol, now);
       readinessEvidence = { gate, status: r.status, reasons: r.reasons, evaluated: r.evaluated, notEvaluated: r.notEvaluated, generatedAt: r.generatedAt };
       if (gate === "enforce" && (r.status === "AVOID_TRADING" || r.status === "HIGH_RISK"))
         return refuse("readiness", 403, "readiness_gate_rejected", ["The ETI Market Readiness Engine advises against opening new positions now."], { readiness: { status: r.status, recommendation: r.recommendation, reasons: r.reasons, blockers: r.blockers } });
