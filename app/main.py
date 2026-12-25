@@ -41,9 +41,6 @@ from app.knowledge.registry import attribution_for_decision
 from app.streaming.manager import stream_hub
 from app.jobs.mark_to_market import mtm_job
 from app.jobs.reconcile import reconcile_job
-from app.jobs.investor_monitor import investor_monitor_job
-from app.jobs.execution_supervisor import execution_supervisor_job
-from app.jobs.paper_autopilot import paper_job
 from app.services.persistence import save_snapshot, save_council_decision, save_forecast
 from app.models import CouncilDecisionRecord
 from app.api.knowledge import router as knowledge_router
@@ -59,7 +56,6 @@ from app.api.markets import router as markets_router
 from app.api.analytics import router as analytics_router
 from app.api.strategies import router as strategies_router
 from app.prediction_ledger.api import router as predictions_router
-from app.prediction_ledger.job import prediction_resolver_job
 from app.prediction_ledger.service import record_from_forecast
 
 logger = logging.getLogger("eti")
@@ -150,43 +146,9 @@ async def lifespan(app: FastAPI):
     await asyncio.to_thread(_seed_memory, settings)
     mtm_job.interval_seconds = settings.mtm_interval_seconds
     reconcile_job.interval_seconds = settings.reconcile_interval_seconds
-    investor_monitor_job.interval_seconds = settings.investor_monitor_interval_seconds
-    execution_supervisor_job.interval_seconds = settings.execution_supervisor_interval_seconds
-    paper_job.configure(settings)
-    adaptive_job = None
-    try:
-        from app.jobs.adaptive_edge_job import adaptive_edge_job as adaptive_job
-
-        adaptive_job.interval_seconds = settings.adaptive_edge_interval_seconds
-    except Exception:
-        logger.exception("startup: adaptive_edge_job could not be imported")
-    alpha_job = None
-    try:
-        from app.alpha.research_job import alpha_research_job as alpha_job
-
-        alpha_job.interval_seconds = getattr(settings, "alpha_research_interval_seconds", alpha_job.interval_seconds)
-    except Exception:
-        logger.warning("startup: alpha_research_job unavailable", exc_info=True)
-    await _start_component("stream_hub", lambda: stream_hub.start(["btcusdt", "ethusdt"]))
+    await _start_component("stream_hub", lambda: stream_hub.start(["xauusdt", "gbpusdusdt", "eurusdusdt"]))
     await _start_component("mtm_job", mtm_job.start)
     await _start_component("reconcile_job", reconcile_job.start)
-    await _start_component("paper_job", paper_job.start)
-    await _start_component("prediction_resolver_job", prediction_resolver_job.start)
-    if adaptive_job is not None:
-        await _start_component("adaptive_edge_job", adaptive_job.start)
-    if settings.quiver_configured:
-        await _start_component("investor_monitor_job", investor_monitor_job.start)
-    # These two used to sit after the first `yield` (a second yield in one lifespan), so they only ever ran at
-    # shutdown and never at startup. Start them here, before the single yield.
-    if settings.execution_enabled:
-        await _start_component("execution_supervisor_job", execution_supervisor_job.start)
-    if (alpha_job is not None and getattr(settings, "alpha_research_enabled", False)
-            and (getattr(settings, "app_env", "") or "").strip().lower() != "test"):
-        await _start_component("alpha_research_job", alpha_job.start)
-    if getattr(settings, "symbol_sync_enabled", True) and (getattr(settings, "app_env", "") or "").strip().lower() != "test":
-        # Keep exchange pair lists (Bybit, Bitget spot + futures, Alpaca) synced every minute from boot, not only after the first API call.
-        from app.market import symbols as symbol_catalogue
-        symbol_catalogue.ensure_sync_started(settings)
     try:
         yield
     finally:
@@ -196,12 +158,7 @@ async def lifespan(app: FastAPI):
             await symbol_catalogue.stop_sync()
         except Exception:
             logger.warning("shutdown: symbol sync did not stop cleanly", exc_info=True)
-        stops = [execution_supervisor_job.stop(), paper_job.stop(), investor_monitor_job.stop(),
-                 prediction_resolver_job.stop(), reconcile_job.stop(), mtm_job.stop(), stream_hub.stop()]
-        if alpha_job is not None:
-            stops.insert(0, alpha_job.stop())
-        if adaptive_job is not None:
-            stops.append(adaptive_job.stop())
+        stops = [reconcile_job.stop(), mtm_job.stop(), stream_hub.stop()]
         results = await asyncio.gather(*stops, return_exceptions=True)
         for result in results:
             if isinstance(result, BaseException):
@@ -407,12 +364,7 @@ async def providers_status(settings: Settings = Depends(get_settings)):
     bybit = BybitClient(settings)
     quiver = QuiverClient(settings)
     liquid = LiquidClient(settings)
-    try:
-        from app.jobs.adaptive_edge_job import adaptive_edge_job
-
-        adaptive_status = adaptive_edge_job.status()
-    except Exception:
-        adaptive_status = {"running": False, "error": "unavailable"}
+    adaptive_status = {"running": False, "reason": "legacy_adaptive_trader_retired"}
     return {
         "alpaca": await alpaca.health(),
         "bybit": await bybit.health(),
@@ -424,10 +376,10 @@ async def providers_status(settings: Settings = Depends(get_settings)):
         "streams": stream_hub.status(),
         "mtm": mtm_job.status(),
         "reconcile": reconcile_job.status(),
-        "investor_monitor": investor_monitor_job.status(),
-        "execution_supervisor": execution_supervisor_job.status(),
-        "paper_engine": paper_job.status(),
-        "prediction_resolver": prediction_resolver_job.status(),
+        "investor_monitor": {"running": False, "reason": "retired"},
+        "execution_supervisor": {"running": False, "reason": "retired"},
+        "paper_engine": {"running": False, "reason": "legacy_generic_paper_autopilot_retired"},
+        "prediction_resolver": {"running": False, "reason": "retired"},
         "adaptive_edge": adaptive_status,
         "fred_configured": settings.fred_configured,
         "news_configured": settings.news_configured,
