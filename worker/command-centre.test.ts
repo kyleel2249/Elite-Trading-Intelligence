@@ -17,7 +17,7 @@ test("anonymous callers cannot read or change the live account", async () => {
   const state: any = await (await entry.fetch(new Request("https://x.test/api/command?mode=live"), env())).json();
   assert.equal(state.book.locked, true);
   assert.equal(state.book.positions, undefined);
-  const close = await entry.fetch(new Request("https://x.test/api/command", { method: "POST", body: JSON.stringify({ action: "close", symbol: "BTCUSDT" }) }), env());
+  const close = await entry.fetch(new Request("https://x.test/api/command", { method: "POST", body: JSON.stringify({ action: "close", symbol: "XAUUSDT" }) }), env());
   assert.equal(close.status, 401);
 });
 
@@ -27,25 +27,25 @@ test("the account summary shows every metric", () => {
 
 test("market status reports tradability from the exchange list, not the symbol's look", async () => {
   const fake = (async (u: string) => new Response(JSON.stringify({ code: "00000", data: String(u).includes("contracts")
-    ? [{ symbol: "BTCUSDT", symbolStatus: "normal" }, { symbol: "XAUUSDT", symbolStatus: "maintain" }]
-    : [{ symbol: "BTCUSDT", bidPr: "99", askPr: "101", lastPr: "100", change24h: "0.02", ts: String(Date.now()) }] }))) as typeof fetch;
-  const r = await marketStatus(new URL("https://x/?symbols=BTCUSDT,XAUUSD,FAKEUSDT&list=1"), fake);
+    ? [{ symbol: "XAUUSDT", symbolStatus: "normal" }, { symbol: "GBPUSDUSDT", symbolStatus: "maintain" }]
+    : [{ symbol: "XAUUSDT", bidPr: "99", askPr: "101", lastPr: "100", change24h: "0.02", ts: String(Date.now()) }] }))) as typeof fetch;
+  const r = await marketStatus(new URL("https://x/?symbols=XAUUSDT,GBPUSDUSDT,FAKEUSDT&list=1"), fake);
   assert.deepEqual(r.quotes.map((q) => q.state), ["tradable", "paused", "unavailable"]);
   assert.equal(r.quotes[0].spreadPct, 2);
   assert.equal(r.quotes[1].last, null);
-  assert.equal(r.instruments?.[1].class, "Commodities");
+  assert.equal(r.instruments?.[1].class, "Forex");
 });
 
 const exchange = (down: () => boolean) => (async (u: string | URL | Request) => {
   if (down()) throw new Error("offline");
   return new Response(JSON.stringify({ code: "00000", data: String(u).includes("contracts")
-    ? [{ symbol: "BTCUSDT", symbolStatus: "normal" }, { symbol: "ETHUSDT", symbolStatus: "off" }]
-    : [{ symbol: "BTCUSDT", lastPr: "100", ts: String(Date.now()) }] }));
+    ? [{ symbol: "XAUUSDT", symbolStatus: "normal" }, { symbol: "GBPUSDUSDT", symbolStatus: "off" }, { symbol: "EURUSDUSDT", symbolStatus: "normal" }]
+    : [{ symbol: "XAUUSDT", lastPr: "100", ts: String(Date.now()) }] }));
 }) as typeof fetch;
 
 test("a cached contract list does not report an unreachable exchange as connected", async () => {
   let down = false;
-  const url = new URL("https://x/?symbols=BTCUSDT"), fake = exchange(() => down);
+  const url = new URL("https://x/?symbols=XAUUSDT"), fake = exchange(() => down);
   assert.equal((await marketStatus(url, fake)).exchange, true);
   down = true;
   await new Promise((r) => setTimeout(r, 2100)); // past the ticker cache
@@ -57,12 +57,12 @@ test("auto-trade refuses pairs the exchange does not offer", async () => {
   const real = globalThis.fetch;
   globalThis.fetch = exchange(() => false);
   try {
-    assert.deepEqual(await blockedSymbols(["BTCUSDT", "ETHUSDT", "FAKEUSDT"]), ["ETHUSDT", "FAKEUSDT"]);
+    assert.deepEqual(await blockedSymbols(["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT", "FAKEUSDT"]), ["FAKEUSDT"]);
     const e = env();
-    const send = (symbols: string[]) => entry.fetch(new Request("https://x/api/autotrade", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "start", mode: "demo", symbols, styles: ["day_trading"] }) }), e);
-    const bad = await send(["BTCUSDT", "FAKEUSDT"]);
+    const send = (symbols: string[]) => entry.fetch(new Request("https://x/api/autotrade", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "start", mode: "demo", symbols, styles: ["scalping", "day_trading"] }) }), e);
+    const bad = await send(["XAUUSDT", "FAKEUSDT"]);
     assert.equal(bad.status, 409);
     assert.deepEqual(((await bad.json()) as any).symbols, ["FAKEUSDT"]);
-    assert.equal((await send(["BTCUSDT"])).status, 200);
+    assert.equal((await send(["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"])).status, 200);
   } finally { globalThis.fetch = real; }
 });
