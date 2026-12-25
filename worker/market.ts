@@ -4,7 +4,7 @@
  * No paid relay or public-market API keys are required. Venue selection is explicit and never cross-substituted.
  */
 
-export interface MarketEnv { MARKET_PROVIDER_ORDER?: string; /** D1 binding; when present, the persisted Bitget catalogue is the labelled fallback if Bitget cannot be reached. */ ETI_PORTFOLIO_DB?: unknown }
+export interface MarketEnv { MARKET_PROVIDER_ORDER?: string; /** Isolated D1 binding for the persisted Bitget catalogue. */ ETI_MARKET_DB?: unknown }
 
 import { snapshotRows, type CatalogueCategory, type CatalogueDb } from "./bitget/catalogue-store.ts";
 export type ProviderId = "binance" | "bybit" | "okx" | "binance_usdm" | "bitget" | "bitget_mix";
@@ -871,7 +871,7 @@ export async function listBybitSymbols(market: MarketKind = "spot", fetchImpl: t
 
 /** Stored Bitget pairs for the given categories, or nothing when D1 is unbound or unreadable. Always labelled stale by the caller. */
 async function bitgetSnapshot(env: MarketEnv, categories: CatalogueCategory[]): Promise<{ rows: SymbolRow[]; fetchedAt: number | null }> {
-  const db = env?.ETI_PORTFOLIO_DB as CatalogueDb | undefined;
+  const db = env?.ETI_MARKET_DB as CatalogueDb | undefined;
   if (!db) return { rows: [], fetchedAt: null };
   try { return await snapshotRows(db, categories); } catch { return { rows: [], fetchedAt: null }; }
 }
