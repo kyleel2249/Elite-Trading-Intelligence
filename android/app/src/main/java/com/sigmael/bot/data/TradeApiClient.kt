@@ -166,9 +166,9 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
 
     private fun session(): String {
         paperCookie?.let { return it }
-        val reply = request("/api/auth/session", JSONObject().put("environment", "paper"))
+        val reply = request("/api/auth/session", JSONObject().put("environment", "testnet"))
         val cookie = reply.cookies.joinToString("; ") { it.substringBefore(';') }
-        if (!reply.ok || cookie.isEmpty()) throw TradeException("Paper session refused: " + reply.error())
+        if (!reply.ok || cookie.isEmpty()) throw TradeException("Bitget Demo session refused: " + reply.error())
         paperCookie = cookie
         return cookie
     }
@@ -204,18 +204,17 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
     }
 
     private suspend fun placeDemo(ticket: OrderTicket): String =
-        io("No reply from the server. Check paper history before retrying.") {
-            val body = orderBody(ticket).put("broker", "eti_paper")
-            if (ticket.buy && ticket.takeProfit != null) body.put("plan", JSONObject().put("tp1", ticket.takeProfit))
-            var reply = request("/api/orders", body, cookie = session())
-            if (reply.code == 401) { // refused before processing, so one resend with a fresh session is safe
-                paperCookie = null
-                reply = request("/api/orders", body, cookie = session())
-            }
+        io("No reply from the server. Check Bitget Demo order history before retrying.") {
+            val market = tickerNow(ticket.symbol)
+            TradeRules.problem(ticket, market)?.let { throw TradeException(it) }
+            val body = orderBody(ticket).put("broker", "bitget_demo")
+                .put("bitgetMarket", "usdt-futures").put("leverage", leverage)
+                .put("marginMode", marginMode).put("tradeSide", "open")
+                .put("referencePrice", market).put("referencePriceTimestamp", System.currentTimeMillis())
+                .put("plan", JSONObject().put("tp1", ticket.takeProfit))
+            val reply = request("/api/orders/live", body, cookie = session(), readTimeoutMs = 60_000)
             if (!reply.ok) throw TradeException(reply.error())
-            val fill = reply.json.optJSONObject("fill")
-            if (fill != null) "Paper order filled at " + fill.optDouble("price")
-            else "Paper order " + (reply.json.optJSONObject("order")?.optString("status") ?: "resting")
+            "Bitget Demo accepted order (ID " + reply.json.optString("brokerOrderId", "unknown") + "). Confirm fill in Bitget Demo history."
         }
 
     /** The agents' decisions for phone-direct trading. Never places an order. */
@@ -262,7 +261,7 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
         val blockers = json.optJSONArray("liveBlockers") ?: JSONArray()
         val manual = json.optString("schedule") == "manual"
         val text = buildString {
-            append("Agents ").append(if (enabled) "ON" else "OFF").append(" · ").append(if (live) "LIVE" else "PAPER")
+            append("Agents ").append(if (enabled) "ON" else "OFF").append(" · ").append(if (live) "LIVE" else "BITGET DEMO")
             if (control != null) {
                 val symbols = control.optJSONArray("symbols") ?: JSONArray()
                 append("\nPortfolios: ").append((0 until symbols.length()).joinToString(", ") { symbols.optString(it) })
