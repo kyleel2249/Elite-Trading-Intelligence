@@ -1,4 +1,5 @@
-/** Durable, append-only D1 persistence for complete multi-agent decision snapshots. */
+/** Durable, append-only D1 persistence for the six portfolio-bound trading agents. */
+import { isAllowedPortfolioSymbol, TRADING_SYMBOLS } from "./portfolio-config.ts";
 export interface AgentDecisionSnapshot {
   schema: "eti.analysis/1"; id: string; symbol: string; interval: string; generatedAt: string;
   decision: { action: "BUY" | "SELL" | "NO_TRADE"; confidence: number };
@@ -20,7 +21,7 @@ function safeConfidence(value: unknown): number {
 export async function persistAgentDecision(db: AgentAuditDb, snapshot: AgentDecisionSnapshot, executed = false): Promise<PersistResult> {
   const createdAt = Date.parse(snapshot.generatedAt);
   if (!snapshot.id || snapshot.id.length > 128 || !Number.isFinite(createdAt)) throw new Error("invalid_decision_identity");
-  if (!/^[A-Z0-9]{5,20}$/.test(snapshot.symbol) || !snapshot.interval) throw new Error("invalid_decision_market");
+  if (!isAllowedPortfolioSymbol(snapshot.symbol) || !snapshot.interval) throw new Error("invalid_decision_market");
   if (!["BUY", "SELL", "NO_TRADE"].includes(snapshot.decision?.action)) throw new Error("invalid_decision_action");
   const payload = JSON.stringify({ ...snapshot, audit: { executed: executed === true, persistedAt: new Date().toISOString() } });
   if (payload.length > 750_000) throw new Error("decision_snapshot_too_large");
@@ -33,8 +34,9 @@ export async function listAgentDecisions(db: AgentAuditDb, options: { limit?: nu
   const before = Number.isFinite(options.before) ? Number(options.before) : null;
   const beforeId = options.beforeId;
   if (beforeId !== undefined && (!beforeId || before === null || beforeId.length > 128)) throw new Error("invalid_pagination_cursor");
-  const symbol = options.symbol && /^[A-Z0-9]{5,20}$/.test(options.symbol) ? options.symbol : null;
-  const clauses: string[] = [], values: unknown[] = [];
+  const symbol = options.symbol && isAllowedPortfolioSymbol(options.symbol) ? options.symbol : null;
+  if (options.symbol && !symbol) throw new Error("invalid_decision_market");
+  const clauses: string[] = ["symbol IN (?, ?, ?)"], values: unknown[] = [...TRADING_SYMBOLS];
   if (before !== null && beforeId !== undefined) {
     clauses.push("(created_at < ? OR (created_at = ? AND id < ?))");
     values.push(before, before, beforeId);
@@ -80,9 +82,10 @@ export async function summarizeAgentMemory(
   options: { since?: number; symbol?: string } = {},
 ): Promise<AgentMemorySummary> {
   const windowStart = Number.isFinite(options.since) ? Number(options.since) : Date.now() - 30 * 24 * 60 * 60 * 1000;
-  const symbol = options.symbol && /^[A-Z0-9]{5,20}$/.test(options.symbol) ? options.symbol : null;
-  const where = symbol ? "created_at >= ? AND symbol = ?" : "created_at >= ?";
-  const values = symbol ? [windowStart, symbol] : [windowStart];
+  const symbol = options.symbol && isAllowedPortfolioSymbol(options.symbol) ? options.symbol : null;
+  if (options.symbol && !symbol) throw new Error("invalid_decision_market");
+  const where = symbol ? "created_at >= ? AND symbol IN (?, ?, ?) AND symbol = ?" : "created_at >= ? AND symbol IN (?, ?, ?)";
+  const values = symbol ? [windowStart, ...TRADING_SYMBOLS, symbol] : [windowStart, ...TRADING_SYMBOLS];
   const result = await db.prepare(
     `SELECT COUNT(*) AS total,
       SUM(CASE WHEN action = 'BUY' THEN 1 ELSE 0 END) AS buy,
@@ -130,7 +133,7 @@ export async function persistAgentOutcome(db: AgentAuditDb, event: AgentOutcomeE
   const occurredAt = Date.parse(event.occurredAt);
   if (!/^[a-zA-Z0-9_-]{8,128}$/.test(event.eventId) || !/^[a-zA-Z0-9_-]{8,128}$/.test(event.decisionId) || !Number.isFinite(occurredAt) || occurredAt > now + 60_000)
     throw new Error("invalid_outcome_identity");
-  if (!/^[A-Z0-9]{5,20}$/.test(event.symbol) || !["paper","bitget"].includes(event.venue) || !OUTCOME_STATUSES.has(event.status))
+  if (!isAllowedPortfolioSymbol(event.symbol) || !["paper","bitget"].includes(event.venue) || !OUTCOME_STATUSES.has(event.status))
     throw new Error("invalid_outcome_market_or_status");
   const quantity = optionalFinite(event.quantity, "quantity");
   const averageFillPrice = optionalFinite(event.averageFillPrice, "average_fill_price");
