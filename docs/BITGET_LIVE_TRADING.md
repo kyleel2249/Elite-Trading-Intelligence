@@ -18,7 +18,7 @@ Configure dedicated Cloudflare Worker secrets for Bitget Demo:
 - `BITGET_DEMO_API_SECRET`
 - `BITGET_DEMO_API_PASSPHRASE`
 
-Set `ETI_BITGET_DEMO_ENABLED=true` and set `ETI_BITGET_DEMO_EGRESS_VERIFIED=true` only after a successful signed, read-only Demo API verification. Demo requests use the separate demo credentials and the mandatory `paptrading: 1` header. Live credentials are never used as a Demo fallback.
+Set `ETI_BITGET_DEMO_ENABLED=true`. Verify the Demo credentials with an authenticated read-only request to `GET /api/bitget/verify?environment=demo` (send the Worker master execution token as a Bearer token). The route uses the dedicated Demo key, applies the mandatory `paptrading: 1` header, and records a successful verification timestamp in the execution KV. Only after this check succeeds, set `ETI_BITGET_DEMO_EGRESS_VERIFIED=true`. Demo requests use the separate Demo credentials; Live credentials are never used as a fallback.
 
 The Demo API key must be created while switched to Bitget Demo mode. Keep withdrawal/transfer permissions disabled.
 
