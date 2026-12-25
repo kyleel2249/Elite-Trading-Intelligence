@@ -208,7 +208,7 @@ test("API: the full UI lifecycle through /api/orders and /api/portfolio, per-env
   assert.equal(st.positions.length, 0); assert.equal(st.closed.length, 1); assert.equal(st.stats.trades, 1); assert.equal(st.openOrders.length, 0); assert.ok(st.pnl.realizedNet > 0);
   assert.ok(st.orders.some((o: any) => o.status === "cancelled"), "cancelled orders stay visible in history"); assert.ok(st.fills.length >= 3);
   assert.equal((await api(env, "/api/portfolio/state?environment=exchange_testnet", { cookies: testnet })).body.closed.length, 0, "testnet view is separate and empty");
-  const hist = await api(env, "/api/portfolio/history?environment=internal_paper&result=win&symbol=btc", { cookies: paper }); assert.equal(hist.body.count, 1);
+  const hist = await api(env, "/api/portfolio/history?environment=internal_paper&result=win&symbol=xau", { cookies: paper }); assert.equal(hist.body.count, 1);
   assert.equal((await api(env, "/api/portfolio/history?environment=internal_paper&result=loss", { cookies: paper })).body.count, 0);
   const csv = await api(env, "/api/portfolio/history?environment=internal_paper&format=csv", { cookies: paper }); assert.ok(csv.text.startsWith("symbol,side,qty")); assert.ok(csv.text.split("\n")[1].includes("Internal Paper"));
   assert.equal((await api(env, "/api/portfolio/plan", { method: "POST", body: { environment: "internal_paper", symbol: "XAUUSDT", stop: 1 }, cookies: paper })).r.status, 409, "no open position");
@@ -216,23 +216,16 @@ test("API: the full UI lifecycle through /api/orders and /api/portfolio, per-env
   assert.equal(JSON.stringify(st).includes(env.ETI_EXECUTION_TOKEN), false, "no secrets in responses");
 });
 
-test("API: testnet order through the gateway lands in the testnet ledger with broker fills and is isolated from paper", async () => {
-  reset(); const env = mk({ ALPACA_API_KEY: "ak", ALPACA_SECRET_KEY: "as", BINANCE_API_KEY: "bk", BINANCE_SECRET_KEY: "bs" }); const testnet = await sess(env, "testnet"), paper = await sess(env, "paper");
-  const fetchImpl: any = async (u: any, init: any) => { const url = String(u), j = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s });
-    const path = url.includes("binance") ? new URL(url).pathname : "";
-    if (path.endsWith("/exchangeInfo")) return j({ symbols: [{ symbol: "XAUUSDT", baseAsset: "XAU", quoteAsset: "USDT", status: "TRADING" }] });
-    if (path.endsWith("/ticker/price")) return j({ price: "50000" });
-    if (url.includes("/api/v3/account")) return j({ canTrade: true, balances: [{ asset: "USDT", free: "1000000" }, { asset: "XAU", free: "1000" }] });
-    if (url.includes("testnet.binance.vision/api/v3/order") && init?.method === "POST") return j({ orderId: 4242, status: "FILLED", executedQty: "0.5", cummulativeQuoteQty: "25000", fills: [{ price: "50000", qty: "0.5", commission: "12.5", commissionAsset: "USDT", tradeId: 99 }] });
-    return j({}, 404); };
+test("API: legacy Binance testnet entries are retired and never reach the broker", async () => {
+  reset(); const env = mk({ BINANCE_API_KEY: "bk", BINANCE_SECRET_KEY: "bs" }); const testnet = await sess(env, "testnet");
+  let brokerCalls = 0;
+  const fetchImpl: any = async () => { brokerCalls++; return new Response("unexpected", { status: 500 }); };
   const r = await handleExecution(new Request(ORIGIN + "/api/orders", { method: "POST", headers: H(testnet), body: JSON.stringify(order({ broker: "binance", quantity: 0.5 })) }), env, { now: () => clock, fetchImpl, priceOf: async () => price });
-  assert.equal(r.status, 201);
+  assert.equal(r.status, 410);
+  const body = await r.json() as any; assert.equal(body.error, "legacy_broker_entries_retired"); assert.equal(body.broker_contacted, false);
+  assert.equal(brokerCalls, 0);
   const st = (await api(env, "/api/portfolio/state?environment=exchange_testnet", { cookies: testnet })).body;
-  assert.equal(st.positions.length, 1); assert.equal(st.positions[0].avgEntry, 50_000); assert.equal(st.fills[0].origin, "exchange_reported"); assert.equal(st.balances.cash, null, "no invented testnet balance"); assert.equal(st.simulated, false);
-  assert.equal((await api(env, "/api/portfolio/state?environment=internal_paper", { cookies: paper })).body.positions.length, 0);
-  const rej = await handleExecution(new Request(ORIGIN + "/api/orders", { method: "POST", headers: H(testnet), body: JSON.stringify(order({ broker: "binance", quantity: 99, side: "sell" })) }), env, { now: () => clock, fetchImpl: (async (u: any, init: any) => String(u).includes("/api/v3/order") && init?.method === "POST" ? new Response(JSON.stringify({ code: -2010, msg: "insufficient balance" }), { status: 400 }) : fetchImpl(u, init)) as any, priceOf: async () => price });
-  assert.equal(rej.status, 502);
-  const st2 = (await api(env, "/api/portfolio/state?environment=exchange_testnet", { cookies: testnet })).body; assert.ok(st2.orders.some((o: any) => o.status === "rejected"), "broker rejection is recorded");
+  assert.equal(st.positions.length, 0); assert.equal(st.orders.length, 0);
 });
 
 test("alerts: testnet levels are alert-only", async () => {
