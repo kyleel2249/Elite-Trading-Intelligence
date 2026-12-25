@@ -5,10 +5,10 @@ import { buildCsp } from "./security/headers.ts";
 import { parseControl } from "./trade-desk/control.ts";
 import { COMMODITY_FUTURES, FOREX_FUTURES, bitgetOnly, normalizePair } from "./trade-desk/instruments.ts";
 
-test("names people type resolve to the futures contract", () => {
-  const cases: Record<string, string> = { "XAUUSD": "XAUUSDT", gold: "XAUUSDT", CL: "CLUSDT", brent: "BZUSDT", ng: "NATGASUSDT", "usd/brl": "USDBRLUSDT", "EUR/USD": "EURUSDUSDT", "btc-usdt": "BTCUSDT" };
+test("only Gold, GBP/USD and EUR/USD names resolve to trading contracts", () => {
+  const cases: Record<string, string> = { XAUUSD: "XAUUSDT", gold: "XAUUSDT", "EUR/USD": "EURUSDUSDT", EURUSD: "EURUSDUSDT", "GBP/USD": "GBPUSDUSDT", GBPUSD: "GBPUSDUSDT" };
   for (const [input, symbol] of Object.entries(cases)) assert.equal(normalizePair(input), symbol, input);
-  for (const input of ["", "A", "constructor!".repeat(3)]) assert.equal(normalizePair(input), null, input);
+  for (const input of ["", "A", "CL", "brent", "ng", "usd/brl", "btc-usdt", "constructor!".repeat(3)]) assert.equal(normalizePair(input), null, input);
   for (const i of [...FOREX_FUTURES, ...COMMODITY_FUTURES]) assert.equal(normalizePair(i.symbol), i.symbol);
 });
 
@@ -28,12 +28,13 @@ test("every forex and commodity future is priced from Bitget futures on a defaul
 test("an explicit metals futures venue is respected", () => {
   assert.equal(bitgetOnly("XAUUSDT", "futures"), false);
   assert.equal(bitgetOnly("XAUUSDT", "spot"), true);
-  assert.equal(bitgetOnly("CLUSDT", "futures"), true);
+  assert.equal(bitgetOnly("CLUSDT", "futures"), false);
+  assert.equal(bitgetOnly("GBPUSDUSDT", "futures"), true);
 });
 
 test("auto-trade keeps both styles and normalises pairs", () => {
-  const c = parseControl({ mode: "demo", symbols: ["XAUUSD", "xauusdt", "CL"], styles: ["day_trading", "scalping"] })!;
-  assert.deepEqual(c.symbols, ["XAUUSDT", "CLUSDT"]);
+  const c = parseControl({ mode: "demo", symbols: ["BTCUSDT", "CL"], styles: ["day_trading"] })!;
+  assert.deepEqual(c.symbols, ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"]);
   assert.deepEqual(c.styles, ["scalping", "day_trading"]);
 });
 
