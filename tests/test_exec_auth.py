@@ -237,14 +237,14 @@ def test_rate_limiter():
 # ------------------------------------------------------------------------- execution gate
 def test_tickets_bind_environment_payload_and_expiry(monkeypatch):
     p = Principal("operator", "internal_paper")
-    digest = order_digest({"symbol": "BTCUSDT", "qty": 1})
+    digest = order_digest({"symbol": "XAUUSDT", "qty": 1})
     t = make_ticket(p, "internal_paper", digest)
     assert verify_ticket(t, "internal_paper", digest) == "-"
     with pytest.raises(AuthError) as e:
         verify_ticket(t, "exchange_testnet", digest)
     assert e.value.code == "wrong_environment"
     with pytest.raises(AuthError) as e2:
-        verify_ticket(t, "internal_paper", order_digest({"symbol": "BTCUSDT", "qty": 2}))
+        verify_ticket(t, "internal_paper", order_digest({"symbol": "XAUUSDT", "qty": 2}))
     assert e2.value.code == "ticket_payload_mismatch"
     with pytest.raises(AuthError):
         verify_ticket(t[:-2] + "00", "internal_paper", digest)
@@ -259,16 +259,16 @@ def test_execution_gate_rechecks_session_and_environment(db):
     svc = svc_with(db)
     _, row = svc.issue("internal_paper")
     principal = Principal("session", "internal_paper", row.token_id)
-    execution_gate(principal, "internal_paper", {"symbol": "BTCUSDT"})
+    execution_gate(principal, "internal_paper", {"symbol": "XAUUSDT"})
     with pytest.raises(HTTPException) as e:
-        execution_gate(principal, "exchange_testnet", {"symbol": "BTCUSDT"})
+        execution_gate(principal, "exchange_testnet", {"symbol": "XAUUSDT"})
     assert e.value.status_code == 403
     with pytest.raises(HTTPException) as live:
         execution_gate(Principal("operator", "live"), "live", {})
     assert live.value.status_code == 403 and live.value.detail["code"] == "live_disabled"
     svc.revoke(row.token_id)
     with pytest.raises(HTTPException) as e2:
-        execution_gate(principal, "internal_paper", {"symbol": "BTCUSDT"})
+        execution_gate(principal, "internal_paper", {"symbol": "XAUUSDT"})
     assert e2.value.status_code == 401 and e2.value.detail["code"] == "token_revoked"
 
 
@@ -377,7 +377,7 @@ class FakeExchange:
 
     @staticmethod
     def _order(**kw):
-        return {"id": "ord-0000001", "status": "filled", "symbol": kw.get("symbol", "BTCUSDT"), "side": kw.get("side", "buy"),
+        return {"id": "ord-0000001", "status": "filled", "symbol": kw.get("symbol", "XAUUSDT"), "side": kw.get("side", "buy"),
                 "qty": kw.get("qty", 0.01), "filled_qty": kw.get("qty", 0.01)}
 
     async def _snap(self, symbol):
@@ -410,7 +410,7 @@ class FakeExchange:
         return {"positions": self.positions, "equity": 10000.0, "starting_cash": 10000.0}
 
 
-ORDER = {"symbol": "BTCUSDT", "side": "buy", "qty": 0.01, "stop_loss": 95.0}
+ORDER = {"symbol": "XAUUSDT", "side": "buy", "qty": 0.01, "stop_loss": 95.0}
 OP_KEY = "operator-key-for-tests-123"
 
 
@@ -452,7 +452,7 @@ def test_paper_starts_automatically_without_any_manual_token(env):
 
 def test_every_order_changing_route_needs_authorization(env):
     c = env.client
-    calls = [("post", "/api/paper/orders", ORDER), ("post", "/api/paper/orders/oco", {"symbol": "BTCUSDT", "qty": 1, "stop_price": 90, "take_profit_price": 110}),
+    calls = [("post", "/api/paper/orders", ORDER), ("post", "/api/paper/orders/oco", {"symbol": "XAUUSDT", "qty": 1, "stop_price": 90, "take_profit_price": 110}),
              ("post", "/api/paper/orders/ord-0000001/cancel", None), ("post", "/api/paper/orders/cancel-all", None),
              ("post", "/api/paper/flatten", {"confirm": "FLATTEN"}), ("post", "/api/paper/tick", None)]
     for method, path, body in calls:
@@ -467,7 +467,7 @@ def test_every_order_changing_route_needs_authorization(env):
 
 def test_flatten_sells_available_holdings_and_cancels_orders(env):
     c = env.client
-    env.fake.positions = [{"symbol": "BTCUSDT", "open": True, "available_qty": 0.5}, {"symbol": "ETHUSDT", "open": False, "available_qty": 0.0}]
+    env.fake.positions = [{"symbol": "XAUUSDT", "open": True, "available_qty": 0.5}, {"symbol": "ETHUSDT", "open": False, "available_qty": 0.0}]
     c.post("/api/auth/session", json={})
     r = c.post("/api/paper/flatten", json={"confirm": "FLATTEN"})
     assert r.status_code == 200 and r.json()["canceled"] == 2 and len(r.json()["sold"]) == 1
