@@ -96,7 +96,8 @@ export async function placeOandaLiveOrder(env:OandaEnv,body:any,deps:OandaDeps={
  const now=(deps.now??Date.now)(),at=new Date(now).toISOString(),kv=env.ETI_EXECUTION_LOG;
  const respond=(x:unknown,status=200)=>new Response(json(x),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
  const instrument=String(body?.symbol??"").toUpperCase(),side=String(body?.side??"").toLowerCase(),type=String(body?.type??"limit").toLowerCase();
- if(!isAllowedPortfolioSymbol(instrument))return respond({ok:false,error:"portfolio_not_enabled",broker_contacted:false,allowedSymbols:["XAUUSDT","GBPUSDUSDT","EURUSDUSDT"]},403);
+ const closeOnly=body?.tradeSide==="close"||body?.reduceOnly===true;
+ if(!isAllowedPortfolioSymbol(instrument)&&!closeOnly)return respond({ok:false,error:"portfolio_not_enabled",broker_contacted:false,allowedSymbols:["XAUUSDT","GBPUSDUSDT","EURUSDUSDT"]},403);
  const qty=num(body?.quantity),price=num(body?.limitPrice),reference=num(body?.referencePrice),oid=String(body?.clientOrderId??"");
  if(env.ETI_KILL_SWITCH==="true")return respond({ok:false,error:"execution_disabled",broker_contacted:false},423);
  if(env.OANDA_LIVE_ENABLED!=="true"||env.OANDA_EGRESS_VERIFIED!=="true"||env.OANDA_ENVIRONMENT==="practice")return respond({ok:false,error:env.OANDA_ENVIRONMENT==="practice"?"oanda_practice_account_not_live":"oanda_live_not_ready",broker_contacted:false},423);
