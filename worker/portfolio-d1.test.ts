@@ -78,6 +78,13 @@ test("[d1] agent KV uses migrated schema and bounded keyset pagination without r
   assert.deepEqual(second.keys.map(x => x.name), ["agent:c"]);
   assert.equal(second.list_complete, true);
   assert.equal(await kv.get("agent:a"), "A");
+  await kv.put("agent:expired", "E", { expirationTtl: 1 });
+  await db.prepare("UPDATE eti_kv SET expires_at = 1 WHERE key = 'agent:expired'").run();
+  db.queries.length = 0;
+  assert.equal(await kv.get("agent:expired"), null, "expired entries are absent on read");
+  assert.equal(db.queries.filter(sql => /^DELETE FROM eti_kv/.test(sql)).length, 0, "reads never issue cleanup deletes");
+  assert.equal(await kv.pruneExpired(2), 1, "daily maintenance removes expired rows");
+  assert.equal(db.queries.filter(sql => /^DELETE FROM eti_kv/.test(sql)).length, 1);
   assert.ok(db.queries.every(sql => !/^CREATE TABLE/i.test(sql)), "request path must not issue DDL");
   assert.ok(db.queries.some(sql => sql.includes("key >= ? AND key < ?") && sql.includes("key > ?")), "list must use bounded keyset range");
 });
