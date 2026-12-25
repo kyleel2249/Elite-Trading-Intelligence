@@ -19,7 +19,7 @@ const headers = { "content-type":"application/json; charset=utf-8", "cache-contr
 export interface BitgetLiveEnv {
   BITGET_API_KEY?: string; BITGET_API_SECRET?: string; BITGET_API_PASSPHRASE?: string;
   ETI_BITGET_LIVE_ENABLED?: string; ETI_BITGET_EGRESS_VERIFIED?: string; ETI_BITGET_MAX_LEVERAGE?: string; ETI_BITGET_MAX_NOTIONAL_USDT?: string; ETI_MAX_ORDER_QUANTITY?: string;
-  ETI_AGENT_AUTOPILOT_SYMBOLS?: string; ETI_AGENT_AUTOPILOT_LEVERAGE?: string;
+  ETI_AGENT_AUTOPILOT_LEVERAGE?: string;
   ETI_KILL_SWITCH?: string; ETI_EXECUTION_LOG?: { get(k:string):Promise<string|null>; put(k:string,v:string,o?:any):Promise<void> };
 }
 export interface BitgetLiveDeps { fetchImpl?: typeof fetch; now?:()=>number }
@@ -82,18 +82,9 @@ export async function placeBitgetLiveOrder(env:BitgetLiveEnv,body:any,deps:Bitge
   }
   const futures=market.endsWith("futures"),margin=market.startsWith("margin-");
   const productType=market==="usdt-futures"?"USDT-FUTURES":market==="usdc-futures"?"USDC-FUTURES":"COIN-FUTURES";
-  const autopilot=source.actorId==="eti-multi-agent-autopilot";
-  // Agents may only open trades on pairs selected in the app.
-  if(autopilot&&env.ETI_AGENT_AUTOPILOT_SYMBOLS!==undefined&&!env.ETI_AGENT_AUTOPILOT_SYMBOLS.split(",").map(s=>s.trim().toUpperCase()).includes(symbol))
-    return response({ok:false,error:"pair_not_selected",message:symbol+" is not selected in the app.",broker_contacted:false},403);
-  const envCap=num(env.ETI_BITGET_MAX_LEVERAGE),maxLev=envCap>=1?envCap:Infinity;
+   const envCap=num(env.ETI_BITGET_MAX_LEVERAGE),maxLev=envCap>=1?envCap:Infinity;
   let lev=num(body?.leverage??1);
-  // Agents use the leverage chosen in the app, fitted to this contract's Bitget range.
-  if(autopilot&&futures){
-    const wanted=Math.floor(num(env.ETI_AGENT_AUTOPILOT_LEVERAGE))||lev;
-    lev=wanted>1?Math.min(maxLev,clampLeverage(wanted,await bitgetLimits(symbol,productType,deps.fetchImpl??fetch))):1;
-  }
-  if(futures&&(!Number.isInteger(lev)||lev<1||lev>maxLev))return response({ok:false,error:"invalid_leverage",message:"Leverage must be a whole number inside the Bitget range for this pair."},400);
+   if(futures&&(!Number.isInteger(lev)||lev<1||lev>maxLev))return response({ok:false,error:"invalid_leverage",message:"Leverage must be a whole number inside the Bitget range for this pair."},400);
   const marginMode=String(body?.marginMode??"isolated");
   if(futures&&!["crossed","isolated"].includes(marginMode))return response({ok:false,error:"invalid_margin_mode"},400);
   const marginCoin=String(body?.marginCoin??(market==="usdt-futures"?"USDT":market==="usdc-futures"?"USDC":symbol.replace(/USD$/,""))).toUpperCase();
