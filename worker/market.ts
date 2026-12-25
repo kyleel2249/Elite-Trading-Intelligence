@@ -8,6 +8,9 @@ export interface MarketEnv {
   MARKET_PROVIDER_ORDER?: string;
   /** Shared secret used only to authenticate calls to the private market-data service Worker. */
   ETI_EXECUTION_TOKEN?: string;
+  /** Optional non-Cloudflare egress relay for Bitget public market data. */
+  ETI_MARKET_GATEWAY_URL?: string;
+  ETI_MARKET_GATEWAY_TOKEN?: string;
   /** Isolated D1 binding for the persisted Bitget catalogue. */
   ETI_MARKET_DB?: unknown;
   /** Private smart-placed Worker used for Bitget public market-data egress. */
@@ -742,14 +745,23 @@ export function createMarketFetcher(env: MarketEnv, fetchImpl: typeof fetch = fe
     const source = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     let url: URL;
     try { url = new URL(source); } catch { return fetchImpl(input, init); }
-    if (!env?.MARKET_DATA_GATEWAY || !["api.bitget.com", "capi.bitget.com"].includes(url.hostname)) {
-      return fetchImpl(input, init);
-    }
+    if (!["api.bitget.com", "capi.bitget.com"].includes(url.hostname)) return fetchImpl(input, init);
+
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
     headers.set("x-eti-market-upstream", url.hostname === "capi.bitget.com" ? "capi" : "api");
-    if (env.ETI_EXECUTION_TOKEN) headers.set("x-eti-market-gateway-auth", env.ETI_EXECUTION_TOKEN);
-    const target = new URL("/proxy" + url.pathname + url.search, "https://market-gateway.internal");
-    return env.MARKET_DATA_GATEWAY.fetch(new Request(target, { ...init, headers }));
+    const gatewayToken = env.ETI_MARKET_GATEWAY_TOKEN || env.ETI_EXECUTION_TOKEN;
+    if (gatewayToken) headers.set("x-eti-market-gateway-auth", gatewayToken);
+
+    // Prefer a non-Cloudflare relay when configured: Bitget's edge blocks Cloudflare Worker egress.
+    if (env.ETI_MARKET_GATEWAY_URL) {
+      const target = new URL("/proxy" + url.pathname + url.search, env.ETI_MARKET_GATEWAY_URL);
+      return fetchImpl(new Request(target, { ...init, headers }));
+    }
+    if (env.MARKET_DATA_GATEWAY) {
+      const target = new URL("/proxy" + url.pathname + url.search, "https://market-gateway.internal");
+      return env.MARKET_DATA_GATEWAY.fetch(new Request(target, { ...init, headers }));
+    }
+    return fetchImpl(input, init);
   };
 }
 
