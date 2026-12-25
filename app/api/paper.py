@@ -173,7 +173,6 @@ async def submit(body: PaperOrderIn, request: Request, response: Response):
         existing = any(str(p.get("symbol", "")).upper() == body.symbol.upper() and p.get("open") for p in account.get("positions", []))
         if body.side != "sell" or not existing:
             raise HTTPException(403, trading_scope_error(body.symbol))
-    principal = await authorize(request, response, ENV_PAPER)
     execution_gate(principal, ENV_PAPER, {**body.engine_kwargs(), "op": "submit"})
     ref = body.limit_price or body.trigger_price
     verdict = await _protection_gate(body.symbol, body.side, body.qty, ref, body.stop_loss, body.take_profit, body.strategy_id, body.atr_pct)
@@ -203,7 +202,6 @@ async def submit_oco(body: OcoIn, request: Request, response: Response):
         account = await get_exchange().account()
         if not any(str(p.get("symbol", "")).upper() == body.symbol.upper() and p.get("open") for p in account.get("positions", [])):
             raise HTTPException(403, trading_scope_error(body.symbol))
-    principal = await authorize(request, response, ENV_PAPER)
     execution_gate(principal, ENV_PAPER, {**body.model_dump(), "op": "oco"})
     res = await get_exchange().submit_oco(symbol=body.symbol, qty=body.qty, stop_price=body.stop_price, take_profit_price=body.take_profit_price,
                                            client_order_id=body.client_order_id, thesis=body.thesis)
