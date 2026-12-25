@@ -83,13 +83,13 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `BITGET_API_KEY` | secret | Bitget API key. Read permission is sufficient for account snapshots; the separate live-order route requires trade permission. Keep withdrawal permission disabled. Also accepted: `BITGET_KEY` and `BITGET_ACCESS_KEY`. |
 | `BITGET_API_SECRET` | secret | Bitget API secret. Also accepted: `BITGET_SECRET_KEY` and `BITGET_SECRET`. |
 | `BITGET_API_PASSPHRASE` | secret | Bitget API passphrase. Also accepted: `BITGET_PASSPHRASE`. |
-| `ETI_BITGET_CATALOGUE_SYNC` | config | 15-minute Bitget pair catalogue sync (spot, USDT/USDC/coin-margined futures, margin) into the isolated market D1 database. On by default; set `false` to disable. See docs/BITGET.md. |
+| `ETI_BITGET_CATALOGUE_SYNC` | legacy | The broad multi-market catalogue scheduler is retired; the three portfolio contracts are fixed in code and no scheduled catalogue sync runs. |
 | `ETI_BITGET_BACKFILL_DAYS` | config | First-sync look-back for Bitget fills (1-90, default 7). |
 | `ETI_BITGET_LIVE_ENABLED` | config | `true` enables the separately authenticated Bitget live-order adapter. An authorised caller (agent, MFA administrator or API token), Bitget trade-enabled credentials, explicit order confirmation, kill-switch check, idempotency and notional/leverage limits remain required. |
 | `ETI_BITGET_EGRESS_VERIFIED` | config | Must be `true` before Bitget live orders are available. Keep unset until private Bitget API connectivity from the Cloudflare Worker is independently verified; public browser-direct market data does not satisfy this gate. |
 | `ETI_BITGET_MAX_LEVERAGE` | config | Maximum allowed Bitget futures leverage (default 150x; capped by ETI at 150x and the exchange's own contract limit). |
 | `ETI_BITGET_MAX_NOTIONAL_USDT` | config | Maximum estimated notional per Bitget live order (default 1,000 quote units; checked against the submitted reference price or market-buy quote amount). |
-| `ETI_BITGET_MARGIN_SYMBOLS` | config | Comma-separated margin pairs whose fills are synced (Bitget margin fills require a symbol), e.g. `XAUUSDT,GBPUSDUSDT,EURUSDUSDT`. |
+| `ETI_BITGET_MARGIN_SYMBOLS` | legacy | Margin fill synchronization is retired; only the three active USDT-futures contracts are synchronized. |
 | `ETI_EVENT_FEED_TOKEN` | secret | Bearer token for ETI_EVENT_FEED_URL. |
 | `ETI_EVENT_FEED_URL` | config | HTTPS JSON event feed for the readiness engine. |
 | `ETI_EXECUTION_API_TOKEN` | secret | Token for the optional Python execution engine. |
