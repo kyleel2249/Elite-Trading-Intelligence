@@ -11,7 +11,7 @@ export interface CatStmt {
   run(): Promise<{ meta?: { changes?: number } }>;
   all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
 }
-export interface CatalogueDb { prepare(sql: string): CatStmt }
+export interface CatalogueDb { prepare(sql: string): CatStmt; batch?(statements: CatStmt[]): Promise<unknown[]> }
 
 export interface StoredCategory { category: CatalogueCategory; rows: SymbolRow[]; count: number; hash: string; fetchedAt: number; changedAt: number }
 export interface CatalogueEvent { at: number; category: CatalogueCategory; change: "listed" | "delisted"; symbol: string }
@@ -51,9 +51,18 @@ export async function touchCategory(db: CatalogueDb, category: CatalogueCategory
   await db.prepare("UPDATE eti_bitget_catalogue SET fetched_at = ? WHERE category = ?").bind(now, category).run();
 }
 
-export async function recordEvents(db: CatalogueDb, events: CatalogueEvent[], now: number): Promise<void> {
-  for (const e of events) await db.prepare("INSERT INTO eti_bitget_catalogue_events (at, category, change, symbol) VALUES (?, ?, ?, ?)").bind(e.at, e.category, e.change, e.symbol).run();
-  if (events.length) await db.prepare("DELETE FROM eti_bitget_catalogue_events WHERE at < ?").bind(now - EVENT_RETENTION_MS).run();
+export async function recordEvents(db: CatalogueDb, events: CatalogueEvent[], now: number, pruneExpired = false): Promise<void> {
+  // Batch event inserts into one D1 round trip. Retention is maintenance, not part
+  // of every sync: prune at most once per UTC day, including days with no changes.
+  const statements = events.map(e => db.prepare(
+    "INSERT INTO eti_bitget_catalogue_events (at, category, change, symbol) VALUES (?, ?, ?, ?)",
+  ).bind(e.at, e.category, e.change, e.symbol));
+  if (pruneExpired) statements.push(db.prepare(
+    "DELETE FROM eti_bitget_catalogue_events WHERE at < ?",
+  ).bind(now - EVENT_RETENTION_MS));
+  if (!statements.length) return;
+  if (db.batch) await db.batch(statements);
+  else for (const statement of statements) await statement.run();
 }
 
 export async function recentEvents(db: CatalogueDb, limit = 50): Promise<CatalogueEvent[]> {
