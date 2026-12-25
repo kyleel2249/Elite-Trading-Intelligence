@@ -157,7 +157,3 @@ export function assessSentiment(subject: string, raw: NewsItem[], now = Date.now
   return { leads: leads.sort((a, b) => b.weight - a.weight).slice(0, 12), events, rejected, conflicts, manipulation: { risk, signals }, outdatedCount: outdated, corroboratedSocial: corrobSocial, unverifiedSocial: unverSocial, report };
 }
 
-/** Compatibility entry point for legacy callers. Sentiment is deterministic; the AI binding and options are deliberately ignored. */
-export async function assessSentimentWithAi(subject: string, raw: NewsItem[], now = Date.now(), opts: AssessOpts = {}, _env?: unknown, _options?: unknown): Promise<SentimentAssessment> {
-  return assessSentiment(subject, raw, now, opts);
-}
