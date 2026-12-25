@@ -397,7 +397,7 @@ private fun ReportsScreen(dashboard: NativeDashboard?) {
             val source = dashboard ?: error("Public market data not loaded")
             fun snapshot(tf: String, maxAge: Long): MarketSnapshot {
                 val bars = source.timeframeCandles[tf].orEmpty().map { MarketBar(it.openedAt, it.open, it.high, it.low, it.close, it.volume) }
-                return MarketSnapshot(source.ticker?.symbol ?: "XAUUSDT", tf, source.ticker?.provider ?: "bybit",
+                return MarketSnapshot(source.ticker?.symbol ?: "XAUUSDT", tf, source.ticker?.provider ?: "bitget",
                     bars, source.receivedAtMillis, maxAge)
             }
             MultiTimeframeEngine.evaluate(
