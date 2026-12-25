@@ -21,8 +21,8 @@ export const SCHEMA = [
   "CREATE INDEX IF NOT EXISTS pf_events_order ON pf_events (env, at, id)",
   "CREATE TABLE IF NOT EXISTS pf_kv (env TEXT NOT NULL, k TEXT NOT NULL, v TEXT NOT NULL, exp INTEGER, PRIMARY KEY (env, k))",
 ];
-const ensured = new WeakSet<object>();
-export async function ensureSchema(db: D1DB) { if (ensured.has(db)) return; await db.batch(SCHEMA.map(s => db.prepare(s))); ensured.add(db); }
+/** Schema is installed by versioned D1 migrations; retained as a no-op for older imports. */
+export async function ensureSchema(_db: D1DB) { /* no request-path DDL */ }
 let UID = 0; const uids = new WeakMap<object, number>();
 const uidOf = (o: object) => { let u = uids.get(o); if (!u) uids.set(o, u = ++UID); return u; };
 const CACHE = new Map<string, { head: string; at: number; value: { ledger: Ledger; version: string; truncated: boolean } }>();
@@ -46,7 +46,7 @@ export class PortfolioStore {
   async append(ev: LedgerEvent, opts: { idempotent?: boolean } = {}): Promise<boolean> {
     CACHE.delete(this.ck());
     if (this.db) {
-      await ensureSchema(this.db);
+      
       const r = await this.db.batch([
         this.db.prepare("INSERT OR IGNORE INTO pf_events (env, id, at, body) VALUES (?, ?, ?, ?)").bind(this.env, ev.id, Math.floor(ev.at), JSON.stringify(ev)),
         this.db.prepare("INSERT INTO pf_kv (env, k, v, exp) VALUES (?, 'head', '1', NULL) ON CONFLICT (env, k) DO UPDATE SET v = CAST(CAST(v AS INTEGER) + 1 AS TEXT)").bind(this.env),
@@ -62,7 +62,7 @@ export class PortfolioStore {
   }
   /** Cheap change marker: a counter (D1) or the newest event key (KV). */
   async head(): Promise<string> {
-    if (this.db) { await ensureSchema(this.db); return (await this.db.prepare("SELECT v FROM pf_kv WHERE env = ? AND k = 'head'").bind(this.env).first<{ v: string }>())?.v ?? "none"; }
+    if (this.db) {  return (await this.db.prepare("SELECT v FROM pf_kv WHERE env = ? AND k = 'head'").bind(this.env).first<{ v: string }>())?.v ?? "none"; }
     return (await this.kv!.get(this.p("head"))) ?? "none";
   }
   private async listKeys(): Promise<{ keys: string[]; truncated: boolean }> {
@@ -73,7 +73,7 @@ export class PortfolioStore {
   async version(): Promise<string> { if (this.db) return this.head(); const { keys } = await this.listKeys(); return keys.length + ":" + (keys.at(-1) ?? ""); }
   async events(): Promise<{ events: LedgerEvent[]; version: string; truncated: boolean }> {
     if (this.db) {
-      await ensureSchema(this.db);
+      
       const [rows, head] = await Promise.all([this.db.prepare("SELECT body FROM pf_events WHERE env = ? ORDER BY at, id LIMIT ?").bind(this.env, MAX_EVENTS + 1).all<{ body: string }>(), this.head()]);
       const events: LedgerEvent[] = []; for (const r of rows.results) { try { events.push(JSON.parse(r.body)); } catch { /* skip a corrupt row, never crash the ledger */ } }
       return { events: events.slice(0, MAX_EVENTS), version: head, truncated: events.length > MAX_EVENTS };
@@ -99,12 +99,12 @@ export class PortfolioStore {
   }
   async kvGet<T>(k: string, fb: T): Promise<T> {
     try {
-      if (this.db) { await ensureSchema(this.db); const r = await this.db.prepare("SELECT v, exp FROM pf_kv WHERE env = ? AND k = ?").bind(this.env, k).first<{ v: string; exp: number | null }>(); if (!r || (r.exp !== null && r.exp < Date.now())) return fb; return JSON.parse(r.v) ?? fb; }
+      if (this.db) {  const r = await this.db.prepare("SELECT v, exp FROM pf_kv WHERE env = ? AND k = ?").bind(this.env, k).first<{ v: string; exp: number | null }>(); if (!r || (r.exp !== null && r.exp < Date.now())) return fb; return JSON.parse(r.v) ?? fb; }
       return JSON.parse((await this.kv!.get(this.p(k))) || "null") ?? fb;
     } catch { return fb; }
   }
   async kvPut(k: string, v: unknown, ttl?: number) {
-    if (this.db) { await ensureSchema(this.db); await this.db.prepare("INSERT INTO pf_kv (env, k, v, exp) VALUES (?, ?, ?, ?) ON CONFLICT (env, k) DO UPDATE SET v = excluded.v, exp = excluded.exp").bind(this.env, k, JSON.stringify(v), ttl ? Date.now() + Math.max(60, ttl) * 1000 : null).run(); return; }
+    if (this.db) {  await this.db.prepare("INSERT INTO pf_kv (env, k, v, exp) VALUES (?, ?, ?, ?) ON CONFLICT (env, k) DO UPDATE SET v = excluded.v, exp = excluded.exp").bind(this.env, k, JSON.stringify(v), ttl ? Date.now() + Math.max(60, ttl) * 1000 : null).run(); return; }
     await this.kv!.put(this.p(k), JSON.stringify(v), ttl ? { expirationTtl: Math.max(60, ttl) } : undefined);
   }
 }
