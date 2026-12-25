@@ -112,6 +112,8 @@ export async function matchInternal(env: EngineEnv, deps: EngineDeps = {}, now =
   const evs: LedgerEvent[] = [...events]; let L: Ledger = fold("internal_paper", evs);
   const apply = async (ev: LedgerEvent, idem = true) => { if (await st.append(ev, { idempotent: idem })) { evs.push(ev); L = fold("internal_paper", evs); return true; } return false; };
   const end = async (o: Order, t: "cancelled" | "expired", reason: string, at: number) => { if (await apply({ id: ID.end + o.orderId, at, t, orderId: o.orderId, reason } as LedgerEvent)) out[t === "cancelled" ? "cancelled" : "expired"]++; };
+  // Retire legacy off-scope resting entries; existing positions remain monitored for protective exits.
+  for (const order of Object.values(L.orders)) if (isActive(order) && !isAllowedPortfolioSymbol(order.symbol)) await end(order, "cancelled", "portfolio_scope_retired", now);
   const sell = async (orderId: string, symbol: string, type: OrderType, qty: number, price: number, at: number, reason: string, p: { strategy: string | null; signalId: string | null }, existing?: Order) => {
     if (!existing) await apply({ id: ID.sub + orderId, at, t: "submitted", orderId, clientOrderId: orderId, symbol, side: "sell", type, qty, limitPrice: type === "limit" ? price : null, stopPrice: type === "stop" ? price : null, venue: "eti_paper", refPrice: null, strategy: p.strategy, signalId: p.signalId, actorId: "eti-paper-engine", reason });
     await apply({ id: ID.acc + orderId, at, t: "accepted", orderId, brokerOrderId: orderId, status: "open" });
