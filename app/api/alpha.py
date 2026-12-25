@@ -163,6 +163,7 @@ class ExecuteRequest(BaseModel):
 
 @router.post("/execute")
 async def execute(req: ExecuteRequest, db: Session = Depends(get_db), s: Settings = Depends(get_settings), who: Access = Depends(require_alpha_role("trader"))):
+    raise HTTPException(410, "Global Alpha execution is retired. Only the six registered Gold, GBP and EUR portfolio agents may open autonomous positions.")
     if req.environment == "live" and who.role != "admin":
         raise HTTPException(403, "live-environment attempts require the admin role")
     audit(db, f"api:{who.role}", "execute_requested", {"candidate_id": req.candidate_id, "environment": req.environment, "key_id": who.key_id})
