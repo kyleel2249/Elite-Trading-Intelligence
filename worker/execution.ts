@@ -219,7 +219,8 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     // Separate records per environment. A session sees only its own environment; the master token may ask for any.
     const asked = url.searchParams.get("environment");
     const allowed: ExecEnvironment[] = auth.master ? [...EXEC_ENVIRONMENTS] : [...(auth.scopes.has("paper") ? ["internal_paper" as const] : []), ...(auth.scopes.has("testnet") ? ["exchange_testnet" as const] : [])];
-    const want: ExecEnvironment[] = asked && (allowed as string[]).includes(asked) ? [asked as ExecEnvironment] : allowed;
+    if (asked && !(allowed as string[]).includes(asked)) return reply({ error: "environment_scope_mismatch", allowed }, 403);
+    const want: ExecEnvironment[] = asked ? [asked as ExecEnvironment] : allowed;
     const limit = Math.max(1, Math.min(100, Math.floor(Number(url.searchParams.get("limit") || 40)) || 40));
     const records = await newestRecords(env.ETI_EXECUTION_LOG as unknown as KVList, want, limit);
     return reply({ environments: want, records, count: records.length, limit, note: "Executed orders and refused orders (outcome 'rejected': never sent to a broker), newest first." });
