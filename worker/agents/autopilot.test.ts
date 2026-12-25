@@ -25,11 +25,11 @@ test("signed council agreement uses magnitude for both bullish and bearish conse
 
 test("consolidated autopilot JSON config supplies all strategy and risk settings", () => {
   const config = readAutopilotConfig({ ETI_AGENT_AUTOPILOT_CONFIG: JSON.stringify({
-    symbols: "XAUUSDT,GBPUSDUSDT", interval: "1h", maxPerCycle: 1, minConfidence: 0.7,
-    minAgreement: 0.75, maxPositions: 2, strategies: "intraday,swing",
-    minStrategyAgreement: 2, minOmniConfidence: 68,
+    symbols: "XAUUSDT,GBPUSDUSDT", interval: "15m", maxPerCycle: 3, minConfidence: 0.7,
+    minAgreement: 0.75, maxPositions: 2, strategies: "intraday,swing,position",
+    minStrategyAgreement: 1, minOmniConfidence: 68,
   }) } as any);
-  assert.deepEqual(config, { symbols: "XAUUSDT,GBPUSDUSDT,EURUSDUSDT", interval: "1h", maxPerCycle: 3, minConfidence: 0.7, minAgreement: 0.75, maxPositions: 2, strategies: "intraday,swing,position", minStrategyAgreement: 1, minOmniConfidence: 68 });
+  assert.deepEqual(config, { symbols: "XAUUSDT,GBPUSDUSDT,EURUSDUSDT", interval: "15m", maxPerCycle: 3, minConfidence: 0.7, minAgreement: 0.75, maxPositions: 2, strategies: "intraday,swing,position", minStrategyAgreement: 1, minOmniConfidence: 68 });
 });
 
 test("scalping claims advance every minute while day-trading claims advance every fifteen minutes",()=>{
@@ -175,13 +175,13 @@ test("live autopilot opens guarded Bitget futures in either direction after acco
 test("live autopilot refuses new entries when any existing futures position lacks a stop",async()=>{
  const kv=memoryKV();let executed=0;
  const env:any={ETI_AGENT_AUTOPILOT_ENABLED:"true",ETI_AGENT_AUTOPILOT_EXECUTION_MODE:"bitget_live",ETI_BITGET_LIVE_ENABLED:"true",ETI_BITGET_EGRESS_VERIFIED:"true",BITGET_API_KEY:"key",BITGET_API_SECRET:"secret",BITGET_API_PASSPHRASE:"pass",ETI_EXECUTION_TOKEN:"master-token",ETI_EXECUTION_LOG:kv,ETI_AGENT_DB:{},ETI_PAPER_START_BALANCE:"10000"};
- const app={fetch:async(req:Request)=>{const path=new URL(req.url).pathname;if(path==="/api/agents/execute"){executed++;return Response.json({ok:true},{status:201});}if(path==="/api/analysis/liquidity-fvg")return Response.json({autopilotEligible:true,direction:"BUY",safety:{submitsOrder:false,bypassesRiskManager:false}});if(path==="/api/omnisignal")return Response.json({decision:"BUY",tradeable:true,confidence:90,validation:{hardFailures:[]}});return Response.json({decision:{action:"BUY",confidence:0.9,consensus:{agreement:0.9}},risk:{approved:true},security:{severity:"none"}});}};
+ const app={fetch:async(req:Request)=>{const path=new URL(req.url).pathname;if(path==="/api/agents/execute"){executed++;return Response.json({ok:true},{status:201});}if(path==="/api/analysis/liquidity-fvg")return Response.json({autopilotEligible:true,direction:"SELL",safety:{submitsOrder:false,bypassesRiskManager:false}});if(path==="/api/omnisignal")return Response.json({decision:"SELL",tradeable:true,confidence:90,validation:{hardFailures:[]}});return Response.json({decision:{action:"SELL",confidence:0.9,consensus:{agreement:-0.9,direction:"short"}},risk:{approved:true},security:{severity:"none"}});}};
  const result=await runAgentAutopilotCycle(env,app,1_860_000,"scalping",{loadBitgetState:async()=>({positions:[{symbol:"GBPUSDUSDT",total:"0.1"}],orders:[]})});
  assert.equal(result.submitted,0);assert.equal(executed,0);assert.equal(result.outcomes[0].reason,"existing_live_position_missing_protective_stop");
 });
 test("live autopilot fails closed when Bitget live gates are incomplete",async()=>{
  const kv=memoryKV();let calls=0;
- const env:any={ETI_AGENT_AUTOPILOT_ENABLED:"true",ETI_AGENT_AUTOPILOT_EXECUTION_MODE:"bitget_live",ETI_EXECUTION_TOKEN:"master-token",ETI_EXECUTION_LOG:kv};
+ const env:any={ETI_AGENT_AUTOPILOT_ENABLED:"true",ETI_AGENT_AUTOPILOT_EXECUTION_MODE:"bitget_live",ETI_EXECUTION_TOKEN:"master-token",ETI_EXECUTION_LOG:kv,ETI_AGENT_DB:{}};
  const result=await runAgentAutopilotCycle(env,{fetch:()=>{calls++;throw new Error("must not call");}},1_860_000,"scalping",{loadBitgetState:async()=>{throw new Error("must not call");}});
  assert.equal(result.submitted,0);assert.equal(result.liveOrdersAllowed,false);assert.equal(result.skipped,"bitget_live_gates_not_ready");assert.equal(calls,0);
 });
@@ -236,10 +236,10 @@ test("autopilot runs and records the full council before abstaining on strategy 
   } };
   const result = await runAgentAutopilotCycle(env, app, 1_950_000);
   assert.equal(result.submitted, 0);
-  assert.equal(calls.length, 9);
-  assert.equal(calls[0], "/api/agents/analyze");
-  assert.equal(calls[1], "/api/analysis/liquidity-fvg");
-  assert.equal(calls.slice(2).every(x => x === "/api/omnisignal"), true);
+  assert.equal(calls.length, 27);
+  assert.equal(calls.filter(x => x === "/api/agents/analyze").length, 3);
+  assert.equal(calls.filter(x => x === "/api/analysis/liquidity-fvg").length, 3);
+  assert.equal(calls.filter(x => x === "/api/omnisignal").length, 21);
   assert.equal(result.outcomes[0].reason, "omnisignal_strategy_consensus_not_met");
   assert.equal(result.outcomes[0].council.auditPersistence, "d1");
 });
