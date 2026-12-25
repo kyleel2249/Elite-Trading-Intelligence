@@ -238,29 +238,8 @@ async def disable_autonomous(account_id: str, who: str = Depends(operator)):
 
 
 @router.post("/signals")
-async def submit_signal(body: SignalBody, settings: Settings = Depends(get_settings)):
-    if not body.reduce_only and not is_enabled_trading_symbol(body.symbol):
-        raise HTTPException(403, trading_scope_error(body.symbol))
-    if not settings.execution_enabled:
-        raise HTTPException(503, "Execution engine is disabled (EXECUTION_ENABLED=false)")
-    qty, sizing = body.qty, None
-    if body.quote_amount is not None:
-        account = _account(body.account_id)
-        try:
-            qty, sizing = await size_from_usdt(body.quote_amount, body.symbol, body.limit_price, account.provider, settings)
-        except QuoteSizingError as exc:
-            raise HTTPException(exc.status, exc.message)
-    intent = OrderIntent(body.account_id, body.symbol, body.side, qty, body.order_type, body.limit_price,
-                         body.strategy, body.thesis, body.signal_id, reduce_only=body.reduce_only)
-    if body.stop_loss is not None or body.take_profits:
-        if body.side != Side.BUY:
-            raise HTTPException(422, "Protective stop-loss/take-profit orders are supported for long (buy) entries only")
-        intent.meta["protective"] = {"stop_loss": body.stop_loss, "take_profits": [t.model_dump() for t in body.take_profits]}
-    result = (await get_engine().submit_signal(intent)).to_dict()
-    if sizing is not None:
-        result["sizing"] = sizing
-    return result
-
+async def submit_signal(body: SignalBody):
+    raise HTTPException(410, "Legacy account-level signal execution is retired. Only the six registered Gold, GBP and EUR portfolio agents execute through the Cloudflare Worker Bitget gateway.")
 
 @router.get("/proposals")
 async def proposals(account_id: Optional[str] = None, status: Optional[str] = None, limit: int = Query(50, ge=1, le=200)):
@@ -268,11 +247,8 @@ async def proposals(account_id: Optional[str] = None, status: Optional[str] = No
 
 
 @router.post("/proposals/{proposal_id}/approve")
-async def approve(proposal_id: str, who: str = Depends(operator), settings: Settings = Depends(get_settings)):
-    if not settings.execution_enabled:
-        raise HTTPException(503, "Execution engine is disabled (EXECUTION_ENABLED=false)")
-    return (await get_engine().approve(proposal_id, who)).to_dict()
-
+async def approve(proposal_id: str, who: str = Depends(operator)):
+    raise HTTPException(410, "Legacy account-level proposal approval is retired. Production orders must originate from one of the six assigned portfolio agents.")
 
 @router.post("/proposals/{proposal_id}/reject")
 async def reject(proposal_id: str, who: str = Depends(operator)):
