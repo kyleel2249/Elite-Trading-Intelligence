@@ -1,7 +1,8 @@
 import { pathToFileURL } from "node:url";
 
 const PAGE_SIZE = 500;
-const INSERT_BATCH_SIZE = 10;
+const INSERT_BATCH_SIZE = 25;
+const MAX_BATCH_CHARS = 200_000;
 const MIGRATION_MARKER = "__sigmael_migration:agent-kv:v1";
 
 export function queryResults(payload) {
@@ -22,6 +23,25 @@ export function buildInsertBatch(rows) {
     sql: "INSERT INTO eti_kv (key, value, expires_at) VALUES " + values + " ON CONFLICT(key) DO NOTHING",
     params,
   };
+}
+
+export function chunkRows(rows) {
+  const chunks = [];
+  let current = [], chars = 0;
+  for (const row of rows) {
+    const size = String(row.key).length + String(row.value).length + String(row.expires_at ?? "").length;
+    if (current.length && (current.length >= INSERT_BATCH_SIZE || chars + size > MAX_BATCH_CHARS)) {
+      chunks.push(current); current = []; chars = 0;
+    }
+    current.push(row); chars += size;
+  }
+  if (current.length) chunks.push(current);
+  return chunks;
+}
+
+export function buildVerifyQuery(rows) {
+  const keys = rows.map(row => String(row.key));
+  return { sql: "SELECT COUNT(*) AS count FROM eti_kv WHERE key IN (" + keys.map(() => "?").join(", ") + ")", params: keys };
 }
 
 async function migrate() {
@@ -58,6 +78,17 @@ async function migrate() {
     return queryResults(body);
   };
 
+  const queryBatch = async (databaseId, queries) => {
+    const body = await request("https://api.cloudflare.com/client/v4/accounts/" + accountId + "/d1/database/" + databaseId + "/query", {
+      method: "POST",
+      body: JSON.stringify({ batch: queries }),
+    });
+    if (!Array.isArray(body.result) || body.result.length !== queries.length || body.result.some(item => item?.success !== true || !Array.isArray(item.results))) {
+      throw new Error("Cloudflare D1 batch returned an unexpected result shape");
+    }
+    return body.result;
+  };
+
   const marker = await query(target.uuid, "SELECT value FROM eti_migration_state WHERE key = ?", [MIGRATION_MARKER]);
   if (marker.length) {
     console.log("Agent KV migration already verified; no D1 copy is needed.");
@@ -73,15 +104,12 @@ async function migrate() {
       [cursor, String(now)]);
     if (!rows.length) break;
 
-    for (let offset = 0; offset < rows.length; offset += INSERT_BATCH_SIZE) {
-      const batch = buildInsertBatch(rows.slice(offset, offset + INSERT_BATCH_SIZE));
-      if (!batch) continue;
-      const inserted = await query(target.uuid, batch.sql, batch.params);
-      copied += Number(inserted[0]?.meta?.changes ?? 0);
-      const keys = rows.slice(offset, offset + INSERT_BATCH_SIZE).map(row => String(row.key));
-      const placeholders = keys.map(() => "?").join(", ");
-      const present = await query(target.uuid, "SELECT COUNT(*) AS count FROM eti_kv WHERE key IN (" + placeholders + ")", keys);
-      if (Number(present[0]?.count ?? 0) !== keys.length) throw new Error("Agent KV migration verification failed for a copied key batch");
+    for (const chunk of chunkRows(rows)) {
+      const insert = buildInsertBatch(chunk);
+      if (!insert) continue;
+      const results = await queryBatch(target.uuid, [insert, buildVerifyQuery(chunk)]);
+      copied += Number(results[0]?.meta?.changes ?? 0);
+      if (Number(results[1]?.results?.[0]?.count ?? 0) !== chunk.length) throw new Error("Agent KV migration verification failed for a copied key batch");
     }
     cursor = String(rows[rows.length - 1].key);
     if (rows.length < PAGE_SIZE) break;
