@@ -71,12 +71,12 @@ test("[d1] end to end through the API: state says d1; migration from KV is maste
 
 test("[d1] agent KV migration batches bounded, parameterized, idempotent inserts", () => {
   const batch = buildInsertBatch([
-    { key: "agent:a", value: "{\\\"n\\\":1}", expires_at: null },
+    { key: "agent:a", value: "json-value", expires_at: null },
     { key: "agent:b", value: "value", expires_at: 123 },
   ]);
   assert.ok(batch);
-  assert.match(batch.sql, /ON CONFLICT\\(key\\) DO NOTHING/);
-  assert.deepEqual(batch.params, ["agent:a", "{\\\"n\\\":1}", "", "agent:b", "value", "123"]);
+  assert.ok(batch.sql.includes("ON CONFLICT(key) DO NOTHING"));
+  assert.deepEqual(batch.params, ["agent:a", "json-value", "", "agent:b", "value", "123"]);
   assert.deepEqual(queryResults({ success: true, result: [{ success: true, results: [{ count: 2 }] }] }), [{ count: 2 }]);
   assert.throws(() => queryResults({ success: false, errors: [{ message: "bad" }] }), /Cloudflare D1 query failed/);
 });
