@@ -166,7 +166,7 @@ export function fillsRequest(market: BitgetMarket, p: { symbol?: string; startTi
   return { path: `/api/v2/margin/${marginKind(market)}/fills`, params: { symbol: p.symbol, startTime: p.startTime ?? Date.now() - 7 * 86400_000, endTime: p.endTime, limit } };
 }
 export async function getFills(env: Record<string, any>, market: BitgetMarket, p: { symbol?: string; startTime?: number; endTime?: number; limit?: number }, deps: Deps = {}): Promise<Fill[]> {
-  if (!isFut(market) && market !== "spot" && !p.symbol) throw new BitgetError("symbol_required", null, "Bitget margin fills need a symbol (e.g. BTCUSDT)");
+  if (!isFut(market) && market !== "spot" && !p.symbol) throw new BitgetError("symbol_required", null, "Bitget margin fills need a symbol (e.g. XAUUSDT)");
   const r = fillsRequest(market, p);
   return normalizeFills(market, await bitgetGetSigned(env, r.path, r.params, deps));
 }
