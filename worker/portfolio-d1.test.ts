@@ -9,6 +9,7 @@ import { handlePortfolio } from "./portfolio/routes.ts";
 import { placeInternal } from "./portfolio/engine.ts";
 import { D1KvAdapter } from "./storage/d1-kv.ts";
 import { buildInsertBatch, buildVerifyQuery, chunkRows, queryResults } from "../scripts/migrate-agent-kv.mjs";
+import { chunkRows as chunkMarketRows } from "../scripts/migrate-market-catalogue.mjs";
 
 class MemKV { m = new Map<string, string>();
   async get(k: string) { return this.m.get(k) ?? null; } async put(k: string, v: string) { this.m.set(k, v); } async delete(k: string) { this.m.delete(k); }
@@ -79,6 +80,7 @@ test("[d1] agent KV migration batches bounded, parameterized, idempotent inserts
   assert.deepEqual(batch.params, ["agent:a", "json-value", "", "agent:b", "value", "123"]);
   assert.deepEqual(buildVerifyQuery([{ key: "agent:a" }, { key: "agent:b" }]).params, ["agent:a", "agent:b"]);
   assert.deepEqual(chunkRows([{ key: "a", value: "1" }, { key: "b", value: "2" }]).length, 1);
+  assert.deepEqual(chunkMarketRows([{ category: "SPOT", rows_json: "[]" }, { category: "MARGIN", rows_json: "[]" }]).length, 1);
   assert.deepEqual(queryResults({ success: true, result: [{ success: true, results: [{ count: 2 }] }] }), [{ count: 2 }]);
   assert.throws(() => queryResults({ success: false, errors: [{ message: "bad" }] }), /Cloudflare D1 query failed/);
 });
