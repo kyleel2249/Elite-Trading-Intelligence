@@ -335,7 +335,7 @@ export async function handleExtremeForecast(request: Request, env: MarketEnv, fe
 
   for (const provider of providers) {
     const params = {
-      symbol, interval: "1h", limit: 1000, market,
+      symbol, interval: "1h", limit: 1000, market: market as "spot" | "futures",
       ...(provider === "bybit" ? { category: category as "spot" | "linear" | "inverse" } : {}),
       ...(provider === "bitget_mix" ? { productType: bitgetProductFor(symbol) } : {}),
     };
