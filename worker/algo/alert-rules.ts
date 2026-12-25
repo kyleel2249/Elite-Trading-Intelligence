@@ -10,6 +10,7 @@ const ev = (e: AlertEvent): AlertEvent => e;
 export function paperCycleAlerts(s: CycleSummary): AlertEvent[] {
   if (!s.ran) return [];
   const out: AlertEvent[] = [];
+  if ((s as CycleSummary & { killSwitch?: boolean }).killSwitch) out.push(ev({ type: "kill_switch", severity: "critical", title: "Kill switch is active; paper entries are blocked", detail: "No new paper positions will open until the kill switch is cleared. Open positions are still managed.", dedupeKey: "kill:paper" }));
   for (const it of s.items as CycleItem[]) {
     const base = { symbol: it.symbol }, k = `${s.at}:${it.symbol}`;
     if (it.error) { out.push(ev({ ...base, type: "market_data_failure", severity: "warning", title: `${it.action} failed for ${it.symbol}`, detail: it.error, dedupeKey: `err:${it.symbol}:${s.at.slice(0, 13)}` })); continue; }
