@@ -37,7 +37,7 @@ import { readAutopilotConfig } from "./autopilot.ts";
 import { listAgentDecisions, persistAgentDecision, persistAgentOutcome, summarizeAgentMemory } from "./persistence.ts";
 import type { AgentAuditDb, AgentDecisionSnapshot } from "./persistence.ts";
 
-export type AgentsEnv = MarketEnv & ExecutionEnv & ProviderEnv & { ETI_PORTFOLIO_DB?: AgentAuditDb; ETI_AGENT_AUTOPILOT_ENABLED?: string; ETI_AGENT_AUTOPILOT_SYMBOLS?: string; ETI_AGENT_AUTOPILOT_INTERVAL?: string; ETI_AGENT_AUTOPILOT_MIN_CONFIDENCE?: string; ETI_AGENT_AUTOPILOT_MIN_AGREEMENT?: string; ETI_AGENT_AUTOPILOT_MAX_POSITIONS?: string; ETI_AGENT_AUTOPILOT_CONFIG?: string };
+export type AgentsEnv = MarketEnv & ExecutionEnv & ProviderEnv & { ETI_PORTFOLIO_DB?: AgentAuditDb; ETI_AGENT_DB?: AgentAuditDb; ETI_AGENT_AUTOPILOT_ENABLED?: string; ETI_AGENT_AUTOPILOT_SYMBOLS?: string; ETI_AGENT_AUTOPILOT_INTERVAL?: string; ETI_AGENT_AUTOPILOT_MIN_CONFIDENCE?: string; ETI_AGENT_AUTOPILOT_MIN_AGREEMENT?: string; ETI_AGENT_AUTOPILOT_MAX_POSITIONS?: string; ETI_AGENT_AUTOPILOT_CONFIG?: string };
 interface App<E> { fetch(request: Request, env: E): Promise<Response> | Response }
 export type MarketLoader = (env: AgentsEnv, symbol: string, interval: string, opts: { provider?: string | null; benchmark?: string | null; market?: "spot" | "futures"; category?: "spot" | "linear" | "inverse" }) => Promise<MarketInput>;
 export type ProviderLoader = (env: AgentsEnv, symbol: string, now: number) => Promise<{ supplied: SuppliedData; status: ProviderStatus[] }>;
@@ -155,9 +155,9 @@ async function readBody(req: Request): Promise<Record<string, unknown> | null> {
 }
 
 async function record(env: AgentsEnv, r: AnalysisResult, executed: boolean): Promise<"d1" | "kv_fallback" | "none"> {
-  if (env.ETI_PORTFOLIO_DB) {
+  if (env.ETI_AGENT_DB) {
     try {
-      await persistAgentDecision(env.ETI_PORTFOLIO_DB, r as unknown as AgentDecisionSnapshot, executed);
+      await persistAgentDecision(env.ETI_AGENT_DB, r as unknown as AgentDecisionSnapshot, executed);
       return "d1";
     } catch { /* Fall through to the existing compact KV audit sink. */ }
   }
@@ -236,7 +236,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
           lastCycleStatus: latest && typeof latest === "object" ? ((latest as any).skipped || ((latest as any).submitted > 0 ? ((latest as any).mode === "bitget_live" ? "live_orders_submitted" : "paper_orders_submitted") : "completed_without_orders")) : "not_observed",
           lastCycleError: latest && typeof latest === "object" ? ((latest as any).error || null) : null,
           auditLogConfigured: integrity.auditLogConfigured,
-          durableAuditConfigured: !!env.ETI_PORTFOLIO_DB, portfolioStorageConfigured,
+          durableAuditConfigured: !!env.ETI_AGENT_DB, portfolioStorageConfigured,
           councilRunsBeforeStrategyGates: true, recordsNoTradeDecisions: true,
           symbols, intervals: { scalping: "1m", day_trading: "15m" }, maxPerCycle: TRADING_PORTFOLIOS.length,
           minConfidence: config.minConfidence, minAgreement: config.minAgreement,
@@ -252,7 +252,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
 
       if (path === "/api/agents") {
         if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
-        return reply({ schema: "eti.agents.roster/1", agents: AGENT_ROSTER, runtime: agentRuntimeStatus(env), endpoints: ["GET /agents (dashboard)", "GET /api/agents/runtime (runtime and integration readiness)", "GET|POST /api/agents/analyze", "GET /api/agents/providers", "GET /api/agents/decisions (bearer, durable D1 audit)", "GET /api/agents/insights (public-safe aggregate memory)", "POST /api/agents/execute (bearer)", "GET /api/agents/audit (bearer)"], integrity, durableAuditConfigured: !!env.ETI_PORTFOLIO_DB, fredConfigured: !!env.FRED_API_KEY, liveExecutionAllowed: agentRuntimeStatus(env).bitget.gatewayPreflightReady || agentRuntimeStatus(env).oanda.liveAvailable, riskVeto: "binding", auditSummary: await stored() });
+        return reply({ schema: "eti.agents.roster/1", agents: AGENT_ROSTER, runtime: agentRuntimeStatus(env), endpoints: ["GET /agents (dashboard)", "GET /api/agents/runtime (runtime and integration readiness)", "GET|POST /api/agents/analyze", "GET /api/agents/providers", "GET /api/agents/decisions (bearer, durable D1 audit)", "GET /api/agents/insights (public-safe aggregate memory)", "POST /api/agents/execute (bearer)", "GET /api/agents/audit (bearer)"], integrity, durableAuditConfigured: !!env.ETI_AGENT_DB, fredConfigured: !!env.FRED_API_KEY, liveExecutionAllowed: agentRuntimeStatus(env).bitget.gatewayPreflightReady || agentRuntimeStatus(env).oanda.liveAvailable, riskVeto: "binding", auditSummary: await stored() });
       }
 
       const symbolOf = (v: unknown) => (typeof v === "string" ? v.toUpperCase() : "XAUUSDT");
@@ -272,13 +272,13 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         const rawSymbol = url.searchParams.get("symbol");
         const symbol = rawSymbol ? rawSymbol.toUpperCase() : undefined;
         if (symbol && !SYMBOL.test(symbol)) return reply({ error: "invalid_symbol" }, 400);
-        if (!env.ETI_PORTFOLIO_DB) return reply({
+        if (!env.ETI_AGENT_DB) return reply({
           schema: "eti.agent.memory.summary/1", durable: false,
           reason: "durable_memory_not_configured",
           summary: { total: 0, buy: 0, sell: 0, noTrade: 0, executedPaper: 0, averageConfidence: 0, latestAt: null, symbol: symbol ?? null },
         }, 200);
         try {
-          const summary = await summarizeAgentMemory(env.ETI_PORTFOLIO_DB, { symbol, since: clock() - 30 * 24 * 60 * 60 * 1000 });
+          const summary = await summarizeAgentMemory(env.ETI_AGENT_DB, { symbol, since: clock() - 30 * 24 * 60 * 60 * 1000 });
           return reply({ schema: "eti.agent.memory.summary/1", durable: true, windowDays: 30, summary });
         } catch {
           return reply({ error: "agent_memory_unavailable", durable: false }, 503);
@@ -288,12 +288,12 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       if (path === "/api/agents/outcomes") {
         if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
         if (!(await bearerOk(request, env))) return reply({ error: "unauthorized" }, 401);
-        if (!env.ETI_PORTFOLIO_DB) return reply({ error: "durable_outcomes_not_configured" }, 503);
+        if (!env.ETI_AGENT_DB) return reply({ error: "durable_outcomes_not_configured" }, 503);
         let body: Record<string, unknown>;
         try { const parsed = await readBody(request); if (!parsed) return reply({ error: "invalid_json" }, 400); body = parsed; }
         catch (e) { const big = e instanceof Error && e.message === "body_too_large"; return reply({ error: big ? "body_too_large" : "invalid_json" }, big ? 413 : 400); }
         try {
-          const result = await persistAgentOutcome(env.ETI_PORTFOLIO_DB, body as any, clock());
+          const result = await persistAgentOutcome(env.ETI_AGENT_DB, body as any, clock());
           return reply({ schema: "eti.agent.outcome.receipt/1", durable: true, ...result }, result.status === "stored" ? 201 : 200);
         } catch (e) { return reply({ error: e instanceof Error ? e.message : "invalid_outcome" }, 400); }
       }
@@ -301,7 +301,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       if (path === "/api/agents/decisions") {
         if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
         if (env.ETI_OPEN_TRADING !== "true" && !(await bearerOk(request, env))) return reply({ error: "unauthorized" }, 401);
-        if (!env.ETI_PORTFOLIO_DB) return reply({ error: "durable_audit_not_configured", fallback: !!env.ETI_EXECUTION_LOG }, 503);
+        if (!env.ETI_AGENT_DB) return reply({ error: "durable_audit_not_configured", fallback: !!env.ETI_EXECUTION_LOG }, 503);
         const rawLimit = Number(url.searchParams.get("limit") ?? 25);
         const rawBefore = url.searchParams.get("before");
         const before = rawBefore === null ? undefined : Number(rawBefore);
@@ -310,7 +310,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         if (!Number.isFinite(rawLimit) || (before !== undefined && (!Number.isFinite(before) || before <= 0)) || (beforeId !== undefined && (!beforeId || beforeId.length > 128 || before === undefined))) return reply({ error: "invalid_pagination" }, 400);
         if (symbol && !SYMBOL.test(symbol)) return reply({ error: "invalid_symbol" }, 400);
         try {
-          const page = await listAgentDecisions(env.ETI_PORTFOLIO_DB, { limit: rawLimit, before, beforeId, symbol });
+          const page = await listAgentDecisions(env.ETI_AGENT_DB, { limit: rawLimit, before, beforeId, symbol });
           return reply({ schema: "eti.agent.audit.page/1", ...page, durable: true });
         } catch {
           return reply({ error: "durable_audit_unavailable", durable: false }, 503);
@@ -324,9 +324,9 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         // Decisions are written to D1 first and to KV only as a fallback, so the audit has to read both.
         const durable: DecisionRecord[] = [];
         let durableFailed = false;
-        if (env.ETI_PORTFOLIO_DB) {
+        if (env.ETI_AGENT_DB) {
           try {
-            const page = await listAgentDecisions(env.ETI_PORTFOLIO_DB, { limit: 100, actionableOnly: true });
+            const page = await listAgentDecisions(env.ETI_AGENT_DB, { limit: 100, actionableOnly: true });
             for (const snap of page.records as unknown as (AnalysisResult & { audit?: { executed?: boolean } })[]) durable.push(toDecisionRecord(snap, snap.audit?.executed === true));
           } catch { durableFailed = true; }
         }
