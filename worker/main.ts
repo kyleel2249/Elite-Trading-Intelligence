@@ -21,7 +21,6 @@ import base from "./index.ts";
 import { withD1KvCompatibility } from "./storage/d1-kv.ts";
 import { withDefaultVars } from "./config/defaults.ts";
 import { withAlgo } from "./algo/route.ts";
-import { UNIVERSE_CRON } from "./algo/universe.ts";
 
 import { withAgents } from "./agents/route.ts";
 import { scheduleAgentAutopilot } from "./agents/autopilot.ts";
@@ -154,9 +153,8 @@ export default {
         ctx.waitUntil(runPortfolioReconciliation(env, monitorNow).catch(e => console.error("ETI internal reconciliation failed", e instanceof Error ? e.message : e)));
           }
 
-    // Run the six portfolio-bound agents before returning from the legacy five-minute dispatcher.
+    // Run the six portfolio-bound agents on the one-minute and fifteen-minute schedules.
     scheduleAgentAutopilot(event.cron, env, app, ctx);
-    if (event.cron === UNIVERSE_CRON) return;
     if (event.cron === MONITOR_CRON) {
       ctx.waitUntil(runFuturesMonitor(env).catch(() => undefined));
       ctx.waitUntil(runJournalCycle(env).then(() => undefined, () => undefined)); // journal backfill (throttled inside) and prediction evaluation
