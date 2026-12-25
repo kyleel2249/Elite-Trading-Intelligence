@@ -13,6 +13,7 @@ import { unresolvedUnknown, unknownMessage } from "./trade-desk/unknown.ts";
 import { checkPublicLiveOrder } from "./public-limits.ts";
 import { marketRiskReview } from "./markets.ts";
 import { placeBitgetLiveOrder } from "./bitget/trading.ts";
+import { placeDemoSimulatedOrder } from "./demo-simulator.ts";
 import { placeOandaLiveOrder } from "./oanda.ts";
 import { isAllowedPortfolioSymbol, tradingAssignmentByAgentId } from "./agents/portfolio-config.ts";
 import { journalExecution, journalRejection } from "./journal/hooks.ts";
@@ -268,7 +269,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
       liveBody = checked.body;
     }
     if (liveBody?.broker === "bitget") return placeBitgetLiveOrder(env as any, liveBody, deps);
-    if (liveBody?.broker === "bitget_demo") return placeBitgetLiveOrder({ ...env, BITGET_DEMO_TRADING: "true" } as any, liveBody, deps);
+    if (liveBody?.broker === "bitget_demo") return placeDemoSimulatedOrder(env as any, liveBody, now);
     if (liveBody?.broker === "oanda") return placeOandaLiveOrder(env as any, liveBody, deps);
     return reply({ error: "live_broker_not_supported", message: "Select a configured live venue adapter. Bitget supports spot/margin/perpetual futures; OANDA supports only instruments listed and tradeable on the connected account." }, 423);
   }
