@@ -16,14 +16,17 @@ test.afterEach(() => { globalThis.fetch = realFetch; console.error = realError; 
 function realDb(applyMigration = true) {
   const raw = new DatabaseSync(":memory:");
   if (applyMigration) raw.exec(readFileSync(new URL("../../migrations-market/0001_catalogue.sql", import.meta.url), "utf8"));
-  const sql: string[] = [];
-  const db = { prepare: (q: string) => { const mk = (v: unknown[]): any => ({
-    bind: (...x: unknown[]) => mk(x),
-    run: async () => { sql.push(q); const r = raw.prepare(q).run(...(v as any[])); return { meta: { changes: Number(r.changes) } }; },
-    all: async () => { sql.push(q); return { results: raw.prepare(q).all(...(v as any[])) as any[] }; },
-    first: async () => { sql.push(q); return (raw.prepare(q).get(...(v as any[])) as any) ?? null; },
-  }); return mk([]); } };
-  return { db, raw, sql };
+  const sql: string[] = [], batches: number[] = [];
+  const db: any = {
+    prepare: (q: string) => { const mk = (v: unknown[]): any => ({
+      bind: (...x: unknown[]) => mk(x),
+      run: async () => { sql.push(q); const r = raw.prepare(q).run(...(v as any[])); return { meta: { changes: Number(r.changes) } }; },
+      all: async () => { sql.push(q); return { results: raw.prepare(q).all(...(v as any[])) as any[] }; },
+      first: async () => { sql.push(q); return (raw.prepare(q).get(...(v as any[])) as any) ?? null; },
+    }); return mk([]); },
+    batch: async (statements: any[]) => { batches.push(statements.length); const out = []; for (const statement of statements) out.push(await statement.run()); return out; },
+  };
+  return { db, raw, sql, batches };
 }
 
 type World = Record<string, any[]>;
@@ -71,10 +74,11 @@ test("a minute with no changes only advances the confirmation time; the large pa
   const after = raw.prepare("SELECT category, changed_at, fetched_at FROM eti_bitget_catalogue ORDER BY category").all() as any[];
   assert.deepEqual(after.map(r => r.changed_at), before.map(r => r.changed_at));
   assert.ok(after.every(r => r.fetched_at === T0 + 60_000));
+  assert.equal(sql.filter(q => /^DELETE FROM eti_bitget_catalogue_events/.test(q)).length, 0, "retention is not run on every refresh");
 });
 
 test("a new listing and a delisting are detected, recorded and the category content updates", async () => {
-  const { db, raw } = realDb(), { world, fetchImpl } = setup();
+  const { db, raw, batches } = realDb(), { world, fetchImpl } = setup();
   await runBitgetCatalogueSync({ ETI_PORTFOLIO_DB: db }, { fetchImpl, now: () => T0 });
   world.SPOT.push(inst("PEPEUSDT", "PEPE", "USDT"));                       // listed
   world["USDT-FUTURES"] = world["USDT-FUTURES"].filter(x => x.symbol !== "ETHUSDT");   // delisted
@@ -84,6 +88,7 @@ test("a new listing and a delisting are detected, recorded and the category cont
   const ev = raw.prepare("SELECT category, change, symbol FROM eti_bitget_catalogue_events ORDER BY category, symbol").all() as any[];
   assert.deepEqual(ev.map(e => `${e.category}:${e.change}:${e.symbol}`), ["COIN-FUTURES:delisted:BTCUSD", "SPOT:listed:PEPEUSDT", "USDT-FUTURES:delisted:ETHUSDT"]);
   assert.equal(count(raw, "SPOT"), 4); assert.equal(count(raw, "USDT-FUTURES"), 1);
+  assert.ok(batches.includes(3), "three listing/delisting events are inserted in one D1 batch");
   assert.equal((raw.prepare("SELECT changed_at c FROM eti_bitget_catalogue WHERE category='SPOT'").get() as any).c, T0 + 60_000);
   assert.equal((raw.prepare("SELECT changed_at c FROM eti_bitget_catalogue WHERE category='USDC-FUTURES'").get() as any).c, T0, "an unchanged category keeps its changed_at");
 });
@@ -115,6 +120,22 @@ test("PARTIAL FAILURE: one failed product type keeps its last pairs, is reported
   const healed = await runBitgetCatalogueSync({ ETI_PORTFOLIO_DB: db }, { fetchImpl, now: () => T0 + 120_000 });
   assert.equal(healed.ok, true); assert.equal(healed.consecutiveFailures, 0);
   assert.equal((raw.prepare("SELECT COUNT(*) n FROM eti_bitget_catalogue_events WHERE category='COIN-FUTURES'").get() as any).n, 0, "recovery with identical content produces no phantom events");
+});
+
+
+test("catalogue retention pruning runs once at the UTC day boundary", async () => {
+  const { db, raw, sql } = realDb(), { fetchImpl } = setup();
+  await runBitgetCatalogueSync({ ETI_PORTFOLIO_DB: db }, { fetchImpl, now: () => T0 });
+  const oldAt = T0 - 31 * 24 * 60 * 60 * 1000;
+  raw.prepare("INSERT INTO eti_bitget_catalogue_events (at, category, change, symbol) VALUES (?, 'SPOT', 'listed', 'OLDUSDT')").run(oldAt);
+  sql.length = 0;
+  await runBitgetCatalogueSync({ ETI_PORTFOLIO_DB: db }, { fetchImpl, now: () => T0 + 15 * 60_000 });
+  assert.equal((raw.prepare("SELECT COUNT(*) n FROM eti_bitget_catalogue_events").get() as any).n, 1, "same-day refresh skips retention scan");
+  assert.equal(sql.filter(q => /^DELETE FROM eti_bitget_catalogue_events/.test(q)).length, 0);
+  sql.length = 0;
+  await runBitgetCatalogueSync({ ETI_PORTFOLIO_DB: db }, { fetchImpl, now: () => T0 + 24 * 60 * 60_000 });
+  assert.equal((raw.prepare("SELECT COUNT(*) n FROM eti_bitget_catalogue_events").get() as any).n, 0, "next UTC day prunes expired observations");
+  assert.equal(sql.filter(q => /^DELETE FROM eti_bitget_catalogue_events/.test(q)).length, 1);
 });
 
 test("a total Bitget outage keeps everything, invents nothing, and counts consecutive failures", async () => {
