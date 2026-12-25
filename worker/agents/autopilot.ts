@@ -77,14 +77,14 @@ export function readAutopilotConfig(env: AgentAutopilotEnv): AutopilotConfig {
   try { raw = JSON.parse(env.ETI_AGENT_AUTOPILOT_CONFIG || "{}"); } catch { raw = {}; }
   const value = (legacy: string | undefined, key: keyof AutopilotConfig, fallback: unknown) => legacy !== undefined ? legacy : raw[key] ?? fallback;
   return {
-    symbols: String(value(env.ETI_AGENT_AUTOPILOT_SYMBOLS, "symbols", "BTCUSDT,ETHUSDT,SOLUSDT")),
+    symbols: "XAUUSDT,GBPUSDUSDT,EURUSDUSDT",
     interval: String(value(env.ETI_AGENT_AUTOPILOT_INTERVAL, "interval", "15m")),
-    maxPerCycle: envNum(String(value(env.ETI_AGENT_AUTOPILOT_MAX_PER_CYCLE, "maxPerCycle", 2)), 2, 1, 10),
+    maxPerCycle: 3,
     minConfidence: envNum(String(value(env.ETI_AGENT_AUTOPILOT_MIN_CONFIDENCE, "minConfidence", 0.65)), 0.65, 0.5, 0.95),
     minAgreement: envNum(String(value(env.ETI_AGENT_AUTOPILOT_MIN_AGREEMENT, "minAgreement", 0.65)), 0.65, 0.5, 0.95),
     maxPositions: envNum(String(value(env.ETI_AGENT_AUTOPILOT_MAX_POSITIONS, "maxPositions", 3)), 3, 1, 10),
-    strategies: String(value(env.ETI_AGENT_AUTOPILOT_STRATEGIES, "strategies", "scalp,intraday,swing,position")),
-    minStrategyAgreement: envNum(String(value(env.ETI_AGENT_AUTOPILOT_MIN_STRATEGY_AGREEMENT, "minStrategyAgreement", 3)), 3, 1, 4),
+    strategies: "intraday,swing,position",
+    minStrategyAgreement: 1,
     minOmniConfidence: envNum(String(value(env.ETI_AGENT_AUTOPILOT_MIN_OMNI_CONFIDENCE, "minOmniConfidence", 60)), 60, 40, 95),
   };
 }
@@ -210,7 +210,6 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   const outcomes: any[] = [];
   let submitted = 0;
   const evidence = new Map<string, { analysis?: any; liquidity?: any; execution?: any }>();
-  const startIndex = (slot * maxPerCycle) % symbols.length;
   const scheduledSymbols = [...symbols];
   for (const symbol of scheduledSymbols) {
     const assignment = tradingAssignment(symbol, style)!;
@@ -336,6 +335,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       } else {
         if (!account) { outcomes.push({ symbol, status: "blocked", reason: "paper_account_unavailable", council: councilSummary, strategies: strategyResults }); continue; }
         if (activeOrders.some((o: any) => o.symbol === symbol)) { outcomes.push({ symbol, status: "skipped", reason: "active_order_already_exists", council: councilSummary, strategies: strategyResults }); continue; }
+        if (account.positionQuantity > 0) { outcomes.push({ symbol, status: "skipped", reason: "portfolio_position_already_open" }); continue; }
         if (paperExpectedAction === "BUY" && account.unknownOpenRisk) { outcomes.push({ symbol, status: "blocked", reason: "existing_position_has_no_protective_stop", council: councilSummary, strategies: strategyResults }); continue; }
         if (paperExpectedAction === "BUY" && activePositions.length + pendingEntryCount + submitted >= maxPositions) { outcomes.push({ symbol, status: "skipped", reason: "max_open_positions", council: councilSummary, strategies: strategyResults }); continue; }
       }
