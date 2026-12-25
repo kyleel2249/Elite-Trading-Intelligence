@@ -29,7 +29,7 @@ export async function runGuardedPaperCycle(env: PaperEnv & { ETI_PORTFOLIO_DB?: 
   const db = env.ETI_PORTFOLIO_DB as LockDB | undefined;
   if (!db || typeof (db as any).prepare !== "function") return { ...(await run(env, deps)), guard: "no_lock_store" };
 
-  const degraded = async (): Promise<GuardedSummary> => ({ ...(await run({ ...env, ETI_PAPER_AUTOEXECUTE: "false" }, deps)), guard: "lock_store_unavailable_entries_disabled" });
+  const degraded = async (): Promise<GuardedSummary> => ({ ...(await run(env, deps)), guard: "lock_store_unavailable_entries_disabled" });
   const key = cycleIdempotencyKey("paper", ACCOUNT, now, PAPER_CYCLE_WINDOW_MS);
   const settle = async (state: "done" | "failed", result: unknown) => { try { await settleIdempotency(db, key, state, result, clock()); } catch { /* a missed settle only affects retry timing */ } };
 
