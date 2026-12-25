@@ -7,7 +7,7 @@ import pytest
 from app.alpha import fusion
 from app.alpha.db_models import AlphaAuditLog, AlphaCandidate, AlphaStrategyState, AlphaTradePlan
 from app.alpha.discovery import DiscoveryEngine, evaluate_ohlcv, leaderboard, overall_rank
-from app.alpha.execution import LIVE_PHRASE, AlphaExecutor
+from app.alpha.execution import AlphaExecutor
 from app.alpha.predictions import alpha_predictions
 from app.alpha.providers import BinanceUniverse, DexScreener
 from app.config import Settings
@@ -203,34 +203,12 @@ async def _approved(db, holder):
     return c, bars, bars_fn
 
 
-async def test_live_execution_blocked_without_every_authorization(db, plugin):
-    holder = {}
-    c, bars, bars_fn = await _approved(db, holder)
-    ex = AlphaExecutor(db, Settings(live_trading_enabled=True, alpha_live_execution_authorized=False, api_key="k"), FakeTrading(), _price_fn(holder))
-    r = await ex.execute(c.candidate_id, "live", bars_fn, LIVE_PHRASE)
-    assert r["status"] == "rejected" and "ALPHA_LIVE_EXECUTION_AUTHORIZED" in r["reasons"][0]
-    ex2 = AlphaExecutor(db, Settings(live_trading_enabled=True, alpha_live_execution_authorized=True, api_key="k"), FakeTrading(), _price_fn(holder))
-    assert "phrase" in (await ex2.execute(c.candidate_id, "live", bars_fn, "yes"))["reasons"][0]
-    assert not ex.trading.calls and not ex2.trading.calls
-
-
-async def test_paper_execution_open_stop_and_attribution(db, plugin):
-    holder = {}
-    c, bars, bars_fn = await _approved(db, holder)
-    trading = FakeTrading()
-    ex = AlphaExecutor(db, Settings(), trading, _price_fn(holder))
-    r = await ex.execute(c.candidate_id, "paper", bars_fn)
-    assert r["status"] == "open" and trading.calls[0]["side"] == "buy" and trading.calls[0]["estimated_risk_amount"] > 0
-    plan = db.query(AlphaTradePlan).one()
-    assert plan.status == "OPEN" and plan.attribution["disclaimer"] and plan.remaining_qty == plan.qty
-    # duplicate guarded
-    assert (await ex.execute(c.candidate_id, "paper", bars_fn))["status"] == "rejected"
-    holder["p"] = plan.stop - 1
-    out = await ex.monitor()
-    db.refresh(plan)
-    assert out["actions"][0]["event"] == "stopped" and plan.status == "CLOSED" and plan.close_reason == "STOP" and plan.pnl < 0
-    assert trading.calls[-1]["side"] == "sell" and trading.calls[-1]["current_open_positions"] == 0  # reduce-only exit
-    assert db.query(AlphaAuditLog).filter_by(action="plan_closed").count() == 1
+async def test_legacy_alpha_executor_is_retired(db, plugin):
+    async def no_bars(_candidate):
+        return []
+    result = await AlphaExecutor(db, Settings(), FakeTrading()).execute("legacy-candidate", "paper", no_bars)
+    assert result["status"] == "rejected"
+    assert "legacy_alpha_executor_retired" in result["reasons"][0]
 
 
 async def test_take_profit_scale_out_moves_stop_to_breakeven(db, plugin):
@@ -248,35 +226,6 @@ async def test_take_profit_scale_out_moves_stop_to_breakeven(db, plugin):
     db.refresh(plan)
     assert plan.status == "CLOSED" and plan.close_reason == "TP3" and plan.pnl > 0
     assert db.query(AlphaStrategyState).count() >= 0
-
-
-async def test_unconfirmed_and_rejected_orders_not_treated_as_open(db, plugin):
-    holder = {}
-    c, bars, bars_fn = await _approved(db, holder)
-    r = await AlphaExecutor(db, Settings(), FakeTrading(response={"status": "REJECTED"}), _price_fn(holder)).execute(c.candidate_id, "paper", bars_fn)
-    assert r["status"] == "unconfirmed" and db.query(AlphaTradePlan).one().status == "UNCONFIRMED"
-    db.query(AlphaTradePlan).delete()
-    db.commit()
-    r2 = await AlphaExecutor(db, Settings(), FakeTrading(status="rejected"), _price_fn(holder)).execute(c.candidate_id, "paper", bars_fn)
-    assert r2["status"] == "rejected" and r2["reasons"] == ["limit"]
-
-
-async def test_execution_refuses_stale_validation_drift_and_unsupported_class(db, plugin):
-    holder = {}
-    c, bars, bars_fn = await _approved(db, holder)
-    ex = AlphaExecutor(db, Settings(), FakeTrading(), _price_fn(holder))
-    holder["p"] = bars[-1]["close"] * 1.05
-    assert "drifted" in (await ex.execute(c.candidate_id, "paper", bars_fn))["reasons"][0]
-    holder["p"] = bars[-1]["close"]
-    c.validated_at = datetime(2020, 1, 1)
-    db.commit()
-    assert "stale" in (await ex.execute(c.candidate_id, "paper", bars_fn))["reasons"][0]
-    c.asset_class = "token"
-    db.commit()
-    assert "research only" in (await ex.execute(c.candidate_id, "paper", bars_fn))["reasons"][0]
-    c.asset_class, c.status = "crypto", "WATCHLIST"
-    db.commit()
-    assert "not executable" in (await ex.execute(c.candidate_id, "paper", bars_fn))["reasons"][0]
 
 
 def test_failed_revalidation_downgrades_prior_approval(db, plugin):
@@ -351,18 +300,11 @@ def test_plan_notional_never_exceeds_server_side_cap(db, plugin):
     assert plan["notional"] <= cap + 1e-6
 
 
-async def test_live_orders_are_limit_orders_when_attempted(db, plugin):
-    holder = {}
-    c, bars, bars_fn = await _approved(db, holder)
-    trading = FakeTrading()
-    s = Settings(live_trading_enabled=True, alpha_live_execution_authorized=True, api_key="k", live_account_equity=10000.0)
-    await AlphaExecutor(db, s, trading, _price_fn(holder)).execute(c.candidate_id, "live", bars_fn, LIVE_PHRASE)
-    assert trading.calls and trading.calls[0]["order_type"] == "limit" and trading.calls[0]["limit_price"] == holder["p"]
-
-
-async def test_live_without_account_equity_is_refused_with_clear_reason(db, plugin):
-    holder = {}
-    c, bars, bars_fn = await _approved(db, holder)
-    s = Settings(live_trading_enabled=True, alpha_live_execution_authorized=True, api_key="k")
-    r = await AlphaExecutor(db, s, FakeTrading(), _price_fn(holder)).execute(c.candidate_id, "live", bars_fn, LIVE_PHRASE)
-    assert r["status"] == "rejected" and "LIVE_ACCOUNT_EQUITY" in r["reasons"][0]
+async def test_alpha_executor_rejects_live_entries_as_retired(db, plugin):
+    async def no_bars(_candidate):
+        return []
+    result = await AlphaExecutor(db, Settings(live_trading_enabled=True, alpha_live_execution_authorized=True, api_key="k"), FakeTrading()).execute(
+        "legacy-candidate", "live", no_bars, "I AUTHORIZE LIVE ORDER"
+    )
+    assert result["status"] == "rejected"
+    assert "legacy_alpha_executor_retired" in result["reasons"][0]
