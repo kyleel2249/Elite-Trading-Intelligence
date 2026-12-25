@@ -1,14 +1,20 @@
 import { AGENT_ROSTER } from "./types.ts";
+import { tradingAssignmentByAgentId } from "./portfolio-config.ts";
 
 /** Read-only web notice. Trading controls exist only in the native Kotlin Android client. */
-const cards = AGENT_ROSTER.map((agent) => `
+const cards = AGENT_ROSTER.map((agent) => {
+  const assignment = tradingAssignmentByAgentId(agent.id);
+  if (!assignment) return "";
+  return `
   <article class="agent">
     <h2>${agent.name}</h2>
     <p class="id">${agent.id}</p>
-    <p>${agent.role} · ${agent.side} · ${agent.timeframe}</p>
-    <p>${agent.portfolioLabel} · ${agent.strategy}</p>
-    <p>${agent.responsibilities.join(" · ")}</p>
-  </article>`).join("");
+    <p>${assignment.role} · ${assignment.side} · ${assignment.interval}</p>
+    <p>${assignment.portfolioLabel} · ${assignment.strategy}</p>
+    <p>${agent.mandate}</p>
+    <p>${agent.inputs.join(" · ")}</p>
+  </article>`;
+}).join("");
 
 export const DASHBOARD_HTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
