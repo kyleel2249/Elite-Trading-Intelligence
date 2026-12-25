@@ -342,7 +342,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         // assignment into a paper BUY or a spot sell-to-close. Short scalping is enabled only on
         // the explicitly configured Bitget USDT-futures live route.
         if (assignment.side === "SELL") {
-          recordOutcome({ symbol, status: "blocked", reason: "short_scalping_requires_bitget_futures", assignedSide: assignment.side, council: councilSummary, strategies: strategyResults });
+          recordOutcome({ symbol, status: "blocked", reason: "short_scalping_requires_bitget_live_futures", assignedSide: assignment.side, council: councilSummary, strategies: strategyResults });
           continue;
         }
         if (!account) { recordOutcome({ symbol, status: "blocked", reason: "paper_account_unavailable", council: councilSummary, strategies: strategyResults }); continue; }
