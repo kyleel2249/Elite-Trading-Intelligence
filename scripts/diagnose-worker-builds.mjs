@@ -1,5 +1,5 @@
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-const token = process.env.CLOUDFLARE_API_TOKEN;
+const token = process.env.CLOUDFLARE_BUILDS_API_TOKEN || process.env.CLOUDFLARE_API_TOKEN;
 
 async function api(path) {
   const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + accountId + path, {
@@ -59,7 +59,7 @@ async function main() {
 
 main().catch(error => {
   console.error(error instanceof Error ? error.message : "Unable to retrieve Cloudflare Worker build logs");
-  console.error("Workers Builds log access requires a user-owned Cloudflare API token with Workers CI Read and Workers Scripts Read permissions.");
+  console.error("Set CLOUDFLARE_BUILDS_API_TOKEN to a user-owned Cloudflare token with Account: Workers CI Read and Workers Scripts Read. Keep CLOUDFLARE_API_TOKEN unchanged for deployments.");
   // Diagnostics must not block the independent, already-verified Wrangler deployment.
   process.exitCode = 0;
 });
