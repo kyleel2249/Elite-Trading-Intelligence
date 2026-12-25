@@ -1,12 +1,13 @@
 /**
- * Bybit 24-hour extreme forecast.
+ * Gold, GBP and EUR Bitget futures 24-hour extreme forecast.
  *
  * Uses completed UTC daily candles for the price-range distribution and completed
  * hourly candles for the recurring time-of-day pattern. Current 24h ticker values
  * are reported as observed context, never substituted for a forward forecast.
  * This is a read-only statistical estimate, not a trade signal.
  */
-import { AllProvidersFailed, bitgetProductFor, getMarketData, type Kline, type MarketEnv, type ProviderId, type Ticker } from "../market.ts";
+import { AllProvidersFailed, bitgetProductFor, createMarketFetcher, getMarketData, type Kline, type MarketEnv, type ProviderId, type Ticker } from "../market.ts";
+import { TRADING_SYMBOLS } from "../agents/portfolio-config.ts";
 import { analyzeStructure, findPivots } from "./structure.ts";
 
 const DAY_MS = 86_400_000;
@@ -312,34 +313,28 @@ const jsonHeaders = { "content-type": "application/json; charset=utf-8", "cache-
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: jsonHeaders });
 
 /** Read-only API route with exchange-consistent provider failover. */
-export async function handleExtremeForecast(request: Request, _env: MarketEnv, fetchImpl: typeof fetch = fetch): Promise<Response> {
+export async function handleExtremeForecast(request: Request, env: MarketEnv, fetchImpl: typeof fetch = fetch): Promise<Response> {
   const url = new URL(request.url);
   if (request.method !== "GET") return reply({ error: "method_not_allowed" }, 405);
-  const symbol = (url.searchParams.get("symbol") || "BTCUSDT").trim().toUpperCase();
-  if (!/^[A-Z0-9]{5,20}$/.test(symbol)) return reply({ error: "invalid_symbol" }, 400);
-  const market = url.searchParams.get("market") || "spot";
-  if (market !== "spot" && market !== "futures") return reply({ error: "invalid_market" }, 400);
-  const category = url.searchParams.get("category") || inferBybitCategory(symbol, market);
-  if (!(["spot", "linear", "inverse"] as string[]).includes(category) || (market === "spot" && category !== "spot") || (market === "futures" && category === "spot"))
-    return reply({ error: "invalid_category" }, 400);
+  const symbol = (url.searchParams.get("symbol") || "XAUUSDT").trim().toUpperCase();
+  if (!TRADING_SYMBOLS.includes(symbol as (typeof TRADING_SYMBOLS)[number])) return reply({ error: "portfolio_symbol_not_allowed", allowed: TRADING_SYMBOLS }, 403);
+  const market = url.searchParams.get("market") || "futures";
+  if (market !== "futures") return reply({ error: "only_futures_enabled" }, 403);
+  const category = url.searchParams.get("category");
+  if (category && category !== "USDT-FUTURES") return reply({ error: "market_category_not_allowed" }, 400);
 
-  // Keep all three inputs on one exchange. Never mix OHLC or ticker prices across venues.
-  const providers: ProviderId[] = market === "spot"
-    ? ["bybit", "binance", "okx", "bitget"]
-    : ["bybit", "binance_usdm", "okx", "bitget_mix"];
+  // All forecast inputs are sourced from the same Bitget USDT-futures instrument.
+  const providers: ProviderId[] = ["bitget_mix"];
+  const marketFetch = createMarketFetcher(env, fetchImpl);
   const failures: Array<{ provider: ProviderId; endpoint: string; attempts: unknown[] }> = [];
   let selected: { provider: ProviderId; hourly: Kline[]; daily: Kline[]; ticker: Ticker; dailyUnavailable: boolean } | null = null;
 
   for (const provider of providers) {
-    const params = {
-      symbol, interval: "1h", limit: 1000, market: market as "spot" | "futures",
-      ...(provider === "bybit" ? { category: category as "spot" | "linear" | "inverse" } : {}),
-      ...(provider === "bitget_mix" ? { productType: bitgetProductFor(symbol) } : {}),
-    };
+    const params = { symbol, interval: "1h", limit: 1000, market: "futures", productType: bitgetProductFor(symbol) };
     const [hourly, daily, tick] = await Promise.allSettled([
-      getMarketData("klines", params, [provider], fetchImpl),
-      getMarketData("klines", { ...params, interval: "1d" }, [provider], fetchImpl),
-      getMarketData("ticker", params, [provider], fetchImpl),
+      getMarketData("klines", params, [provider], marketFetch),
+      getMarketData("klines", { ...params, interval: "1d" }, [provider], marketFetch),
+      getMarketData("ticker", params, [provider], marketFetch),
     ]);
     if (daily.status === "rejected") {
       const error = daily.reason;
