@@ -27,14 +27,13 @@ const depthAround = (p: number): Depth => ({
   bids: Array.from({ length: 30 }, (_, i) => [p * (1 - 0.0004 - i * 0.0004), 50] as [number, number]),
   asks: Array.from({ length: 30 }, (_, i) => [p * (1 + 0.0004 + i * 0.0004), 50] as [number, number]),
 });
-const market = (cs: Kline[]): MarketInput => ({ symbol: "BTCUSDT", interval: "1h", candles: cs, depth: depthAround(cs[cs.length - 1][4]), provider: "test", fetchedAt: NOW, crossCheck: null, benchmark: null, failures: {} });
+const market = (cs: Kline[]): MarketInput => ({ symbol: "XAUUSDT", interval: "1h", candles: cs, depth: depthAround(cs[cs.length - 1][4]), provider: "test", fetchedAt: NOW, crossCheck: null, benchmark: null, failures: {} });
 const integrity: Integrity = { killSwitch: false, liveFlagSet: false, auditLogConfigured: true };
 const account = { equityUsd: 100_000, dailyPnlPct: 0, drawdownPct: 1, openRiskPct: 0 };
 
-test("roster has the 12 specified agents in order", () => {
-  assert.equal(AGENT_ROSTER.length, 12);
-  assert.deepEqual(AGENT_ROSTER.map((a) => a.id), [...AGENT_IDS]);
-  assert.equal(AGENT_ROSTER[0].name, "ETI COMMANDER"); assert.equal(AGENT_ROSTER[11].name, "FRAUD AND SECURITY ANALYST");
+test("only six dedicated portfolio agents are registered for autonomous trading", () => {
+  assert.equal(AGENT_ROSTER.length, 6);
+  assert.deepEqual(AGENT_ROSTER.map((a) => a.id), ["gold_day_long", "gold_scalper_short", "gbp_day_long", "gbp_scalper_short", "eur_day_long", "eur_scalper_short"]);
 });
 
 test("report schema validation accepts valid and rejects malformed reports", () => {
@@ -77,14 +76,14 @@ test("technical agent reads a persistent uptrend as bullish", () => {
 });
 
 test("risk manager approves/reduces a sane trade and sizes within limits", () => {
-  const cs = candles(300, 0.002, 0.004), m = market(cs), proposal = buildProposal("BTCUSDT", "buy", cs)!;
+  const cs = candles(300, 0.002, 0.004), m = market(cs), proposal = buildProposal("XAUUSDT", "buy", cs)!;
   const r = riskManager({ proposal, market: m, account, integrity, security: { severity: "none" }, hazard: null, now: NOW });
   assert.equal(r.approved, true, JSON.stringify(r.vetoes));
   assert.ok(r.sizing && r.sizing.quantity > 0 && r.sizing.notionalUsd <= 20_000 + 1 && r.sizing.riskPctOfEquity <= 1 + 1e-9);
 });
 
 test("Execution Specialist creates internal-paper tickets with attached protective levels", () => {
-  const cs = candles(300, 0.002, 0.004), m = market(cs), proposal = buildProposal("BTCUSDT", "buy", cs)!;
+  const cs = candles(300, 0.002, 0.004), m = market(cs), proposal = buildProposal("XAUUSDT", "buy", cs)!;
   const risk = riskManager({ proposal, market: m, account, integrity, security: { severity: "none" }, hazard: null, now: NOW });
   const review = prepareTicket({ request: { broker: "eti_paper", clientOrderId: "eti-agent-order-0001", riskConfirmed: true }, action: "BUY", proposal, risk, account, integrity, decisionId: "agent-decision-1" });
   assert.equal(review.eligible, true, JSON.stringify(review.blockers));
@@ -94,7 +93,7 @@ test("Execution Specialist creates internal-paper tickets with attached protecti
 });
 
 test("risk manager vetoes: kill switch, missing account, event hazard, high security severity, stale data", () => {
-  const cs = candles(300, 0.002, 0.004), m = market(cs), proposal = buildProposal("BTCUSDT", "buy", cs)!, base = { proposal, market: m, account, integrity, security: { severity: "none" as const }, hazard: null, now: NOW };
+  const cs = candles(300, 0.002, 0.004), m = market(cs), proposal = buildProposal("XAUUSDT", "buy", cs)!, base = { proposal, market: m, account, integrity, security: { severity: "none" as const }, hazard: null, now: NOW };
   assert.ok(riskManager({ ...base, integrity: { ...integrity, killSwitch: true } }).vetoes.includes("kill_switch"));
   assert.ok(riskManager({ ...base, account: undefined }).vetoes.includes("account_state"));
   assert.ok(riskManager({ ...base, hazard: { active: true, events: [{ name: "FOMC", minutesUntil: 20, impact: "high" }] } }).vetoes.includes("event_hazard"));
@@ -107,7 +106,7 @@ test("risk veto overrides a unanimous bullish consensus and is explained", () =>
   const mk = (a: any, c: number) => makeReport(a, { stance: "bullish", confidence: c, summary: a + " bullish" });
   const reports = [mk("technical", 0.9), mk("quant", 0.8), mk("researcher", 0.6), makeReport("crypto", { stance: "neutral", confidence: 0.2, summary: "crypto flat" })];
   const d = deliberate(reports, null); assert.equal(d.direction, "long");
-  const cs = candles(300, 0.002, 0.004), proposal = buildProposal("BTCUSDT", "buy", cs)!;
+  const cs = candles(300, 0.002, 0.004), proposal = buildProposal("XAUUSDT", "buy", cs)!;
   const risk = riskManager({ proposal, market: market(cs), account, integrity: { ...integrity, killSwitch: true }, security: { severity: "none" }, hazard: null, now: NOW });
   const f = finalize({ id: "x", deliberation: d, proposal, risk, securitySeverity: "none" });
   assert.equal(f.action, "NO_TRADE"); assert.equal(f.vetoedBy, "risk"); assert.equal(f.executionEligible, false);
@@ -139,7 +138,7 @@ test("security analyst flags provider disagreement and unsafe live configuration
 });
 
 test("performance auditor replays outcomes stop-first", () => {
-  const rec: DecisionRecord = { schema: "eti.agent.decision/1", id: "r1", at: new Date(1_000_000).toISOString(), symbol: "BTCUSDT", interval: "1h", action: "BUY", confidence: 0.5, entry: 100, stop: 98, targets: [102, 104, 106], riskDecision: "approve", stances: {}, disputes: 0, vetoedBy: null };
+  const rec: DecisionRecord = { schema: "eti.agent.decision/1", id: "r1", at: new Date(1_000_000).toISOString(), symbol: "XAUUSDT", interval: "1h", action: "BUY", confidence: 0.5, entry: 100, stop: 98, targets: [102, 104, 106], riskDecision: "approve", stances: {}, disputes: 0, vetoedBy: null };
   const fill: Kline = [2_000_000, 100, 100.5, 99, 100, 1];
   assert.equal(evaluateDecision(rec, [fill, [3_000_000, 100, 104.5, 97.5, 100, 1]]).status, "loss");
   const w = evaluateDecision(rec, [fill, [3_000_000, 100, 104.5, 99.5, 104, 1]]); assert.equal(w.status, "win"); assert.equal(w.rMultiple, 2);
@@ -210,7 +209,7 @@ test("routes: dashboard, roster, providers feed agents, auth, and structural vet
   try {
     assert.equal(await (await app.fetch(new Request("https://e.test/other"), env)).text(), "base"); assert.equal(baseCalls, 1);
     const page = await app.fetch(new Request("https://e.test/agents"), env); assert.equal(page.status, 200); const pageHtml = await page.text(); assert.match(pageHtml, /ETI Agent Intelligence Center/); assert.match(pageHtml, /Load D1 history/); assert.match(pageHtml, /beforeId/);
-    const roster: any = await (await app.fetch(new Request("https://e.test/api/agents"), env)).json(); assert.equal(roster.agents.length, 12); assert.equal(roster.liveExecutionAllowed, false);
+    const roster: any = await (await app.fetch(new Request("https://e.test/api/agents"), env)).json(); assert.equal(roster.agents.length, 6); assert.equal(roster.liveExecutionAllowed, false);
     const disabledAuto: any = await (await app.fetch(new Request("https://e.test/api/agents/autopilot"), env)).json();
     assert.equal(disabledAuto.scheduler.cron, "*/15 * * * *");
     assert.equal(disabledAuto.liveOrdersAllowed, false);
@@ -230,14 +229,14 @@ test("routes: dashboard, roster, providers feed agents, auth, and structural vet
     assert.equal(readyAuto.recordsNoTradeDecisions, true);
     assert.equal((await app.fetch(new Request("https://e.test/api/agents/decisions"), env)).status, 401);
     assert.equal((await app.fetch(new Request("https://e.test/api/agents/decisions", { headers: { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN } }), env)).status, 503);
-    const a: any = await (await app.fetch(new Request("https://e.test/api/agents/analyze?symbol=BTCUSDT&interval=1h"), env)).json();
+    const a: any = await (await app.fetch(new Request("https://e.test/api/agents/analyze?symbol=XAUUSDT&interval=1h"), env)).json();
     assert.equal(a.reports.length, 12); assert.deepEqual(a.providers, status); assert.equal(a.reports.find((x: any) => x.agent === "news").status, "ok");
     assert.ok(Number.isFinite(a.dataQuality.atr14) && a.dataQuality.atr14 > 0, "agent data quality should expose a usable ATR(14) for Commander proposals");
-    const off: any = await (await app.fetch(new Request("https://e.test/api/agents/analyze?symbol=BTCUSDT&providers=0"), env)).json();
+    const off: any = await (await app.fetch(new Request("https://e.test/api/agents/analyze?symbol=XAUUSDT&providers=0"), env)).json();
     assert.equal(off.reports.find((x: any) => x.agent === "news").status, "insufficient_data"); assert.deepEqual(off.providers, []);
     assert.equal((await app.fetch(new Request("https://e.test/api/agents/analyze?symbol=bad!"), env)).status, 400);
     assert.equal((await app.fetch(new Request("https://e.test/api/agents/execute", { method: "POST", body: "{}" }), env)).status, 401);
-    const body = JSON.stringify({ symbol: "BTCUSDT", interval: "1h", execution: { broker: "binance", clientOrderId: "test-order-0001", riskConfirmed: true } });
+    const body = JSON.stringify({ symbol: "XAUUSDT", interval: "1h", execution: { broker: "binance", clientOrderId: "test-order-0001", riskConfirmed: true } });
     const res = await app.fetch(new Request("https://e.test/api/agents/execute", { method: "POST", headers: { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN }, body }), env);
     const j: any = await res.json(); assert.equal(res.status, 409); assert.equal(j.error, "blocked_by_agents");
     assert.equal(brokerCalls, 0, "no broker call may occur when blocked (no account state supplied)");
