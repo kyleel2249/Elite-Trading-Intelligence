@@ -129,8 +129,11 @@ jobs:
                 Object.entries({ category: "USDT-FUTURES", symbol, interval: "15m", type: "market", limit: "3" }).forEach(([k, v]) => v3.searchParams.set(k, v));
                 const v2 = new URL("/api/v2/mix/market/candles", host);
                 Object.entries({ productType: "USDT-FUTURES", symbol, granularity: "15m", limit: "3" }).forEach(([k, v]) => v2.searchParams.set(k, v));
+                const v2History = new URL("/api/v2/mix/market/history-candles", host);
+                Object.entries({ productType: "USDT-FUTURES", symbol, granularity: "15m", limit: "3" }).forEach(([k, v]) => v2History.searchParams.set(k, v));
                 console.log("runner", host, "v3", variant.name, JSON.stringify(await probe(v3, variant.headers)));
                 console.log("runner", host, "v2", variant.name, JSON.stringify(await probe(v2, variant.headers)));
+                console.log("runner", host, "v2-history", variant.name, JSON.stringify(await probe(v2History, variant.headers)));
               }
             }
             try {
