@@ -258,7 +258,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
       liveStrategy === liveAssignment.strategy &&
       liveInterval === liveAssignment.interval;
     if (!liveCloseOnly && (!liveAssignmentMatches || (!auth.agent && !isOperator(auth) && !auth.open))) return reply({ error: "trading_agent_assignment_mismatch", broker_contacted: false }, 403);
-    if (!auth.agent && !isOperator(auth) && (liveBody?.broker === "bitget" || liveBody?.broker === "oanda")) {
+    if (!auth.agent && (liveBody?.broker === "bitget" || liveBody?.broker === "oanda")) {
       const checked = await checkPublicLiveOrder(env as any, liveBody, now, deps.priceOf);
       if (!checked.ok) return reply({ ok: false, error: checked.error, message: checked.message, broker_contacted: false }, checked.status);
       liveBody = checked.body;
