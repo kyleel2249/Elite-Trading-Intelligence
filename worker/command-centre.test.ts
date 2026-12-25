@@ -4,7 +4,7 @@ import entry from "./entry.ts";
 import { COMMAND_JS } from "./trade-desk/command-ui.ts";
 import { blockedSymbols, marketStatus } from "./trade-desk/market-status.ts";
 import { MemoryKV } from "./algo/kv.ts";
-import { CONTROL_KEY, scheduledAutopilotEnv } from "./trade-desk/control.ts";
+import { CONTROL_KEY, readControl, scheduledAutopilotEnv } from "./trade-desk/control.ts";
 
 const env = () => ({ ETI_EXECUTION_LOG: new MemoryKV(), ETI_OPEN_TRADING: "true" }) as any;
 
@@ -81,7 +81,8 @@ test("scheduled trading is off until the app saves an explicit control and stop 
   const live = await scheduledAutopilotEnv(env);
   assert.equal(live.ETI_AGENT_AUTOPILOT_ENABLED, "true");
   assert.equal(live.ETI_AGENT_AUTOPILOT_EXECUTION_MODE, "bitget_live");
-  assert.deepEqual(live.ETI_AGENT_AUTOPILOT_SYMBOLS.split(","), ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"]);
+  assert.equal("ETI_AGENT_AUTOPILOT_SYMBOLS" in live, false, "the fixed portfolio universe is compiled into the Worker, not passed as a dynamic override");
+  assert.deepEqual((await readControl(kv, true))?.symbols, ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"]);
   await kv.put(CONTROL_KEY, JSON.stringify({ enabled: false, mode: "live", symbols: ["BTCUSDT"], styles: [], leverage: 1, marginMode: "isolated" }));
   const stopped = await scheduledAutopilotEnv(env);
   assert.equal(stopped.ETI_AGENT_AUTOPILOT_ENABLED, "false");
