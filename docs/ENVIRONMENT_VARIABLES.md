@@ -47,26 +47,17 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ETI_OPERATIONAL_CONFIG` | config | Optional JSON override for operational monitoring intervals, market-data age, live-order freshness and reporting timezone. AOTI scheduled trading has been disabled. |
 | `ETI_AGENT_AUTOPILOT_ENABLED` | config | Enables scheduled scalping and intraday agent cycles. Execution mode selects guarded Bitget live futures or internal paper; all live orders remain subject to exchange and Worker gates. |
 | `ETI_AGENT_AUTOPILOT_CONFIG` | config | Consolidated JSON configuration for confidence thresholds and the three-portfolio position cap. The trading universe and pair-to-strategy assignments are fixed in code and cannot be expanded through environment variables. |
-| `ETI_AGENT_AUTOPILOT_SCALP_INTERVAL` | legacy | Retained for backwards compatibility but ignored; scalpers are fixed to 1m. |
-| `ETI_AGENT_AUTOPILOT_DAY_INTERVAL` | legacy | Retained for backwards compatibility but ignored; day traders are fixed to 15m. |
 | `ETI_AGENT_AUTOPILOT_EXECUTION_MODE` | config | `bitget_live` enables gated Bitget USDT-futures execution; `internal_paper` enables the internal paper path. Scalpers skip paper shorts because the internal paper ledger is long-only. |
-| `ETI_AGENT_AUTOPILOT_BITGET_MARKET` | legacy | Retained for backwards compatibility but ignored; automated live trading is pinned to Bitget USDT futures. |
 | `ETI_AGENT_AUTOPILOT_LEVERAGE` | config | Scheduled futures leverage (default `1`, clamped to 1–20). |
 | `ETI_AGENT_AUTOPILOT_MARGIN_MODE` | config | Scheduled futures margin mode: `isolated` (default) or `crossed`. |
-| `ETI_AGENT_AUTOPILOT_SYMBOLS` | legacy | Retained for backwards compatibility but ignored by the production autopilot. Only XAUUSDT, GBPUSDUSDT and EURUSDUSDT are evaluated. |
-| `ETI_AGENT_AUTOPILOT_INTERVAL` | legacy | Retained for backwards compatibility; the day-trader profile is fixed at 15m and the scalper profile at 1m. |
-| `ETI_AGENT_AUTOPILOT_MAX_PER_CYCLE` | legacy | Retained for backwards compatibility; each enabled style cycle evaluates all three fixed portfolios. |
 | `ETI_AGENT_AUTOPILOT_MIN_CONFIDENCE` | config | Minimum Commander confidence required before an eligible order (default 0.65; heuristic, not a win probability). |
 | `ETI_AGENT_AUTOPILOT_MIN_AGREEMENT` | config | Minimum directional consensus agreement required before an eligible order (default 0.65). |
 | `ETI_AGENT_AUTOPILOT_MAX_POSITIONS` | config | Maximum concurrent positions; clamped to 3 because only three portfolios exist. |
-| `ETI_AGENT_AUTOPILOT_STRATEGIES` | legacy | Retained for backwards compatibility but ignored; Gold uses intraday, GBP uses swing and EUR uses position for both assigned roles. |
-| `ETI_AGENT_AUTOPILOT_MIN_STRATEGY_AGREEMENT` | legacy | Retained for backwards compatibility; each portfolio has exactly one assigned strategy, so the required strategy count is fixed at 1. |
 | `ETI_AGENT_AUTOPILOT_MIN_OMNI_CONFIDENCE` | config | Minimum Omnisignal confidence score on its 0–100 heuristic scale (default 60; not a win probability). |
 | `ETI_ALPHA_KV` | binding | KV namespace for Global Alpha (falls back to ETI_EXECUTION_LOG). |
 | `ETI_ALPHA_TOKEN` | secret | Token for Global Alpha write routes (falls back to ETI_EXECUTION_TOKEN). |
 | `ETI_ANALYSIS_ALLOW_FULL` | config | `true` lets a Free-plan deployment serve `detail=full` analysis (only if you raised your own CPU limit). Default off. |
 | `ETI_ANALYSIS_PLAN` | config | `free` (default) or `paid`. Free = lite detail, capped inputs, calibration refused; paid = full detail and calibration. See docs/ANALYSIS_ENGINE.md. |
-| `ETI_AUTO_ROLLBACK` | config | `true` restores the last approved strategy config when results degrade. |
 | `ETI_AUTO_SESSIONS` | config | Controls automatic dashboard sessions (paper/testnet scopes only). |
 | `ETI_CSP_CONNECT` | config | Extra browser connect-src origins, space separated. |
 | `ETI_DAILY_ENABLED` | config | Enables the scheduled daily report. |
@@ -83,13 +74,11 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `BITGET_API_KEY` | secret | Bitget API key. Read permission is sufficient for account snapshots; the separate live-order route requires trade permission. Keep withdrawal permission disabled. Also accepted: `BITGET_KEY` and `BITGET_ACCESS_KEY`. |
 | `BITGET_API_SECRET` | secret | Bitget API secret. Also accepted: `BITGET_SECRET_KEY` and `BITGET_SECRET`. |
 | `BITGET_API_PASSPHRASE` | secret | Bitget API passphrase. Also accepted: `BITGET_PASSPHRASE`. |
-| `ETI_BITGET_CATALOGUE_SYNC` | legacy | The broad multi-market catalogue scheduler is retired; the three portfolio contracts are fixed in code and no scheduled catalogue sync runs. |
 | `ETI_BITGET_BACKFILL_DAYS` | config | First-sync look-back for Bitget fills (1-90, default 7). |
 | `ETI_BITGET_LIVE_ENABLED` | config | `true` enables the separately authenticated Bitget live-order adapter. An authorised caller (agent, MFA administrator or API token), Bitget trade-enabled credentials, explicit order confirmation, kill-switch check, idempotency and notional/leverage limits remain required. |
 | `ETI_BITGET_EGRESS_VERIFIED` | config | Must be `true` before Bitget live orders are available. Keep unset until private Bitget API connectivity from the Cloudflare Worker is independently verified; public browser-direct market data does not satisfy this gate. |
 | `ETI_BITGET_MAX_LEVERAGE` | config | Maximum allowed Bitget futures leverage (default 150x; capped by ETI at 150x and the exchange's own contract limit). |
 | `ETI_BITGET_MAX_NOTIONAL_USDT` | config | Maximum estimated notional per Bitget live order (default 1,000 quote units; checked against the submitted reference price or market-buy quote amount). |
-| `ETI_BITGET_MARGIN_SYMBOLS` | legacy | Margin fill synchronization is retired; only the three active USDT-futures contracts are synchronized. |
 | `ETI_EVENT_FEED_TOKEN` | secret | Bearer token for ETI_EVENT_FEED_URL. |
 | `ETI_EVENT_FEED_URL` | config | HTTPS JSON event feed for the readiness engine. |
 | `ETI_EXECUTION_API_TOKEN` | secret | Token for the optional Python execution engine. |
@@ -126,12 +115,9 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ETI_PAPER_MAX_OPEN_POSITIONS` | config | Paper-only maximum concurrent open positions; capped by the shared hard ceiling. |
 | `ETI_PAPER_MAX_DAILY_LOSS_PCT` | config | Paper-only daily loss stop as a percentage (for example `2` means 2%); capped by the shared hard ceiling. |
 | `ETI_PAPER_MAX_CONSECUTIVE_LOSSES` | config | Paper-only consecutive-loss stop; capped by the shared hard ceiling. |
-| `ETI_PAPER_AUTOEXECUTE` | legacy | The generic scheduled paper trader has been disabled; the six-agent autopilot controls its own permitted paper entries. |
 | `ETI_PAPER_FEE_BPS` | config | Simulated fee (basis points) for internal paper fills. |
 | `ETI_PAPER_SLIPPAGE_BPS` | config | Simulated slippage (basis points) for internal paper fills. |
 | `ETI_PAPER_START_BALANCE` | config | Starting cash of the internal paper account. |
-| `ETI_PAPER_STRATEGY` | config | Default strategy for the paper engine. |
-| `ETI_PAPER_SYMBOLS` | legacy | The generic scheduled paper trader has been disabled; this setting no longer creates a trading universe. |
 | `ETI_PORTFOLIO_DB` | binding | D1 database: portfolio ledger, identity, and the Trade Journal (recommended permanent store). |
 | `ETI_PRECISION_ADMIN_TOKEN` | secret | Admin token for precision-engine configuration. |
 | `ETI_PRECISION_CONFIG` | config | Precision-engine configuration JSON. |
@@ -164,12 +150,6 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ETI_GAINZ_ADMIN_TOKEN` | secret | Optional dedicated bearer token for the GainzAlgo Intelligence Centre; falls back to `ETI_EXECUTION_TOKEN` when absent. |
 | `ETI_SESSION_SECRET` | secret | Signs ETI session tokens. |
 | `ETI_SESSION_SECRET_PREVIOUS` | secret | Previous signing secret, accepted during rotation. |
-| `ETI_UNIVERSE_BATCH` | legacy | The broad-universe scheduled scanner is disabled. |
-| `ETI_UNIVERSE_ENABLED` | legacy | The broad-universe scheduled scanner has been disabled. |
-| `ETI_UNIVERSE_MAX_SPREAD_BPS` | legacy | The broad-universe scheduled scanner is disabled. |
-| `ETI_UNIVERSE_MAX_SYMBOLS` | legacy | The broad-universe scheduled scanner is disabled. |
-| `ETI_UNIVERSE_MIN_QUOTE_VOLUME` | config | Skip symbols below this 24h quote volume. |
-| `ETI_UNIVERSE_STRATEGY` | legacy | The broad-universe scheduled scanner is disabled. |
 | `FRED_API_KEY` | secret | FRED macro-data key (feature skipped when absent). |
 | `FRED_SERIES_JSON` | config | Extra FRED series as JSON. |
 | `MARKET_PROVIDER_ORDER` | config | Comma-separated market-data provider priority. |
