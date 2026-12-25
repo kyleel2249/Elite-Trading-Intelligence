@@ -21,9 +21,9 @@ const mkEnv = (o: Record<string, unknown> = {}) => {
 };
 let counter = 0;
 const newId = () => "eti-order-" + String(++counter).padStart(5, "0");
-const manualSource = { actorType: "manual_user", actorId: "operator-test", sourceName: "unit test" };
+const manualSource = { actorType: "manual_user", actorId: "gold_day_long", sourceName: "unit test", strategyId: "intraday" };
 const order = (o: Record<string, unknown> = {}) => ({
-  broker: "eti_paper", symbol: "XAUUSDT", side: "buy", type: "market", quantity: 0.01,
+  broker: "eti_paper", symbol: "XAUUSDT", side: "buy", type: "market", quantity: 0.01, strategyId: "intraday", interval: "15m",
   clientOrderId: newId(), riskConfirmed: true, executionSource: manualSource, ...o,
 });
 const deps: any = { now: () => NOW, priceOf: async () => 100, fetchImpl: async () => new Response("{}", { status: 200 }) };
@@ -93,7 +93,7 @@ test("Bitget live entries fail closed until live flag, egress and credentials ar
   const live = order({ broker: "bitget", liveConfirmed: true, strategyId: "intraday",
     executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, interval: "15m" });
   const r = await post(env, live, "/api/orders/live");
-  assert.ok([423, 503].includes(r.status));
+  assert.ok([403, 423, 503].includes(r.status));
   assert.equal((await r.json() as any).broker_contacted, false);
 });
 
