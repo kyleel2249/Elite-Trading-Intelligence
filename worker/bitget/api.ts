@@ -25,7 +25,7 @@ export function bitgetCreds(env: Record<string, any>) {
   const names = env.BITGET_DEMO_TRADING === "true" ? DEMO_NAMES : NAMES;
   const k = pick(env, names.key), s = pick(env, names.secret), p = pick(env, names.passphrase);
   return { key: k?.value, secret: s?.value, passphrase: p?.value, found: { key: k?.name ?? null, secret: s?.name ?? null, passphrase: p?.name ?? null },
-    missing: [!k && NAMES.key[0], !s && NAMES.secret[0], !p && NAMES.passphrase[0]].filter(Boolean) as string[], complete: !!(k && s && p) };
+    missing: [!k && names.key[0], !s && names.secret[0], !p && names.passphrase[0]].filter(Boolean) as string[], complete: !!(k && s && p) };
 }
 
 // ----------------------------------------------------------------------------------------------------------------- signing
