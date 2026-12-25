@@ -115,6 +115,14 @@ test("gateway: reduce-only COVER of a short is accepted; a plain buy-to-cover is
   assert.equal(bad.status, 400); assert.equal(((await bad.json()) as any).error, "intent_mismatch");
 });
 
+test("legacy testnet reduce-only closes remain available under kill switch and without entry configuration", async () => {
+  const h = harness({ positionAmt: "-1" });
+  const env = { ...h.env, ETI_KILL_SWITCH: "true", ETI_FUTURES_ENABLED: "false", ETI_FUTURES_MAX_NOTIONAL_USD: undefined };
+  const r = await h.run(() => handleFutures(h.order({ side: "buy", reduceOnly: true, stopPrice: undefined, intent: "COVER" }), env));
+  assert.equal(r.status, 201);
+  assert.equal(((await r.json()) as any).intent, "COVER");
+});
+
 test("gateway: hard limits, auth, flag and kill switch all stop the order before submission", async () => {
   let h = harness({ positionAmt: "2" });
   let r = await h.run(() => handleFutures(h.order(), h.env)); assert.equal(r.status, 403); assert.equal(((await r.json()) as any).error, "legacy_futures_entries_retired"); assert.ok(!h.calls.some((c) => c.includes("/fapi/v1/order")));
