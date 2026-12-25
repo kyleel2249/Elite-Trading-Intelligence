@@ -9,6 +9,7 @@
 import { loadMinuteBars } from "../algo/market-inputs.ts";
 import type { Kline } from "../market.ts";
 import { PortfolioStore, openStore, type KVL } from "../portfolio/store.ts";
+import { isAllowedPortfolioSymbol } from "../agents/portfolio-config.ts";
 import { DEFAULT_MMR, availableBalance, dirOf, fold, isActive, liqPriceOf, remainingQty, type Ledger, type Order, type OrderType, type PerpEnvironment, type PerpEvent, type Side } from "./ledger.ts";
 
 export interface PerpEnv {
@@ -82,6 +83,7 @@ export type PlaceResult =
   | { ok: false; status: number; code: string; message: string; order?: Order; marketPrice?: number | null; estimate?: Estimate };
 
 export async function placePaper(env: PerpEnv, deps: PerpDeps, inp: PerpOrderInput, now: number): Promise<PlaceResult> {
+  if (!isAllowedPortfolioSymbol(inp.symbol) && !inp.reduceOnly) return { ok: false as const, status: 403, code: "portfolio_not_enabled", message: "New futures exposure is restricted to XAUUSDT, GBPUSDUSDT and EURUSDUSDT." };
   const cfg = perpConfig(env), bad = validateInput(inp, cfg.maxLeverage);
   if (bad) return { ok: false, status: 400, code: "invalid_order", message: bad };
   const st = await ensurePaperInit(env, now), orderId = "pperp-" + inp.clientOrderId, { ledger: L0, events: E0 } = await perpLedger(st, "perp_paper"), at = nextAt(E0, now);
@@ -120,6 +122,7 @@ export async function matchPaper(env: PerpEnv, deps: PerpDeps = {}, now = (deps.
   const first = await perpLedger(st, "perp_paper"); if (!first.events.length) return out;
   const evs = [...first.events]; let L: Ledger = first.ledger;
   const apply = async (ev: PerpEvent) => { ev = { ...ev, at: nextAt(evs, ev.at) }; if (await append(st, ev)) { evs.push(ev); L = fold("perp_paper", evs); return true; } return false; };
+  for (const order of Object.values(L.orders)) if (isActive(order) && !isAllowedPortfolioSymbol(order.symbol)) await apply({ id: ID.end + order.orderId, at: now, t: "cancelled", orderId: order.orderId, reason: "portfolio_scope_retired" });
   const symbols = new Set<string>([...Object.values(L.orders).filter(isActive).map(o => o.symbol), ...Object.keys(L.positions)]);
   const prices: Record<string, number> = {};
   for (const symbol of symbols) {
