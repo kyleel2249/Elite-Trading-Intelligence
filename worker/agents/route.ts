@@ -398,8 +398,8 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         catch (e) { const big = e instanceof Error && e.message === "body_too_large"; return reply({ error: big ? "body_too_large" : "invalid_json" }, big ? 413 : 400); }
       }
       const exReq = (body.execution && typeof body.execution === "object" ? body.execution : {}) as ExecutionRequest;
-      if (isExec && !["bitget", "eti_paper"].includes(String(exReq.broker ?? ""))) return reply({ error: "legacy_broker_entries_retired", message: "Only Bitget futures live execution and assigned day-trader internal paper execution are enabled." }, 410);
-      if (isExec && exReq.broker === "bitget" && exReq.bitgetMarket && exReq.bitgetMarket !== "usdt-futures") return reply({ error: "portfolio_contract_type_not_enabled", required: "usdt-futures" }, 400);
+      if (isExec && !["bitget", "bitget_demo", "eti_paper"].includes(String(exReq.broker ?? ""))) return reply({ error: "legacy_broker_entries_retired", message: "Only Bitget live futures, credential-free Demo simulation, and legacy assigned internal-paper execution are enabled." }, 410);
+      if (isExec && (exReq.broker === "bitget" || exReq.broker === "bitget_demo") && exReq.bitgetMarket && exReq.bitgetMarket !== "usdt-futures") return reply({ error: "portfolio_contract_type_not_enabled", required: "usdt-futures" }, 400);
       if (isExec && exReq.broker === "eti_paper") {
         const actorId = String((exReq as any).executionSource?.actorId ?? "");
         const assignment = tradingAssignmentByAgentId(actorId);
