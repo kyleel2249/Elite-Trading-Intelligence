@@ -125,7 +125,7 @@ class WorkerApiClient(
         }
 
         fun loadCandles(interval: String, limit: Int): List<NativeCandle> {
-            val response = request("/api/market/klines?venue=bybit&market=futures&symbol=" + enc(symbol) + "&interval=" + interval + "&limit=" + limit)
+            val response = request("/api/market/klines?venue=bitget&market=futures&category=USDT-FUTURES&symbol=" + enc(symbol) + "&interval=" + interval + "&limit=" + limit)
             if (response.code !in 200..299) {
                 warnings += "${interval} candles unavailable (HTTP ${response.code})."
                 return emptyList()
