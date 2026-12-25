@@ -28,6 +28,23 @@ class TradeDeskTest {
     }
 
     @Test
+    fun eachPortfolioHasOneStrategyAndExactlyTwoDirectionalAgents() {
+        val expected = listOf(
+            listOf("XAUUSDT", "intraday", "gold_day_long", "gold_scalper_short"),
+            listOf("GBPUSDUSDT", "swing", "gbp_day_long", "gbp_scalper_short"),
+            listOf("EURUSDUSDT", "position", "eur_day_long", "eur_scalper_short")
+        )
+        assertEquals(3, TradeRules.PORTFOLIOS.size)
+        TradeRules.PORTFOLIOS.forEachIndexed { index, portfolio ->
+            assertEquals(expected[index][0], portfolio.symbol)
+            assertEquals(expected[index][1], TradeRules.strategyFor(portfolio.symbol))
+            assertEquals(expected[index][2], TradeRules.agentFor(portfolio.symbol, true))
+            assertEquals(expected[index][3], TradeRules.agentFor(portfolio.symbol, false))
+        }
+        assertNull(TradeRules.strategyFor("BTCUSDT"))
+        assertNull(TradeRules.agentFor("BTCUSDT", true))
+    }
+    @Test
     fun liveOrdersNeedCorrectlyPlacedProtection() {
         assertNull(TradeRules.problem(live, 100.0))
         assertNotNull(TradeRules.problem(live.copy(stopLoss = null), 100.0))
