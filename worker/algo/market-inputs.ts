@@ -1,5 +1,5 @@
 // Shared market-data loading for analytical and paper endpoints (read-only public data).
-import { bitgetAwareFetch, getMarketData, providerOrder, bitgetProductFor, type Depth, type Kline, type MarketEnv, type Ticker, type ProviderId } from "../market.ts";
+import { createMarketFetcher, getMarketData, providerOrder, bitgetProductFor, type Depth, type Kline, type MarketEnv, type Ticker, type ProviderId } from "../market.ts";
 import type { DerivativesSnapshot } from "./derivatives.ts";
 import { DEFAULT_WEIGHTS, EXECUTION_TF, TIMEFRAMES, TF_SECONDS, type Strategy, type Timeframe } from "./timeframes.ts";
 
@@ -21,7 +21,7 @@ const isSupportedCategory = (v: string): v is SupportedCategory => (SUPPORTED_CA
 /** Only the timeframes the strategy weights plus its execution timeframe are fetched, keeping subrequests inside Workers limits. */
 export async function loadSignalInputs(
   env: MarketEnv, symbol: string, strategy: Strategy, providerParam: string | null,
-  now: number = Date.now(), market: SignalMarket = "spot", categoryParam?: string, fetchImpl: typeof fetch = bitgetAwareFetch,
+  now: number = Date.now(), market: SignalMarket = "spot", categoryParam?: string, fetchImpl: typeof fetch = createMarketFetcher(env, fetch),
 ): Promise<SignalInputs | { error: "market_data_unavailable"; executionTimeframe: Timeframe; failures: Record<string, string> }> {
   const isBitget = providerParam === "bitget" || providerParam === "bitget_mix";
   const isBinance = providerParam === "binance" || providerParam === "binance_usdm";
@@ -83,7 +83,7 @@ export async function loadSignalInputs(
   return { candles, depth, derivatives, provider, market, category, failures };
 }
 /** Closed 1-minute bars (used for position management) and the latest fresh 1m close as a live reference price. */
-export async function loadMinuteBars(env: MarketEnv, symbol: string, providerParam: string | null, now: number, market: "spot" | "futures" = "spot", fetchImpl: typeof fetch = bitgetAwareFetch): Promise<{ bars: Kline[]; price: number | null; provider: string }> {
+export async function loadMinuteBars(env: MarketEnv, symbol: string, providerParam: string | null, now: number, market: "spot" | "futures" = "spot", fetchImpl: typeof fetch = createMarketFetcher(env, fetch)): Promise<{ bars: Kline[]; price: number | null; provider: string }> {
   const selected = providerParam === "bitget" && market === "futures" ? "bitget_mix" : providerParam === "binance" && market === "futures" ? "binance_usdm" : providerParam;
   const category = selected === "bitget_mix" ? bitgetProductFor(symbol) : selected === "okx" && market === "futures" ? "swap" : undefined;
   const r = await getMarketData("klines", { symbol, interval: "1m", limit: 300, market, category }, providerOrder(env, selected), fetchImpl), rows = r.data as Kline[], ms = TF_SECONDS["1m"] * 1000;
