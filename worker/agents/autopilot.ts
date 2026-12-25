@@ -214,9 +214,10 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   for (const symbol of scheduledSymbols) {
     const assignment = tradingAssignment(symbol, style)!;
     const pairStrategy = assignment.strategy;
+    const recordOutcome = (value: Record<string, unknown>) => recordOutcome({ portfolio: assignment.portfolioId, agentId: assignment.agentId, role: assignment.role, assignedSide: assignment.side, strategy: pairStrategy, symbol, ...value });
     // Paper runs claim separately, so an on-demand demo run can never take the live schedule's slot.
     const claim = "agent-autopilot:slot:" + (liveMode ? "" : "paper:") + symbol + ":" + interval + ":" + slot;
-    if (await env.ETI_EXECUTION_LOG.get(claim)) { outcomes.push({ symbol, status: "skipped", reason: "already_processed_this_slot" }); continue; }
+    if (await env.ETI_EXECUTION_LOG.get(claim)) { recordOutcome({ symbol, status: "skipped", reason: "already_processed_this_slot" }); continue; }
     // Claim before analysis; a duplicate cron delivery must not submit a second order.
     await env.ETI_EXECUTION_LOG.put(claim, "running", { expirationTtl: 60 * 60 * 24 * 3 });
     try {
@@ -268,7 +269,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         })) : [],
       };
       if (!councilApproved) {
-        outcomes.push({
+        recordOutcome({
           symbol, status: "no_trade", action: decision?.action || "NO_TRADE",
           reason: !preflight.ok ? "agent_analysis_unavailable" : decision?.vetoedBy || "agent_council_or_risk_gate_not_met",
           ...(!preflight.ok ? { analysisFailure: {
@@ -317,27 +318,27 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         liquidityFvg: { eligible: liquidityFvgApproved, direction: liquidityFvg?.direction || "WAIT", score: Number(liquidityFvg?.score || 0), manipulationRisk: liquidityFvg?.manipulation?.level || "unavailable", blocks: liquidityFvg?.blocks || ["Liquidity-FVG analysis unavailable"], httpStatus: liquidityFvgHttpStatus },
       };
       if (!liquidityFvgApproved) {
-        outcomes.push({ symbol, status: "no_trade", action: "WAIT", reason: "liquidity_fvg_gate_not_met", council: councilSummary, liquidityFvg: liquidityFvg ? { direction: liquidityFvg.direction, score: liquidityFvg.score, manipulation: liquidityFvg.manipulation, blocks: liquidityFvg.blocks } : null, strategies: strategyResults });
+        recordOutcome({ symbol, status: "no_trade", action: "WAIT", reason: "liquidity_fvg_gate_not_met", council: councilSummary, liquidityFvg: liquidityFvg ? { direction: liquidityFvg.direction, score: liquidityFvg.score, manipulation: liquidityFvg.manipulation, blocks: liquidityFvg.blocks } : null, strategies: strategyResults });
         continue;
       }
       if (alignedStrategies.length < minStrategyAgreement) {
-        outcomes.push({ symbol, status: "no_trade", action: tradeAction, reason: "omnisignal_strategy_consensus_not_met", council: councilSummary, alignedStrategies: alignedStrategies.length, required: minStrategyAgreement, strategies: strategyResults });
+        recordOutcome({ symbol, status: "no_trade", action: tradeAction, reason: "omnisignal_strategy_consensus_not_met", council: councilSummary, alignedStrategies: alignedStrategies.length, required: minStrategyAgreement, strategies: strategyResults });
         continue;
       }
       if (liveMode) {
-        if (liveUnknownOpenRisk) { outcomes.push({ symbol, status: "blocked", reason: "existing_live_position_missing_protective_stop", council: councilSummary, strategies: strategyResults }); continue; }
+        if (liveUnknownOpenRisk) { recordOutcome({ symbol, status: "blocked", reason: "existing_live_position_missing_protective_stop", council: councilSummary, strategies: strategyResults }); continue; }
         const liveLock = "agent-autopilot:live-lock:" + symbol;
-        if (await env.ETI_EXECUTION_LOG.get(liveLock)) { outcomes.push({ symbol, status: "skipped", reason: "live_symbol_lock_active" }); continue; }
+        if (await env.ETI_EXECUTION_LOG.get(liveLock)) { recordOutcome({ symbol, status: "skipped", reason: "live_symbol_lock_active" }); continue; }
         await env.ETI_EXECUTION_LOG.put(liveLock, clientOrderId, { expirationTtl: 55 });
-        if (livePositionSymbols.has(symbol)) { outcomes.push({ symbol, status: "skipped", reason: "live_position_already_open", council: councilSummary, strategies: strategyResults }); continue; }
-        if (liveOrderSymbols.has(symbol)) { outcomes.push({ symbol, status: "skipped", reason: "live_order_already_open", council: councilSummary, strategies: strategyResults }); continue; }
-        if (liveActiveSymbols.size + submitted >= maxPositions) { outcomes.push({ symbol, status: "skipped", reason: "max_live_positions", council: councilSummary, strategies: strategyResults }); continue; }
+        if (livePositionSymbols.has(symbol)) { recordOutcome({ symbol, status: "skipped", reason: "live_position_already_open", council: councilSummary, strategies: strategyResults }); continue; }
+        if (liveOrderSymbols.has(symbol)) { recordOutcome({ symbol, status: "skipped", reason: "live_order_already_open", council: councilSummary, strategies: strategyResults }); continue; }
+        if (liveActiveSymbols.size + submitted >= maxPositions) { recordOutcome({ symbol, status: "skipped", reason: "max_live_positions", council: councilSummary, strategies: strategyResults }); continue; }
       } else {
-        if (!account) { outcomes.push({ symbol, status: "blocked", reason: "paper_account_unavailable", council: councilSummary, strategies: strategyResults }); continue; }
-        if (activeOrders.some((o: any) => o.symbol === symbol)) { outcomes.push({ symbol, status: "skipped", reason: "active_order_already_exists", council: councilSummary, strategies: strategyResults }); continue; }
-        if (account.positionQuantity > 0) { outcomes.push({ symbol, status: "skipped", reason: "portfolio_position_already_open" }); continue; }
-        if (paperExpectedAction === "BUY" && account.unknownOpenRisk) { outcomes.push({ symbol, status: "blocked", reason: "existing_position_has_no_protective_stop", council: councilSummary, strategies: strategyResults }); continue; }
-        if (paperExpectedAction === "BUY" && activePositions.length + pendingEntryCount + submitted >= maxPositions) { outcomes.push({ symbol, status: "skipped", reason: "max_open_positions", council: councilSummary, strategies: strategyResults }); continue; }
+        if (!account) { recordOutcome({ symbol, status: "blocked", reason: "paper_account_unavailable", council: councilSummary, strategies: strategyResults }); continue; }
+        if (activeOrders.some((o: any) => o.symbol === symbol)) { recordOutcome({ symbol, status: "skipped", reason: "active_order_already_exists", council: councilSummary, strategies: strategyResults }); continue; }
+        if (account.positionQuantity > 0) { recordOutcome({ symbol, status: "skipped", reason: "portfolio_position_already_open" }); continue; }
+        if (paperExpectedAction === "BUY" && account.unknownOpenRisk) { recordOutcome({ symbol, status: "blocked", reason: "existing_position_has_no_protective_stop", council: councilSummary, strategies: strategyResults }); continue; }
+        if (paperExpectedAction === "BUY" && activePositions.length + pendingEntryCount + submitted >= maxPositions) { recordOutcome({ symbol, status: "skipped", reason: "max_open_positions", council: councilSummary, strategies: strategyResults }); continue; }
       }
       const executeBody = { ...body, execution: liveMode ? {
         broker: "bitget", bitgetMarket, leverage: envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 20),
@@ -356,12 +357,12 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         // Kept so the open position can show why it was entered and which agents agreed.
         await env.ETI_EXECUTION_LOG.put("trade-reason:" + clientOrderId, json({ style, confidence, agreement, rationale: councilDiagnostics.rationale, strategies: alignedStrategies.map(x => x.strategy),
           agents: councilDiagnostics.reports.filter((r: any) => r.stance === "bullish" || r.stance === "bearish").map((r: any) => r.agent + ": " + r.stance).slice(0, 12) }), { expirationTtl: 60 * 60 * 24 * 90 }).catch(() => undefined);
-        outcomes.push({ portfolio: assignment.portfolioId, agentId: assignment.agentId, role: assignment.role, assignedSide: assignment.side, strategy: pairStrategy, symbol, status: liveMode ? (result.broker?.outcome === "filled" ? "live_order_filled" : "live_order_accepted") : "paper_order_submitted", action: result.decision?.action, confidence, agreement, alignedStrategies: alignedStrategies.length, strategies: strategyResults, broker: liveMode ? "bitget" : "eti_paper", mode: liveMode ? "live" : "paper", simulated: !liveMode, exchangeOrderPlaced: liveMode, order: result.broker?.order ?? result.broker?.fill ?? null });
+        recordOutcome({ portfolio: assignment.portfolioId, agentId: assignment.agentId, role: assignment.role, assignedSide: assignment.side, strategy: pairStrategy, symbol, status: liveMode ? (result.broker?.outcome === "filled" ? "live_order_filled" : "live_order_accepted") : "paper_order_submitted", action: result.decision?.action, confidence, agreement, alignedStrategies: alignedStrategies.length, strategies: strategyResults, broker: liveMode ? "bitget" : "eti_paper", mode: liveMode ? "live" : "paper", simulated: !liveMode, exchangeOrderPlaced: liveMode, order: result.broker?.order ?? result.broker?.fill ?? null });
       } else {
-        outcomes.push({ symbol, status: response.status === 409 ? "risk_veto_or_no_trade" : "blocked", httpStatus: response.status, error: result.error || result.reason || "agent_execution_rejected", reasons: result.reasons || result.risk?.vetoes || [] });
+        recordOutcome({ symbol, status: response.status === 409 ? "risk_veto_or_no_trade" : "blocked", httpStatus: response.status, error: result.error || result.reason || "agent_execution_rejected", reasons: result.reasons || result.risk?.vetoes || [] });
       }
     } catch (e) {
-      outcomes.push({ symbol, status: "error", error: e instanceof Error ? e.message : "unknown_error" });
+      recordOutcome({ symbol, status: "error", error: e instanceof Error ? e.message : "unknown_error" });
     } finally {
       await env.ETI_EXECUTION_LOG.put(claim, "complete", { expirationTtl: 60 * 60 * 24 * 3 }).catch(() => undefined);
     }
