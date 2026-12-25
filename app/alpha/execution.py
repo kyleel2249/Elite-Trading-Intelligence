@@ -60,7 +60,7 @@ class AlphaExecutor:
         # and environment gates still apply inside RiskEngine.
         res = await self.trading.place_order(
             provider=plan.provider, environment=plan.environment, symbol=plan.symbol, side="sell", qty=qty, order_type="market",
-            equity=ctx.equity, current_open_positions=0, daily_realized_pnl_pct=0.0, current_drawdown_pct=0.0,
+            system_exit=True, equity=ctx.equity, current_open_positions=0, daily_realized_pnl_pct=0.0, current_drawdown_pct=0.0,
             data_age_seconds=ctx.data_age_seconds, data_status=ctx.data_status, fill_price_hint=price, thesis=f"alpha-exit:{reason}:{plan.plan_id}",
             council_action=reason)
         if res["status"] not in ("submitted",):
