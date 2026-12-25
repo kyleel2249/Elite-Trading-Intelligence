@@ -244,6 +244,25 @@ test("autopilot runs and records the full council before abstaining on strategy 
   assert.equal(result.outcomes[0].council.auditPersistence, "d1");
 });
 
+test("paper-mode scalpers retain their SELL assignment and never submit a spot BUY", async () => {
+  const kv = memoryKV();
+  const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_EXECUTION_TOKEN: "master-token", ETI_EXECUTION_LOG: kv, ETI_PAPER_START_BALANCE: "10000" };
+  const calls: string[] = [];
+  const app = { fetch: async (req: Request) => {
+    const path = new URL(req.url).pathname; calls.push(path);
+    if (path.endsWith("/analyze")) return Response.json({ decision: { action: "SELL", confidence: 0.9, consensus: { agreement: 0.9 } }, risk: { approved: true }, security: { severity: "none" }, auditPersistence: "d1" });
+    if (path === "/api/analysis/liquidity-fvg") return Response.json({ autopilotEligible: true, direction: "SELL", score: 95, safety: { submitsOrder: false, bypassesRiskManager: false }, blocks: [] });
+    if (path === "/api/omnisignal") return Response.json({ decision: "SELL", tradeable: true, confidence: 95, validation: { hardFailures: [] } });
+    throw new Error("Unexpected execution request: " + path);
+  } };
+  const result = await runAgentAutopilotCycle(env, app, 2_400_000, "scalping");
+  assert.equal(result.submitted, 0);
+  assert.equal(calls.filter(x => x.endsWith("/analyze")).length, 3);
+  assert.equal(calls.filter(x => x === "/api/agents/execute").length, 0);
+  assert.equal(result.outcomes.length, 3);
+  assert.ok(result.outcomes.every((o: any) => o.assignedSide === "SELL" && o.reason === "short_scalping_requires_bitget_live_futures"));
+});
+
 test("autopilot refuses a trade below configured confidence and agreement", async () => {
   const kv = memoryKV();
   const env: any = { ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_AUTOPILOT_SYMBOLS: "XAUUSDT", ETI_EXECUTION_TOKEN: "master-token", ETI_EXECUTION_LOG: kv, ETI_PAPER_START_BALANCE: "10000" };
