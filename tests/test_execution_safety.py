@@ -86,7 +86,7 @@ async def test_broker_new_order_not_filled_from_hint(db):
     assert result["status"] == "rejected"
     assert db.query(Position).count() == 0
     svc.alpaca.submit_order.assert_not_awaited()
-    assert db.query(OrderRecord).count() == 0
+    assert db.query(OrderRecord).one().status == "rejected"
 
 @pytest.mark.asyncio
 @pytest.mark.asyncio
