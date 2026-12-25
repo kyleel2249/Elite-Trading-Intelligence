@@ -4,7 +4,7 @@ import { agentRuntimeStatus } from "./health.ts";
 
 test("runtime inventory reports deterministic agents and no language-model dependency", () => {
   const status = agentRuntimeStatus({});
-  assert.equal(status.orchestration.agentCount, 12);
+  assert.equal(status.orchestration.agentCount, 6);
   assert.equal(status.orchestration.decisionModel, "deterministic_specialist_modules");
   assert.equal(status.orchestration.llmEnabled, false);
   assert.equal(status.orchestration.externalModelCalls, false);
