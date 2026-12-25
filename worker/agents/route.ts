@@ -207,8 +207,8 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         const latestAt = latest && typeof latest === "object" && typeof (latest as any).at === "string" ? Date.parse((latest as any).at) : NaN;
         const lastCycleAgeMs = Number.isFinite(latestAt) ? Math.max(0, clock() - latestAt) : null;
         const lastCycleFresh = lastCycleAgeMs !== null && lastCycleAgeMs <= 10 * 60_000;
-        const symbols = config.symbols.split(",").map((s) => s.trim().toUpperCase()).filter((s) => SYMBOL.test(s));
-        const strategies = config.strategies.split(",").map((s) => s.trim().toLowerCase()).filter((s) => ["scalp", "intraday", "swing", "position"].includes(s));
+        const symbols = [...TRADING_SYMBOLS];
+        const strategies = [...new Set(TRADING_PORTFOLIOS.map((p) => p.strategy))];
         const portfolioStorageConfigured = !!(env.ETI_PORTFOLIO_DB || env.ETI_EXECUTION_LOG);
         const runtimeStatus = agentRuntimeStatus(env);
         const autopilotMode = runtimeStatus.autopilot.mode;
