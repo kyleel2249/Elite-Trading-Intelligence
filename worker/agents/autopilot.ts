@@ -20,6 +20,7 @@ export function agreementMagnitudeMeetsThreshold(agreement: number, minimum: num
 
 export interface AgentAutopilotEnv extends ExecutionEnv {
   ETI_PORTFOLIO_DB?: any;
+  ETI_AGENT_DB?: any;
   ETI_AGENT_AUTOPILOT_ENABLED?: string;
   ETI_AGENT_AUTOPILOT_CONFIG?: string;
   ETI_AGENT_AUTOPILOT_EXECUTION_MODE?: string;
@@ -33,7 +34,7 @@ function autopilotMode(env: AgentAutopilotEnv) {
   const requested = env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live";
   const creds = bitgetCreds(env as any);
   const ready = requested && env.ETI_BITGET_LIVE_ENABLED === "true" && env.ETI_BITGET_EGRESS_VERIFIED === "true"
-    && creds.complete && !!env.ETI_EXECUTION_LOG && env.ETI_KILL_SWITCH !== "true";
+    && creds.complete && !!env.ETI_AGENT_DB && !!env.ETI_EXECUTION_LOG && env.ETI_KILL_SWITCH !== "true";
   return { mode: requested ? "bitget_live" : "internal_paper_only", liveOrdersAllowed: ready };
 }
 async function loadBitgetState(env: AgentAutopilotEnv, market: BitgetMarket): Promise<AutopilotLiveState> {
