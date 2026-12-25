@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getMarketData } from "./market.ts";
+import { createMarketFetcher, getMarketData } from "./market.ts";
 
 test("algorithm market requests use Bitget V2 fallback and retain derivatives fields", async () => {
   const urls: string[] = [];
@@ -39,4 +39,27 @@ test("Gold GBP and EUR portfolio market data always use Bitget USDT perpetual fu
   }
   assert.equal(requested.length, 3);
   assert.ok(requested.every(path => path.includes("category=USDT-FUTURES")));
+});
+
+test("Bitget market fetches use the private service binding instead of blocked Worker egress", async () => {
+  let gatewayCalls = 0;
+  let directCalls = 0;
+  const env = {
+    MARKET_DATA_GATEWAY: {
+      fetch: async (request: Request) => {
+        gatewayCalls += 1;
+        assert.equal(new URL(request.url).host, "market-gateway.internal");
+        assert.equal(request.headers.get("x-eti-market-upstream"), "api");
+        return new Response(JSON.stringify({ code: "00000", data: [] }), { status: 200 });
+      },
+    },
+  };
+  const marketFetch = createMarketFetcher(env as any, (async () => {
+    directCalls += 1;
+    return new Response("direct egress must not be used", { status: 403 });
+  }) as typeof fetch);
+  const response = await marketFetch("https://api.bitget.com/api/v3/market/candles?category=USDT-FUTURES&symbol=XAUUSDT&interval=15m");
+  assert.equal(response.status, 200);
+  assert.equal(gatewayCalls, 1);
+  assert.equal(directCalls, 0);
 });
