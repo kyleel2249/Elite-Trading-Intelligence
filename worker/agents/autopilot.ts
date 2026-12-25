@@ -35,11 +35,13 @@ export interface AutopilotDeps {
   phone?: { accountFor: (symbol: string) => Record<string, number> | undefined };
 }
 function autopilotMode(env: AgentAutopilotEnv) {
-  const requested = env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live";
-  const creds = bitgetCreds(env as any);
-  const ready = requested && env.ETI_BITGET_LIVE_ENABLED === "true" && env.ETI_BITGET_EGRESS_VERIFIED === "true"
-    && creds.complete && !!env.ETI_AGENT_DB && !!env.ETI_EXECUTION_LOG && env.ETI_KILL_SWITCH !== "true";
-  return { mode: requested ? "bitget_live" : "internal_paper_only", liveOrdersAllowed: ready };
+  const demoRequested = env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_demo";
+  const liveRequested = env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live";
+  const creds = bitgetCreds(demoRequested ? { ...env, BITGET_DEMO_TRADING: "true" } as any : env as any);
+  const ready = demoRequested
+    ? env.ETI_BITGET_DEMO_ENABLED === "true" && env.ETI_BITGET_DEMO_EGRESS_VERIFIED === "true" && creds.complete && !!env.ETI_AGENT_DB && !!env.ETI_EXECUTION_LOG && env.ETI_KILL_SWITCH !== "true"
+    : liveRequested && env.ETI_BITGET_LIVE_ENABLED === "true" && env.ETI_BITGET_EGRESS_VERIFIED === "true" && creds.complete && !!env.ETI_AGENT_DB && !!env.ETI_EXECUTION_LOG && env.ETI_KILL_SWITCH !== "true";
+  return { mode: demoRequested ? "bitget_demo" : liveRequested ? "bitget_live" : "internal_paper_only", liveOrdersAllowed: ready };
 }
 async function loadBitgetState(env: AgentAutopilotEnv, market: BitgetMarket): Promise<AutopilotLiveState> {
   const [positions, orders] = await Promise.all([getPositions(env as any, market), getOpenOrders(env as any, market)]);
@@ -156,17 +158,20 @@ export function scheduleAgentAutopilot(cron: string | undefined, env: AgentAutop
 /** Runs one bounded batch. A run is a no-op unless explicitly enabled in Worker configuration. */
 export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, now = Date.now(), style: "scalping" | "day_trading" = "day_trading", deps: AutopilotDeps = {}) {
   const mode = autopilotMode(env);
+  if (mode.mode === "bitget_demo") env = { ...env, BITGET_DEMO_TRADING: "true" };
   const phone = deps.phone;
   if (phone) { mode.mode = "bitget_live"; mode.liveOrdersAllowed = false; }
   const liveMode = mode.mode === "bitget_live";
+  const demoMode = mode.mode === "bitget_demo";
+  const exchangeMode = liveMode || demoMode;
   const disabled = { enabled: env.ETI_AGENT_AUTOPILOT_ENABLED === "true", ...mode, tradingStyle: style };
   if (!disabled.enabled) return skippedResult(env, disabled, "autopilot_disabled", now);
   if (env.ETI_KILL_SWITCH === "true") return skippedResult(env, disabled, "kill_switch_active", now);
   if (style === "scalping" && now % 900_000 < 60_000) return skippedResult(env, disabled, "intraday_cycle_reserved_slot", now);
   if (!env.ETI_EXECUTION_LOG) return skippedResult(env, disabled, "audit_log_missing", now);
-  if (liveMode && !phone && !env.ETI_AGENT_DB) return skippedResult(env, disabled, "agent_audit_database_missing", now);
-  if (liveMode && !phone && !mode.liveOrdersAllowed) return skippedResult(env, disabled, "bitget_live_gates_not_ready", now);
-  if (!liveMode && !env.ETI_PORTFOLIO_DB && !env.ETI_EXECUTION_LOG) return skippedResult(env, disabled, "portfolio_storage_missing", now);
+  if (exchangeMode && !phone && !env.ETI_AGENT_DB) return skippedResult(env, disabled, "agent_audit_database_missing", now);
+  if (exchangeMode && !phone && !mode.liveOrdersAllowed) return skippedResult(env, disabled, demoMode ? "bitget_demo_gates_not_ready" : "bitget_live_gates_not_ready", now);
+  if (!exchangeMode && !env.ETI_PORTFOLIO_DB && !env.ETI_EXECUTION_LOG) return skippedResult(env, disabled, "portfolio_storage_missing", now);
 
   const config = readAutopilotConfig(env);
   const symbols = [...TRADING_SYMBOLS];
@@ -185,8 +190,8 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
 
   // Live futures cycles must not touch the internal-paper D1 ledger. Paper-only state is loaded
   // only for the day-trader paper profile; this prevents redundant D1 reads/writes on live scans.
-  const store = liveMode ? null : openStore(env as any, "internal_paper");
-  if (!liveMode && !store) return skippedResult(env, disabled, "portfolio_storage_missing", now);
+  const store = exchangeMode ? null : openStore(env as any, "internal_paper");
+  if (!exchangeMode && !store) return skippedResult(env, disabled, "portfolio_storage_missing", now);
   if (store) await ensureInit(env as any, now);
   const ledgerResult = store ? await store.ledgerFast(now) : null;
   const ledger: any = ledgerResult?.ledger ?? { positions: {}, orders: {} };
@@ -195,7 +200,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   const activeOrders = Object.values(ledger.orders ?? {}).filter((o: any) => ["pending", "open", "partially_filled"].includes(o.status));
   const pendingEntryCount = activeOrders.filter((o: any) => o.side === "buy").length;
   let liveState: AutopilotLiveState = { positions: [], orders: [] };
-  if (liveMode) {
+  if (exchangeMode) {
     try { liveState = await (deps.loadBitgetState ?? loadBitgetState)(env, bitgetMarket); }
     catch (e) { return skippedResult(env, disabled, "bitget_account_state_unavailable:" + (e instanceof Error ? e.message : "unknown"), now); }
   }
@@ -213,16 +218,16 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
     const pairStrategy = assignment.strategy;
     const recordOutcome = (value: Record<string, unknown>) => outcomes.push({ portfolio: assignment.portfolioId, agentId: assignment.agentId, role: assignment.role, assignedSide: assignment.side, strategy: pairStrategy, symbol, ...value });
     // Paper runs claim separately, so an on-demand demo run can never take the live schedule's slot.
-    const claim = "agent-autopilot:slot:" + (liveMode ? "" : "paper:") + symbol + ":" + interval + ":" + slot;
+    const claim = "agent-autopilot:slot:" + (exchangeMode ? (demoMode ? "demo:" : "") : "paper:") + symbol + ":" + interval + ":" + slot;
     if (await env.ETI_EXECUTION_LOG.get(claim)) { recordOutcome({ symbol, status: "skipped", reason: "already_processed_this_slot" }); continue; }
     // Claim before analysis; a duplicate cron delivery must not submit a second order.
     await env.ETI_EXECUTION_LOG.put(claim, "running", { expirationTtl: 60 * 60 * 24 * 3 });
     try {
-      const account = liveMode ? undefined : accountBySymbol(symbol);
+      const account = exchangeMode ? undefined : accountBySymbol(symbol);
       const clientOrderId = ("eti-" + symbol + "-" + slot).slice(0, 36);
       const body: Record<string, unknown> = { symbol, interval, strategy: pairStrategy, provider: "bitget", market: "futures" };
       if (phone) { const own = phone.accountFor(symbol); if (own) body.account = own; }
-      else if (liveMode) body.execution = { broker: "bitget", marketDataProvider: "bitget", bitgetMarket, leverage: envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 20), marginMode: env.ETI_AGENT_AUTOPILOT_MARGIN_MODE === "crossed" ? "crossed" : "isolated", tradeSide: "open", reduceOnly: false };
+      else if (exchangeMode) body.execution = { broker: demoMode ? "bitget_demo" : "bitget", marketDataProvider: "bitget", bitgetMarket, leverage: envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 20), marginMode: env.ETI_AGENT_AUTOPILOT_MARGIN_MODE === "crossed" ? "crossed" : "isolated", tradeSide: "open", reduceOnly: false };
       if (account) body.account = {
         equityUsd: account.equityUsd, availableUsd: account.availableUsd,
         positionQuantity: account.positionQuantity, dailyPnlPct: account.dailyPnlPct,
@@ -335,7 +340,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         // assignment into a paper BUY or a spot sell-to-close. Short scalping is enabled only on
         // the explicitly configured Bitget USDT-futures live route.
         if (assignment.side === "SELL") {
-          recordOutcome({ symbol, status: "blocked", reason: "short_scalping_requires_bitget_live_futures", assignedSide: assignment.side, council: councilSummary, strategies: strategyResults });
+          recordOutcome({ symbol, status: "blocked", reason: "short_scalping_requires_bitget_futures", assignedSide: assignment.side, council: councilSummary, strategies: strategyResults });
           continue;
         }
         if (!account) { recordOutcome({ symbol, status: "blocked", reason: "paper_account_unavailable", council: councilSummary, strategies: strategyResults }); continue; }
@@ -354,8 +359,8 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         } });
         continue;
       }
-      const executeBody = { ...body, execution: liveMode ? {
-        broker: "bitget", bitgetMarket, leverage: envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 20),
+      const executeBody = { ...body, execution: exchangeMode ? {
+        broker: demoMode ? "bitget_demo" : "bitget", bitgetMarket, leverage: envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 20),
         marginMode: env.ETI_AGENT_AUTOPILOT_MARGIN_MODE === "crossed" ? "crossed" : "isolated", tradeSide: "open", reduceOnly: false,
         clientOrderId, riskConfirmed: true,
         executionSource: { actorType: "automation", actorId: assignment.agentId, sourceName: assignment.portfolioLabel + " " + assignment.role, strategyId: pairStrategy, signalId: clientOrderId, triggerReason: "Scheduled " + assignment.role + " " + assignment.side + " strategy for " + assignment.portfolioLabel },
@@ -371,7 +376,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         // Kept so the open position can show why it was entered and which agents agreed.
         await env.ETI_EXECUTION_LOG.put("trade-reason:" + clientOrderId, json({ style, confidence, agreement, rationale: councilDiagnostics.rationale, strategies: alignedStrategies.map(x => x.strategy),
           agents: councilDiagnostics.reports.filter((r: any) => r.stance === "bullish" || r.stance === "bearish").map((r: any) => r.agent + ": " + r.stance).slice(0, 12) }), { expirationTtl: 60 * 60 * 24 * 90 }).catch(() => undefined);
-        recordOutcome({ portfolio: assignment.portfolioId, agentId: assignment.agentId, role: assignment.role, assignedSide: assignment.side, strategy: pairStrategy, symbol, status: liveMode ? (result.broker?.outcome === "filled" ? "live_order_filled" : "live_order_accepted") : "paper_order_submitted", action: result.decision?.action, confidence, agreement, alignedStrategies: alignedStrategies.length, strategies: strategyResults, broker: liveMode ? "bitget" : "eti_paper", mode: liveMode ? "live" : "paper", simulated: !liveMode, exchangeOrderPlaced: liveMode, order: result.broker?.order ?? result.broker?.fill ?? null });
+        recordOutcome({ portfolio: assignment.portfolioId, agentId: assignment.agentId, role: assignment.role, assignedSide: assignment.side, strategy: pairStrategy, symbol, status: exchangeMode ? (demoMode ? "demo_order_accepted" : (result.broker?.outcome === "filled" ? "live_order_filled" : "live_order_accepted")) : "paper_order_submitted", action: result.decision?.action, confidence, agreement, alignedStrategies: alignedStrategies.length, strategies: strategyResults, broker: exchangeMode ? (demoMode ? "bitget_demo" : "bitget") : "eti_paper", mode: demoMode ? "demo" : liveMode ? "live" : "paper", simulated: !exchangeMode, exchangeOrderPlaced: exchangeMode, order: result.broker?.order ?? result.broker?.fill ?? null });
       } else {
         recordOutcome({ symbol, status: response.status === 409 ? "risk_veto_or_no_trade" : "blocked", httpStatus: response.status, error: result.error || result.reason || "agent_execution_rejected", reasons: result.reasons || result.risk?.vetoes || [] });
       }
