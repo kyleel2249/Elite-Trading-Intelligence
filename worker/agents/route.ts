@@ -16,7 +16,7 @@ import type { MarketEnv, Ticker } from "../market.ts";
 import { handleExecution } from "../execution.ts";
 import type { ExecutionEnv } from "../execution.ts";
 import { AGENT_ROSTER } from "./types.ts";
-import { isAllowedPortfolioSymbol, TRADING_PORTFOLIOS, TRADING_SYMBOLS } from "./portfolio-config.ts";
+import { isAllowedPortfolioSymbol, TRADING_PORTFOLIOS, TRADING_SYMBOLS, tradingAssignment } from "./portfolio-config.ts";
 import { agentRuntimeStatus } from "./health.ts";
 import type { AccountState, Integrity, MarketInput, SuppliedData } from "./types.ts";
 import { analyze, toDecisionRecord } from "./orchestrator.ts";
@@ -433,7 +433,15 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       };
       if (!result.decision.executionEligible || !result.execution.eligible || !result.execution.ticket)
         return block(result.decision.vetoedBy ? result.risk?.vetoes ?? [] : result.execution.blockers.length ? result.execution.blockers : result.decision.rationale);
+      const assignment = tradingAssignment(symbol, interval === "1m" ? "scalping" : "day_trading");
+      if (!assignment) return block(["portfolio_agent_assignment_missing"]);
+      if (result.decision.action !== assignment.side) return block(["assigned_agent_direction_mismatch"]);
       let ticket = result.execution.ticket; const adjustments: string[] = [];
+      if (String(ticket.side).toUpperCase() !== assignment.side) return block(["execution_ticket_direction_mismatch"]);
+      ticket = Object.assign({}, ticket, {
+        strategyId: assignment.strategy,
+        executionSource: { actorType: "automation", actorId: assignment.agentId, sourceName: assignment.portfolioLabel + " " + assignment.role, strategyId: assignment.strategy, triggerReason: "Assigned " + assignment.role + " " + assignment.side + " strategy for " + assignment.portfolioLabel },
+      }) as typeof ticket;
       if (ticket.broker === "bitget" && (ticket.bitgetMarket ?? "spot").endsWith("futures") && (ticket.tradeSide ?? "open") !== "close") {
         const existingPosition = exchangePositions.some((p: any) => String(p.symbol ?? "").toUpperCase() === symbol && Number(p.total ?? p.size ?? 0) > 0);
         if (existingPosition || Math.abs(account?.positionQuantity ?? 0) > 0) return block(["futures_position_already_open"]);
