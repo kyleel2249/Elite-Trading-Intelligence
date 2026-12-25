@@ -129,16 +129,16 @@ def test_sync_loop_runs_from_startup_and_stops_cleanly(monkeypatch):
     run(scenario())
 
 
-def test_symbols_api_filters_bitget_by_market_and_product_type(monkeypatch):
+def test_symbols_api_returns_only_the_three_portfolio_contracts(monkeypatch):
     from fastapi.testclient import TestClient
     from app.main import app
-    w = world()
-    real = sym._fetch_bitget_detailed
-
-    async def fetch(transport=None, previous=None):
-        return await real(transport=globals()["transport"](w), previous=previous)
-    monkeypatch.setattr(sym, "_fetch_bitget_detailed", fetch)
-    with TestClient(app) as c:
-        body = c.get("/api/market/symbols", params={"provider": "bitget", "market": "futures", "product_type": "COIN-FUTURES", "limit": 100}).json()
-    assert {i["symbol"] for i in body["items"]} == {"BTCUSD", "ETHUSD_261225"}
-    assert body["sources"]["bitget"]["status"] == "ok"
+    import app.api.market_symbols as api
+    def fail(*args, **kwargs):
+        raise AssertionError("production symbol endpoint must not refresh broad exchange catalogues")
+    monkeypatch.setattr(api, "symbols_sync_status", lambda: {"enabled": False})
+    c = TestClient(app)
+    data = c.get("/api/market/symbols", params={"provider": "bitget"}).json()
+    assert data["total"] == 3
+    assert {x["symbol"] for x in data["items"]} == {"XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"}
+    assert c.get("/api/market/symbols", params={"provider": "binance"}).json()["total"] == 0
+    assert data["sync"]["enabled"] is False
