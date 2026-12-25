@@ -84,7 +84,7 @@ export type EventStatus = "confirmed" | "reported" | "unverified" | "disputed" |
 export interface EventRecord { time: string; source: string; sourceType: SourceType; tier: 1 | 2 | 3 | 4; headline: string; url?: string; status: EventStatus; polarity: number; independentSources: number; ageHours: number; notes: string[] }
 export interface ManipulationSignal { kind: string; severity: "low" | "medium" | "high"; detail: string; itemIds: string[] }
 export interface SentimentConflict { kind: "contradictory_report" | "divergent_news_flow" | "correction_or_denial"; a: string; b: string; detail: string }
-export interface SentimentAssessment { /** Cluster lead items ranked by weight in the score: the candidates for an AI second opinion. */ leads: { id: string; text: string; weight: number }[]; events: EventRecord[]; rejected: RejectedItem[]; conflicts: SentimentConflict[]; manipulation: { risk: number; signals: ManipulationSignal[] }; outdatedCount: number; corroboratedSocial: number; unverifiedSocial: number; report: EngineReport }
+export interface SentimentAssessment { /** Cluster lead items ranked by their deterministic rule-based weight. */ leads: { id: string; text: string; weight: number }[]; events: EventRecord[]; rejected: RejectedItem[]; conflicts: SentimentConflict[]; manipulation: { risk: number; signals: ManipulationSignal[] }; outdatedCount: number; corroboratedSocial: number; unverifiedSocial: number; report: EngineReport }
 
 export function assessSentiment(subject: string, raw: NewsItem[], now = Date.now(), opts: AssessOpts = {}): SentimentAssessment {
   const { valid, rejected } = validateItems(raw, now);
