@@ -260,7 +260,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
       liveAssignment.side === String(liveBody?.side ?? "").toUpperCase() &&
       liveStrategy === liveAssignment.strategy &&
       liveInterval === liveAssignment.interval;
-    if (!liveCloseOnly && (!liveAssignmentMatches || (!auth.agent && !isOperator(auth) && !auth.open))) return reply({ error: "trading_agent_assignment_mismatch", broker_contacted: false }, 403);
+    if (!liveCloseOnly && (!liveAssignmentMatches || (!auth.agent && !isOperator(auth) && !auth.open && !(bitgetDemo && auth.scopes.has("testnet"))))) return reply({ error: "trading_agent_assignment_mismatch", broker_contacted: false }, 403);
     if ((liveBroker === "bitget" || bitgetDemo) && liveBody?.bitgetMarket !== "usdt-futures") return reply({ error: "portfolio_contract_type_not_enabled", required: "usdt-futures", broker_contacted: false }, 400);
     if (!auth.agent && (liveBody?.broker === "bitget" || liveBody?.broker === "bitget_demo" || liveBody?.broker === "oanda")) {
       const checked = await checkPublicLiveOrder(env as any, liveBody, now, deps.priceOf);
