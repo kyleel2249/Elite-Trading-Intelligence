@@ -49,6 +49,7 @@ import { pollExecutionAlerts } from "./algo/alerts-api.ts";
 import { runScheduled as runAlphaCycle } from "./alpha/routes.ts";
 import { maintain as maintainAuth } from "./auth/session.ts";
 import { runPortfolioCycle } from "./portfolio/routes.ts";
+import { openStore } from "./portfolio/store.ts";
 import { withElite } from "./elite/route.ts";
 import { withJournal } from "./journal/route.ts";
 import { withCompany } from "./company/route.ts";
@@ -145,6 +146,11 @@ export default {
       // This avoids turning every cache miss into a D1 DELETE while bounding storage growth.
       if (env.ETI_AGENT_DB && isOperationalIntervalDue(monitorNow, 86_400))
         ctx.waitUntil(env.ETI_EXECUTION_LOG?.pruneExpired?.(monitorNow).catch((e: unknown) => console.error("ETI agent KV cleanup failed", e instanceof Error ? e.message : e)));
+      if (env.ETI_PORTFOLIO_DB && isOperationalIntervalDue(monitorNow, 86_400)) {
+        const portfolioStore = openStore(env, "internal_paper");
+        if (portfolioStore?.kind === "d1")
+          ctx.waitUntil(portfolioStore.pruneExpiredKv(monitorNow).catch(e => console.error("ETI portfolio KV cleanup failed", e instanceof Error ? e.message : e)));
+      }
       if (isOperationalIntervalDue(monitorNow, operational.monitoring.mtmIntervalSeconds))
         ctx.waitUntil(runMarkToMarket(env, monitorNow).catch(e => console.error("ETI MTM monitor failed", e instanceof Error ? e.message : e)));
       if (isOperationalIntervalDue(monitorNow, operational.monitoring.reconcileIntervalSeconds))
