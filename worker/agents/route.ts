@@ -476,7 +476,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       for (const name of ["authorization", "cookie", "origin", "sec-fetch-site"]) { const value = request.headers.get(name); if (value) orderHeaders.set(name, value); }
       const orderUrl = new URL(liveBitget || liveOanda ? "/api/orders/live" : "/api/orders", request.url).toString();
       const orderInit = { method: "POST", headers: orderHeaders, body: JSON.stringify(liveBody) };
-      const order = isInternal(request) ? internalRequest(orderUrl, orderInit) : new Request(orderUrl, orderInit);
+      const order = internalRequest(orderUrl, orderInit);
       const res = await handleExecution(order, env);
       const brokerBody = await res.json().catch(() => ({}));
       const auditPersistence = await record(env, result, res.status === 201).catch(() => "none" as const);
