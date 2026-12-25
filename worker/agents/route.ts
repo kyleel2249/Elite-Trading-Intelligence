@@ -16,7 +16,7 @@ import type { MarketEnv, Ticker } from "../market.ts";
 import { handleExecution } from "../execution.ts";
 import type { ExecutionEnv } from "../execution.ts";
 import { AGENT_ROSTER } from "./types.ts";
-import { isAllowedPortfolioSymbol, TRADING_PORTFOLIOS, TRADING_SYMBOLS, tradingAssignment, tradingAssignmentByAgentId } from "./portfolio-config.ts";
+import { isAllowedPortfolioSymbol, portfolioForSymbol, TRADING_PORTFOLIOS, TRADING_SYMBOLS, tradingAssignment, tradingAssignmentByAgentId } from "./portfolio-config.ts";
 import { agentRuntimeStatus } from "./health.ts";
 import type { AccountState, Integrity, MarketInput, SuppliedData } from "./types.ts";
 import { analyze, toDecisionRecord } from "./orchestrator.ts";
@@ -33,6 +33,7 @@ import { applyFilters, loadBinanceFilters } from "./filters.ts";
 import type { SymbolFilters } from "./filters.ts";
 import { DASHBOARD_HTML } from "./dashboard.ts";
 import { readAutopilotConfig } from "./autopilot.ts";
+import type { Strategy } from "../algo/timeframes.ts";
 import { listAgentDecisions, persistAgentDecision, persistAgentOutcome, summarizeAgentMemory } from "./persistence.ts";
 import type { AgentAuditDb, AgentDecisionSnapshot } from "./persistence.ts";
 
@@ -421,7 +422,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       }
 
       const audit = await stored(), maxQty = Number(env.ETI_MAX_ORDER_QUANTITY ?? "100");
-      const result = analyze({ market, supplied: mergeSupplied(pSup, supplied(body)), account, integrity, audit, execution: isExec ? exReq : undefined, maxOrderQuantity: exReq.broker === "oanda" ? undefined : Number.isFinite(maxQty) && maxQty > 0 ? maxQty : undefined, now: clock() });
+      const result = analyze({ market, supplied: mergeSupplied(pSup, supplied(body)), account, integrity, audit, strategy: portfolioForSymbol(symbol)?.strategy as Strategy | undefined, execution: isExec ? exReq : undefined, maxOrderQuantity: exReq.broker === "oanda" ? undefined : Number.isFinite(maxQty) && maxQty > 0 ? maxQty : undefined, now: clock() });
 
       if (!isExec) {
         // D1 writes are opt-in and bearer-authenticated to prevent public analysis requests from exhausting storage.
