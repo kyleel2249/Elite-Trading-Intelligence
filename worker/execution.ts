@@ -262,7 +262,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
       liveInterval === liveAssignment.interval;
     if (!liveCloseOnly && (!liveAssignmentMatches || (!auth.agent && !isOperator(auth) && !auth.open && !(bitgetDemo && auth.scopes.has("testnet"))))) return reply({ error: "trading_agent_assignment_mismatch", broker_contacted: false }, 403);
     if ((liveBroker === "bitget" || bitgetDemo) && liveBody?.bitgetMarket !== "usdt-futures") return reply({ error: "portfolio_contract_type_not_enabled", required: "usdt-futures", broker_contacted: false }, 400);
-    if (!auth.agent && (liveBody?.broker === "bitget" || liveBody?.broker === "bitget_demo" || liveBody?.broker === "oanda")) {
+    if (!auth.agent && (liveBody?.broker === "bitget" || liveBody?.broker === "oanda")) {
       const checked = await checkPublicLiveOrder(env as any, liveBody, now, deps.priceOf);
       if (!checked.ok) return reply({ ok: false, error: checked.error, message: checked.message, broker_contacted: false }, checked.status);
       liveBody = checked.body;
