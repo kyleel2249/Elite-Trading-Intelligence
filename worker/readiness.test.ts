@@ -377,7 +377,7 @@ function orderHarness(now: number, gate: string | undefined, events: string, see
     MARKET_PROVIDER_ORDER: "bybit", ETI_EXECUTION_LOG: { put: async (k: string, v: string) => { kv.set(k, v); }, get: async (k: string) => kv.get(k) ?? null, delete: async (k: string) => { kv.delete(k); }, list: async (o: { prefix: string }) => ({ keys: [...kv.keys()].filter((k) => k.startsWith(o.prefix)).map((name) => ({ name })) }) } };
   const order = () => handleExecution(new Request("https://eti.test/api/orders", { method: "POST", headers: { authorization: "Bearer tok-12345678", "content-type": "application/json" },
     body: JSON.stringify({ broker: "eti_paper", symbol: "XAUUSDT", side: "buy", type: "market", quantity: 0.01, strategyId: "intraday", interval: "15m", clientOrderId: "order-12345678", riskConfirmed: true, executionSource: { actorType: "manual_user", actorId: "gold_day_long", sourceName: "test", strategyId: "intraday" } }) }), env as never, { priceOf: async () => 60000 });
-  const keys = (prefix: string) => [...kv.keys()].filter((k) => k.startsWith(prefix)), stored = { get orders() { return keys("order:").map((k) => kv.get(k)!); }, get rejects() { return keys("reject:").map((k) => JSON.parse(kv.get(k)!)); } };
+  const keys = (prefix: string) => [...kv.keys()].filter((k) => k.startsWith(prefix)), stored = { get orders() { return keys("exec:paper:rec:").map((k) => kv.get(k)!); }, get rejects() { return keys("reject:").map((k) => JSON.parse(kv.get(k)!)); } };
   return { order, brokerCalls, stored, env };
 }
 test("order handler: readiness=enforce blocks orders during a high-impact release and never reaches the broker", async () => {
