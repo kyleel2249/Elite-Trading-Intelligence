@@ -8,6 +8,7 @@ on:
       - "worker/**"
       - "app/**"
       - "wrangler.jsonc"
+      - "wrangler-market-gateway.jsonc"
       - "scripts/provision-d1.mjs"
       - "scripts/migrate-agent-kv.mjs"
       - "scripts/migrate-agent-audit.mjs"
