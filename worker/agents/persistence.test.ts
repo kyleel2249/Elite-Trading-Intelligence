@@ -50,7 +50,7 @@ function fakeDb() {
   };
 }
 const snapshot = (id: string, at = "2026-11-18T10:00:00.000Z") => ({
-  schema: "eti.analysis/1" as const, id, symbol: "BTCUSDT", interval: "15m", generatedAt: at,
+  schema: "eti.analysis/1" as const, id, symbol: "XAUUSDT", interval: "15m", generatedAt: at,
   decision: { action: "NO_TRADE" as const, confidence: 0.42 },
   dataQuality: { provider: "bybit" },
   reports: [{ agent: "technical", evidence: [{ label: "rsi", value: 54 }] }],
@@ -99,11 +99,11 @@ test("public memory summary returns aggregates without decision payloads", async
   const b = { ...snapshot("sum-flat"), decision: { action: "NO_TRADE" as const, confidence: 0.4 } };
   await persistAgentDecision(db, a);
   await persistAgentDecision(db, b);
-  const summary = await summarizeAgentMemory(db, { since: Date.parse("2026-11-01T00:00:00.000Z"), symbol: "BTCUSDT" });
+  const summary = await summarizeAgentMemory(db, { since: Date.parse("2026-11-01T00:00:00.000Z"), symbol: "XAUUSDT" });
   assert.equal(summary.total, 2);
   assert.equal(summary.buy, 1);
   assert.equal(summary.noTrade, 1);
   assert.ok(Math.abs(summary.averageConfidence - 0.6) < 1e-12);
-  assert.equal(summary.symbol, "BTCUSDT");
+  assert.equal(summary.symbol, "XAUUSDT");
   assert.equal("records" in summary, false);
 });
