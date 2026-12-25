@@ -31,10 +31,34 @@ data class OrderTicket(
     }
 }
 
+data class TradingPortfolioAssignment(
+    val symbol: String,
+    val label: String,
+    val strategy: String,
+    val dayTraderAgentId: String,
+    val scalperAgentId: String
+)
+
 object TradeRules {
-    val PORTFOLIO_SYMBOLS = listOf("XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT")
+    /** Single native source of truth for the three portfolio/strategy/agent assignments. */
+    val PORTFOLIOS = listOf(
+        TradingPortfolioAssignment("XAUUSDT", "Gold", "intraday", "gold_day_long", "gold_scalper_short"),
+        TradingPortfolioAssignment("GBPUSDUSDT", "GBP", "swing", "gbp_day_long", "gbp_scalper_short"),
+        TradingPortfolioAssignment("EURUSDUSDT", "EUR", "position", "eur_day_long", "eur_scalper_short")
+    )
+    val PORTFOLIO_SYMBOLS = PORTFOLIOS.map { it.symbol }
     val FOREX_PERPETUALS = listOf("EURUSDUSDT", "GBPUSDUSDT")
     val COMMODITY_PERPETUALS = listOf("XAUUSDT" to "Gold")
+
+    fun portfolioFor(symbol: String): TradingPortfolioAssignment? =
+        PORTFOLIOS.firstOrNull { it.symbol == symbol.trim().uppercase() }
+
+    fun strategyFor(symbol: String): String? = portfolioFor(symbol)?.strategy
+
+    /** A buy belongs to the long-only day trader; a sell belongs to the short-only scalper. */
+    fun agentFor(symbol: String, buy: Boolean): String? = portfolioFor(symbol)?.let {
+        if (buy) it.dayTraderAgentId else it.scalperAgentId
+    }
 
     private val aliases = mapOf(
         "XAU" to "XAUUSDT", "XAUUSD" to "XAUUSDT", "GOLD" to "XAUUSDT",
