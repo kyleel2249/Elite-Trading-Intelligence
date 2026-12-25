@@ -5,7 +5,8 @@ package com.sigmael.bot.domain
  * this client-side rule prevents retired or unrelated markets appearing in the Android UI.
  */
 object TradeRules {
-    private val allowedPortfolioSymbols = setOf("XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT")
+    val PORTFOLIO_SYMBOLS: List<String> = listOf("XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT")
+    private val allowedPortfolioSymbols = PORTFOLIO_SYMBOLS.toSet()
 
     fun isAllowedPortfolioSymbol(symbol: String): Boolean =
         symbol.trim().uppercase() in allowedPortfolioSymbols
