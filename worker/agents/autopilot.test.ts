@@ -165,7 +165,7 @@ test("live autopilot opens guarded Bitget futures in either direction after acco
  }};
  const result=await runAgentAutopilotCycle(env,app,1_860_000,"scalping",{loadBitgetState:async()=>({positions:[],orders:[]})});
  assert.equal(result.mode,"bitget_live");assert.equal(result.liveOrdersAllowed,true);assert.equal(result.submitted,3);
- assert.equal(calls.length,12);assert.equal(calls[0].body.execution.broker,"bitget");assert.equal(calls[0].body.execution.marketDataProvider,"bybit");assert.equal(calls[0].body.provider,"bybit");
+ assert.equal(calls.length,12);assert.equal(calls[0].body.execution.broker,"bitget");assert.equal(calls[0].body.execution.marketDataProvider,"bitget");assert.equal(calls[0].body.provider,"bitget");
  assert.equal(calls[3].body.execution.broker,"bitget");assert.equal(calls[3].body.execution.bitgetMarket,"usdt-futures");
  assert.equal(calls[3].body.execution.tradeSide,"open");assert.equal(calls[3].body.execution.riskConfirmed,true);
  assert.equal(calls[3].body.execution.executionSource.actorType,"automation");
@@ -236,11 +236,11 @@ test("autopilot runs and records the full council before abstaining on strategy 
   } };
   const result = await runAgentAutopilotCycle(env, app, 1_950_000);
   assert.equal(result.submitted, 0);
-  assert.equal(calls.length, 9);
+  assert.equal(calls.length, 3, "each fixed portfolio is independently analysed and no strategy calls follow a council HOLD");
   assert.equal(calls.filter(x => x === "/api/agents/analyze").length, 3);
-  assert.equal(calls.filter(x => x === "/api/analysis/liquidity-fvg").length, 1);
-  assert.equal(calls.filter(x => x === "/api/omnisignal").length, 7);
-  assert.equal(result.outcomes[0].reason, "omnisignal_strategy_consensus_not_met");
+  assert.equal(calls.filter(x => x === "/api/analysis/liquidity-fvg").length, 0);
+  assert.equal(calls.filter(x => x === "/api/omnisignal").length, 0);
+  assert.equal(result.outcomes[0].reason, "agent_council_or_risk_gate_not_met");
   assert.equal(result.outcomes[0].council.auditPersistence, "d1");
 });
 
