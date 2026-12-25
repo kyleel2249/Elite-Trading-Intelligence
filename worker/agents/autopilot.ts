@@ -1,8 +1,8 @@
 /**
  * Scheduled deterministic multi-agent autopilot.
- * Runs separate one-minute scalping and fifteen-minute intraday profiles. Paper is
- * the fallback; Bitget USDT perpetual live mode is available only when all
- * Worker, account, exchange, audit and kill-switch gates are satisfied.
+ * Runs separate one-minute short-scalping and fifteen-minute long day-trading profiles.
+ * Internal paper supports the long day-trader only; short scalping requires Bitget USDT futures.
+ * Live orders require all Worker, account, exchange, audit and kill-switch gates.
  */
 import { internalRequest } from "../auth/internal.ts";
 import { ensureInit } from "../portfolio/engine.ts";
