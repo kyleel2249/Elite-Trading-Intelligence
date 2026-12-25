@@ -3,6 +3,9 @@ package com.sigmael.bot.data
 import com.sigmael.bot.BuildConfig
 import com.sigmael.bot.domain.TradeRules
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -80,7 +83,8 @@ data class NativeDashboard(
     val timeframeCandles: Map<String, List<NativeCandle>> = emptyMap(),
     val receivedAtMillis: Long = System.currentTimeMillis(),
     val council: NativeCouncilSummary? = null,
-    val agentMemory: NativeAgentMemory? = null
+    val agentMemory: NativeAgentMemory? = null,
+    val portfolioTickers: List<NativeMarketTicker> = emptyList()
 )
 
 /**
@@ -123,6 +127,34 @@ class WorkerApiClient(
             warnings += "Ticker unavailable (HTTP ${tickerResponse.code})."
             null
         }
+
+        // Keep all three portfolio quotes visible while the selected portfolio drives candles and council analysis.
+        val additionalTickers = coroutineScope {
+            listOf("GBPUSDUSDT", "EURUSDUSDT").map { portfolioSymbol ->
+                async {
+                    val response = request("/api/market/ticker?venue=bitget&market=futures&category=USDT-FUTURES&symbol=" + enc(portfolioSymbol))
+                    val quote = if (response.code in 200..299) runCatching {
+                        val j = JSONObject(response.body)
+                        NativeMarketTicker(
+                            symbol = j.optString("symbol", portfolioSymbol),
+                            provider = response.provider ?: "unknown",
+                            lastPrice = j.optDouble("lastPrice", Double.NaN),
+                            priceChangePercent = j.optDouble("priceChangePercent", Double.NaN),
+                            highPrice = j.optDouble("highPrice", Double.NaN),
+                            lowPrice = j.optDouble("lowPrice", Double.NaN),
+                            volume = j.optDouble("volume", Double.NaN)
+                        ).takeIf { it.lastPrice.isFinite() && it.lastPrice > 0.0 }
+                    }.getOrNull() else null
+                    portfolioSymbol to quote
+                }
+            }.awaitAll()
+        }
+        val portfolioTickers = buildList {
+            ticker?.let { add(it) }
+            additionalTickers.forEach { (portfolioSymbol, quote) ->
+                if (quote != null) add(quote) else warnings += "$portfolioSymbol portfolio quote unavailable."
+            }
+        }.distinctBy { it.symbol }.sortedBy { listOf("XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT").indexOf(it.symbol).let { index -> if (index < 0) Int.MAX_VALUE else index } }
 
         fun loadCandles(interval: String, limit: Int): List<NativeCandle> {
             val response = request("/api/market/klines?venue=bitget&market=futures&category=USDT-FUTURES&symbol=" + enc(symbol) + "&interval=" + interval + "&limit=" + limit)
@@ -253,7 +285,7 @@ class WorkerApiClient(
             emptyList()
         }
 
-        NativeDashboard(ticker, candles, agents, providers, warnings, timeframeCandles, council = council, agentMemory = agentMemory)
+        NativeDashboard(ticker, candles, agents, providers, warnings, timeframeCandles, council = council, agentMemory = agentMemory, portfolioTickers = portfolioTickers)
     }
 
     private data class HttpResult(val code: Int, val body: String, val provider: String?)
