@@ -246,6 +246,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     const liveSymbol = typeof liveBody?.symbol === "string" ? liveBody.symbol.toUpperCase() : "";
     const liveCloseOnly = liveBody?.tradeSide === "close" || liveBody?.reduceOnly === true;
     const liveBroker = String(liveBody?.broker ?? "bitget").toLowerCase();
+    if (liveBroker === "bitget" && liveBody?.bitgetMarket !== "usdt-futures") return reply({ error: "portfolio_contract_type_not_enabled", required: "usdt-futures", broker_contacted: false }, 400);
     if (liveBroker !== "bitget" && !liveCloseOnly) return reply({ error: "legacy_broker_entries_retired", broker_contacted: false }, 410);
     if (!isAllowedPortfolioSymbol(liveSymbol) && !liveCloseOnly) return reply({ error: "portfolio_not_enabled", allowedSymbols: ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"], broker_contacted: false }, 403);
     const liveActorId = liveBody?.executionSource?.actorId;
