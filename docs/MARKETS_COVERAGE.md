@@ -1,25 +1,23 @@
-# Markets you can list and chart
+# Market data and trading coverage
 
-`GET /api/market/symbols?provider=...` lists instruments; `GET /api/market/public-history?provider=...&symbol=...` returns candles for the 3D market view. Both are read-only.
+The production trading universe is fixed to three Bitget USDT-futures contracts:
 
-| provider | what | needs | symbol format |
-|---|---|---|---|
-| `binance` | every TRADING spot pair on global Binance (never Binance.US) | nothing | `BTCUSDT` |
-| `bitget` | every online Bitget spot pair | nothing | `BTCUSDT` |
-| `alpaca` | US stocks | `ALPACA_API_KEY`, `ALPACA_SECRET_KEY` | `AAPL` |
-| `oanda` | forex, spot metals, index/commodity CFDs your OANDA account offers | `OANDA_API_TOKEN`, `OANDA_ACCOUNT_ID` | `EUR_USD`, `XAU_USD`, `DE30_EUR` |
-| `twelvedata` | non-US stocks and forex pairs | `TWELVEDATA_API_KEY`; optional `TWELVEDATA_EXCHANGES` (comma-separated MIC codes, default XLON,XETR,XPAR,XAMS,XSWX,XMIL,XSTO,XTKS,XHKG,XASX,XTSE,XNSE) | `SAP:XETR`, `EUR/USD` |
+| Portfolio | Contract | Strategy |
+|---|---|---|
+| Gold | `XAUUSDT` | Intraday |
+| GBP | `GBPUSDUSDT` | Swing |
+| EUR | `EURUSDUSDT` | Position |
 
-Filters: `q`, `quote`, `exchange` (e.g. `XETR`, `FOREX`), `new_only=true`, `limit`, `offset`, `refresh=true` (rate limited).
+Only the six assigned portfolio agents may open automated positions in these contracts. The server rejects new exposure outside this list across Worker and legacy Python execution paths.
 
-## Honesty rules
+## Symbol catalogue
 
-- A source without credentials reports `not_configured`; one that cannot be reached reports `unavailable`; an older successful list is labelled `stale`. No list is ever invented.
-- Twelve Data is read one exchange at a time. If your plan's rate limit stops some exchanges, the response still lists the ones that loaded and names the ones that failed in `sources.twelvedata.message`.
-- `new` means this server first saw the pair after its first load of that exchange; it is not the exchange's listing time.
-- Candles are plotted as delivered. Stock/forex candles are labelled STALE outside market hours.
-- OANDA, Alpaca and Twelve Data chart requests answer 503 when their credentials are missing, with the reason shown on the page.
+Broad exchange symbol discovery and the one-minute catalogue refresh have been retired. `GET /api/market/symbols` returns the fixed three-contract portfolio list. `GET /api/market/symbols/sync-status` reports that catalogue sync is disabled.
 
-## Not verified here
+This removes recurring provider calls, full exchange-list parsing and unnecessary SQL/catalogue writes. Historical catalogue records remain available in the isolated market database for audit/reference.
 
-The Bitget and Twelve Data request/response shapes follow each provider's documented REST API and are tested with mocked responses only. Check them against your own keys; a free Twelve Data plan may not include some non-US exchanges or intraday intervals, and it will say so in the error shown on the chart.
+## Read-only market data
+
+Public history, order-book, funding and market-data diagnostics may still be used for research or operational verification. They do not grant permission to trade any other symbol. Read-only provider coverage is not a tradable-universe declaration.
+
+For active trading market data, the agents use the assigned Bitget USDT-futures contracts and must abstain when market data is stale, incomplete or inconsistent.
