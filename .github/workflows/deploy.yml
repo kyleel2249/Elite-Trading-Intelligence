@@ -9,6 +9,7 @@ on:
       - "app/**"
       - "wrangler.jsonc"
       - "scripts/provision-d1.mjs"
+      - "scripts/migrate-agent-kv.mjs"
       - "migrations-market/**"
       - "migrations-agent/**"
       - "scripts/prune-cloudflare-vars.mjs"
@@ -79,6 +80,12 @@ jobs:
           npx wrangler d1 migrations apply eti-portfolio-db --remote --config wrangler.generated.jsonc
           npx wrangler d1 migrations apply sigmael-market-db --remote --config wrangler.generated.jsonc
           npx wrangler d1 migrations apply sigmael-agent-db --remote --config wrangler.generated.jsonc
+
+      - name: Migrate legacy agent state into the isolated agent database
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run migrate:agent-kv
 
       - name: Validate required GainzAlgo secrets
         env:
