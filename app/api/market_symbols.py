@@ -14,7 +14,7 @@ from app.integrations.bybit import BybitClient
 from app.integrations.oanda import OandaClient
 from app.market import binance_hosts as bh
 from app.market import history_extra as hx
-from app.market import history_extra as extra
+from app.market import symbols_extra as extra
 from app.market.data_quality import assess_kline
 from app.market.normalization import normalize_binance_kline
 from app.market.service import MarketService
