@@ -20,8 +20,8 @@ export const ALIASES: Record<string, string> = Object.fromEntries(TRADING_INSTRU
 export const isFxPerp = (symbol: string): boolean => symbol === "EURUSDUSDT" || symbol === "GBPUSDUSDT";
 export const isCommodityPerp = (symbol: string): boolean => symbol === "XAUUSDT";
 export const isAllowedTradingInstrument = (symbol: string): boolean => TRADING_SYMBOLS.includes(String(symbol).trim().toUpperCase());
-export const bitgetOnly = (symbol: string, market?: string): boolean =>
-  isFxPerp(symbol) || (isCommodityPerp(symbol) && market !== "futures");
+export const bitgetOnly = (symbol: string, _market?: string): boolean =>
+  isFxPerp(symbol) || isCommodityPerp(symbol);
 
 /** Normalizes only Gold, GBP/USD and EUR/USD; all other symbols return null. */
 export function normalizePair(input: string): string | null {
