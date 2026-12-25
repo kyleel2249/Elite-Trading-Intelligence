@@ -94,6 +94,7 @@ export async function loadOandaAccount(env:OandaEnv,symbol?:string,deps:OandaDep
 export async function placeOandaLiveOrder(env:OandaEnv,body:any,deps:OandaDeps={}):Promise<Response>{
  const now=(deps.now??Date.now)(),at=new Date(now).toISOString(),kv=env.ETI_EXECUTION_LOG;
  const respond=(x:unknown,status=200)=>new Response(json(x),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
+ if(body?.tradeSide!=="close"||body?.reduceOnly!==true)return respond({ok:false,error:"legacy_broker_entries_retired",broker_contacted:false},410);
  const instrument=String(body?.symbol??"").toUpperCase(),side=String(body?.side??"").toLowerCase(),type=String(body?.type??"limit").toLowerCase();
  const qty=num(body?.quantity),price=num(body?.limitPrice),reference=num(body?.referencePrice),oid=String(body?.clientOrderId??"");
  if(env.ETI_KILL_SWITCH==="true")return respond({ok:false,error:"execution_disabled",broker_contacted:false},423);
