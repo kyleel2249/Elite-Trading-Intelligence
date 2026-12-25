@@ -137,7 +137,7 @@ test("tick does not re-apply bars already processed, and a position that survive
 test("tick for a symbol with no position, and with market data down, behaves safely", async () => {
   const env = mkEnv(); assert.match((await json(await call(env, "/api/paper/tick", "POST", { symbol: "GBPUSDUSDT" }))).message, /No open paper position/);
   await openOnce(env); globalThis.fetch = (async () => { throw new TypeError("down"); }) as any;
-  const r = await handlePaper(new Request("https://eti.test/api/paper/tick", { method: "POST", headers: { authorization: "Bearer " + TOKEN }, body: JSON.stringify({ symbol: "XAUUSDT" }) }), env, { now: () => world.clock, fetchImpl });
+  const r = await handlePaper(new Request("https://eti.test/api/paper/tick", { method: "POST", headers: { authorization: "Bearer " + TOKEN }, body: JSON.stringify({ symbol: "XAUUSDT" }) }), env, { now: () => world.clock, fetchImpl: (async () => { throw new TypeError("down"); }) as any });
   assert.equal(r.status, 503); assert.equal((await json(await call(env, "/api/paper/status"))).openPositions.length, 1, "position untouched when data is unavailable");
 });
 test("the Worker router serves /api/paper/* and keeps it behind auth", async () => {
