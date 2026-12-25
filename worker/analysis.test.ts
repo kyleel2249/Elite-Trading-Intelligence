@@ -334,7 +334,7 @@ const postEnv = (path: string, body: unknown, env: Record<string, string> = {}) 
 const post = (path: string, body: unknown) => postEnv(path, body);
 const PAID = { ETI_ANALYSIS_PLAN: "paid" };
 test("API: catalog, method and symbol validation", async () => {
-  const c = await (await call("/api/analysis")).json() as any; assert.equal(c.submitsOrder, false); assert.deepEqual(c.configured, { SENTIMENT_AI: false, TOKENOMIST_API_KEY: false, GITHUB_TOKEN: false, CRYPTO_PROFILES_JSON: false, institutionalDb: false, FRED_API_KEY: false, SEC_USER_AGENT: false, COINGECKO_API_KEY: false, NEWS_FEEDS_JSON: false });
+  const c = await (await call("/api/analysis")).json() as any; assert.equal(c.submitsOrder, false); assert.deepEqual(c.configured, { TOKENOMIST_API_KEY: false, GITHUB_TOKEN: false, CRYPTO_PROFILES_JSON: false, institutionalDb: false, FRED_API_KEY: false, SEC_USER_AGENT: false, COINGECKO_API_KEY: false, NEWS_FEEDS_JSON: false });
   assert.equal((await call("/api/analysis/technical", { method: "DELETE" })).status, 405);
   assert.equal((await call("/api/analysis/technical?symbol=bad%20sym")).status, 400);
   assert.equal((await call("/api/analysis/mtf?symbol=BTCUSDT&strategy=yolo")).status, 400);
