@@ -4,6 +4,7 @@ import entry from "./entry.ts";
 import { COMMAND_JS } from "./trade-desk/command-ui.ts";
 import { blockedSymbols, marketStatus } from "./trade-desk/market-status.ts";
 import { MemoryKV } from "./algo/kv.ts";
+import { CONTROL_KEY, scheduledAutopilotEnv } from "./trade-desk/control.ts";
 
 const env = () => ({ ETI_EXECUTION_LOG: new MemoryKV(), ETI_OPEN_TRADING: "true" }) as any;
 
@@ -68,4 +69,20 @@ test("auto-trade refuses pairs the exchange does not offer", async () => {
     const fixed = await send(["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"]);
     assert.equal(fixed.status, 200);
   } finally { globalThis.fetch = real; }
+});
+
+test("scheduled trading is off until the app saves an explicit control and stop is respected", async () => {
+  const kv = new MemoryKV();
+  const env: any = { ETI_EXECUTION_LOG: kv, ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_AUTOPILOT_EXECUTION_MODE: "bitget_live" };
+  const initial = await scheduledAutopilotEnv(env);
+  assert.equal(initial.ETI_AGENT_AUTOPILOT_ENABLED, "false");
+  assert.equal(initial.ETI_AGENT_AUTOPILOT_EXECUTION_MODE, "internal_paper");
+  await kv.put(CONTROL_KEY, JSON.stringify({ enabled: true, mode: "live", symbols: ["BTCUSDT"], styles: ["other"], leverage: 2, marginMode: "crossed" }));
+  const live = await scheduledAutopilotEnv(env);
+  assert.equal(live.ETI_AGENT_AUTOPILOT_ENABLED, "true");
+  assert.equal(live.ETI_AGENT_AUTOPILOT_EXECUTION_MODE, "bitget_live");
+  assert.deepEqual(live.ETI_AGENT_AUTOPILOT_SYMBOLS.split(","), ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"]);
+  await kv.put(CONTROL_KEY, JSON.stringify({ enabled: false, mode: "live", symbols: ["BTCUSDT"], styles: [], leverage: 1, marginMode: "isolated" }));
+  const stopped = await scheduledAutopilotEnv(env);
+  assert.equal(stopped.ETI_AGENT_AUTOPILOT_ENABLED, "false");
 });
