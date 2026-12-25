@@ -1,7 +1,6 @@
 // GET /api/omnisignal?symbol=BTCUSDT&strategy=intraday&engines=swift,gainz
 // Analytical and read-only. It never submits orders; execution stays behind the existing /api/orders routes and their in-process paper safeguards.
 import type { MarketEnv } from "../market.ts";
-import { TRADING_SYMBOLS } from "../agents/portfolio-config.ts";
 import type { Strategy } from "./timeframes.ts";
 import { expectancyFor, expectancyOptions, expectancyStatus } from "./expectancy.ts";
 import { journalFromRoute } from "./journal.ts";
@@ -98,18 +97,20 @@ export async function handleOmnisignal(req: Request, env: MarketEnv): Promise<Re
   if (req.method !== "GET" && req.method !== "POST") return reply({ error: "method_not_allowed", note: "This endpoint is analytical and read-only; it cannot place orders." }, 405);
   const body: any = req.method === "POST" ? await req.json().catch(() => null) : {};
   if (!body || typeof body !== "object" || Array.isArray(body)) return reply({ error: "invalid_json_body" }, 400);
-  const symbol = String(body.symbol ?? url.searchParams.get("symbol") ?? "XAUUSDT").toUpperCase();
+  const symbol = String(body.symbol ?? url.searchParams.get("symbol") ?? "BTCUSDT").toUpperCase();
   const strategy = String(body.strategy ?? url.searchParams.get("strategy") ?? "intraday") as Strategy;
   const engines = String(body.engines ?? url.searchParams.get("engines") ?? "swift,gainz").toLowerCase().split(",").map(s => s.trim()).filter(Boolean);
-  const venue = String(body.venue ?? url.searchParams.get("venue") ?? url.searchParams.get("provider") ?? "bitget");
-  const market = String(body.market ?? url.searchParams.get("market") ?? "futures");
-  const category = String(body.category ?? url.searchParams.get("category") ?? "USDT-FUTURES");
-  if (!TRADING_SYMBOLS.includes(symbol as (typeof TRADING_SYMBOLS)[number]))
-    return reply({ error: "portfolio_symbol_not_allowed", allowed: TRADING_SYMBOLS }, 403);
-  if (!STRATEGIES.includes(strategy) || !engines.length || engines.some(e => e !== "swift" && e !== "gainz"))
-    return reply({ error: "invalid_strategy_or_engine", strategies: STRATEGIES, engines: ["swift", "gainz"] }, 400);
-  if (venue !== "bitget" || market !== "futures" || category !== "USDT-FUTURES")
-    return reply({ error: "only_bitget_usdt_futures_enabled", venue, market, category }, 403);
+  const venue = String(body.venue ?? url.searchParams.get("venue") ?? url.searchParams.get("provider") ?? "bybit");
+  const market = String(body.market ?? url.searchParams.get("market") ?? "spot");
+  const category = String(body.category ?? url.searchParams.get("category") ?? (market === "futures" ? (venue === "bitget" ? "USDT-FUTURES" : venue === "okx" ? "swap" : "linear") : (venue === "bitget" ? "SPOT" : "spot")));
+  if (!/^[A-Z0-9]{5,20}$/.test(symbol) || !STRATEGIES.includes(strategy) || !engines.length || engines.some(e => e !== "swift" && e !== "gainz") ||
+      !["bybit", "bitget", "binance", "okx"].includes(venue) || !["spot", "futures"].includes(market))
+    return reply({ error: "invalid_symbol_strategy_engine_or_market", strategies: STRATEGIES, engines: ["swift", "gainz"], venues: ["bybit", "bitget", "binance", "okx"], markets: ["spot", "futures"] }, 400);
+  if ((venue === "bybit" && market === "futures" && !["linear", "inverse"].includes(category)) ||
+      (venue === "bitget" && market === "futures" && !["USDT-FUTURES", "USDC-FUTURES", "COIN-FUTURES"].includes(category)) ||
+      (venue === "binance" && market === "futures" && category !== "linear") ||
+      (venue === "okx" && market === "futures" && category !== "swap"))
+    return reply({ error: "invalid_market_category", venue, market, category }, 400);
   const equity = body.equity === undefined ? undefined : Number(body.equity);
   const riskFraction = body.riskFraction === undefined ? undefined : Number(body.riskFraction);
   const maxNotionalFraction = body.maxNotionalFraction === undefined ? undefined : Number(body.maxNotionalFraction);
