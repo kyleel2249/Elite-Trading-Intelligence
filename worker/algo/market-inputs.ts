@@ -83,10 +83,10 @@ export async function loadSignalInputs(
   return { candles, depth, derivatives, provider, market, category, failures };
 }
 /** Closed 1-minute bars (used for position management) and the latest fresh 1m close as a live reference price. */
-export async function loadMinuteBars(env: MarketEnv, symbol: string, providerParam: string | null, now: number, market: "spot" | "futures" = "spot"): Promise<{ bars: Kline[]; price: number | null; provider: string }> {
+export async function loadMinuteBars(env: MarketEnv, symbol: string, providerParam: string | null, now: number, market: "spot" | "futures" = "spot", fetchImpl: typeof fetch = bitgetAwareFetch): Promise<{ bars: Kline[]; price: number | null; provider: string }> {
   const selected = providerParam === "bitget" && market === "futures" ? "bitget_mix" : providerParam === "binance" && market === "futures" ? "binance_usdm" : providerParam;
   const category = selected === "bitget_mix" ? bitgetProductFor(symbol) : selected === "okx" && market === "futures" ? "swap" : undefined;
-  const r = await getMarketData("klines", { symbol, interval: "1m", limit: 300, market, category }, providerOrder(env, selected), bitgetAwareFetch), rows = r.data as Kline[], ms = TF_SECONDS["1m"] * 1000;
+  const r = await getMarketData("klines", { symbol, interval: "1m", limit: 300, market, category }, providerOrder(env, selected), fetchImpl), rows = r.data as Kline[], ms = TF_SECONDS["1m"] * 1000;
   const closed = rows.filter(k => k[0] + ms <= now), last = rows.at(-1);
   const fresh = last && now - last[0] <= 3 * ms && now - last[0] >= -60_000;
   return { bars: closed, price: fresh && last![4] > 0 ? last![4] : null, provider: r.provider };
