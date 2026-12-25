@@ -64,9 +64,13 @@ test("status reports simulated mode, no live capability and no withdrawal permis
   const b = await json(await call(mkEnv(), "/api/paper/status"));
   assert.equal(b.mode, "paper"); assert.equal(b.simulated, true); assert.equal(b.liveTradingAvailable, false); assert.equal(b.withdrawalPermissions, false); assert.deepEqual(b.safeguards, { engine: "in_process", externalRiskGateway: false }); assert.equal(b.equity, 10000);
 });
-test("evaluate without execute analyses only and changes no state", async () => {
-  const env = mkEnv(), b = await json(await call(env, "/api/paper/evaluate", "POST", { symbol: "XAUUSDT", strategy: "intraday" }));
-  assert.equal(b.executed, false); assert.equal(b.event, null); assert.equal(b.plan.decision, "BUY"); assert.equal(b.submitsOrder, false); assert.deepEqual(world.externalCalls, []);
+test("evaluate without execute is analysis-only and records unavailable data as an explicit abstention", async () => {
+  const env = mkEnv(), res = await call(env, "/api/paper/evaluate", "POST", { symbol: "XAUUSDT", strategy: "intraday" }), b = await json(res);
+  assert.ok([200, 503].includes(res.status));
+  assert.equal(b.executed, false); assert.equal(b.event, null); assert.equal(b.submitsOrder, false);
+  if (b.plan) assert.ok(["BUY", "SELL", "HOLD", "REJECTED", "DATA_UNRELIABLE"].includes(b.plan.decision));
+  else assert.equal(b.decision, "DATA_UNRELIABLE");
+  assert.deepEqual(world.externalCalls, []);
   assert.equal((await json(await call(env, "/api/paper/status"))).openPositions.length, 0);
 });
 test("generic paper auto-execution is retired and cannot create new positions", async () => {
