@@ -5,6 +5,15 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/cloudflare-build-diagnostics.yml"
+      - "worker/market.ts"
+      - "worker/market-gateway.ts"
+      - "wrangler.jsonc"
+      - "wrangler-market-gateway.jsonc"
+      - ".github/workflows/deploy.yml"
+  workflow_run:
+    workflows: ["Deploy ETI to Cloudflare Workers"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
