@@ -61,7 +61,7 @@ function parseOrder(b: any, L: Ledger | null): { ok: true; inp: PerpOrderInput }
   const symbol = typeof b.symbol === "string" ? b.symbol.toUpperCase() : "", type = String(b.type || "market"), side = String(b.side || ""), qty = Number(b.quantity ?? b.qty);
   const reduceOnly = b.reduceOnly === true || b.reduceOnly === "true", lev = num(b.leverage), leverage = lev ?? (L?.leverage[symbol] ?? 5);
   const cid = typeof b.clientOrderId === "string" && /^[A-Za-z0-9_.-]{4,40}$/.test(b.clientOrderId) ? b.clientOrderId : crypto.randomUUID().replace(/-/g, "").slice(0, 20);
-  if (!SYMBOL_RE.test(symbol)) return { ok: false, message: "Enter a valid futures symbol such as BTCUSDT." };
+  if (!SYMBOL_RE.test(symbol)) return { ok: false, message: "Enter a valid futures symbol such as XAUUSDT." };
   return { ok: true, inp: { clientOrderId: cid, symbol, side: side as any, type: type as any, qty, limitPrice: num(b.limitPrice), stopPrice: num(b.stopPrice), leverage, reduceOnly, source: typeof b.source === "string" ? b.source.slice(0, 40) : "dashboard" } };
 }
 
