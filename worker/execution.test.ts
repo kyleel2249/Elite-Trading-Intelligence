@@ -76,7 +76,7 @@ test("automated entries must match the exact agent, portfolio, side and strategy
   assert.equal(wrongPair.status, 403);
   const wrongStrategy = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "swing" }, strategyId: "swing", interval: "15m" }));
   assert.equal(wrongStrategy.status, 403);
-  const missingTimeframe = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday" }));
+  const missingTimeframe = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday", interval: undefined }));
   assert.equal(missingTimeframe.status, 403);
   const wrongTimeframe = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday", interval: "1m" }));
   assert.equal(wrongTimeframe.status, 403);
