@@ -198,6 +198,8 @@ async def verify_account(account_id: str):
 async def set_policy(account_id: str, body: PolicyBody, who: str = Depends(operator),
                      settings: Settings = Depends(get_settings)):
     a = _account(account_id)
+    if body.mode == Mode.AUTONOMOUS:
+        raise HTTPException(410, "Legacy account-level autonomous execution is retired; only the six registered portfolio agents may trade automatically.")
     disallowed = [x for x in body.allowed_symbols if not is_enabled_trading_symbol(x)]
     if disallowed:
         raise HTTPException(422, trading_scope_error(disallowed[0]))
@@ -223,21 +225,7 @@ async def set_policy(account_id: str, body: PolicyBody, who: str = Depends(opera
 
 @router.post("/accounts/{account_id}/autonomous/enable")
 async def enable_autonomous(account_id: str, confirm: str = Query(...), who: str = Depends(operator)):
-    a = _account(account_id)
-    expected = f"ENABLE AUTONOMOUS TRADING ON {account_id}"
-    if confirm != expected:
-        raise HTTPException(422, f"confirm must equal: {expected}")
-    p = a.policy
-    if p.mode != Mode.AUTONOMOUS:
-        raise HTTPException(409, "Set policy mode to 'autonomous' first")
-    if not p.allowed_symbols or any(not is_enabled_trading_symbol(x) for x in p.allowed_symbols) or p.max_order_notional <= 0 or p.max_total_notional <= 0:
-        raise HTTPException(422, "Approve only XAUUSDT, GBPUSDUSDT or EURUSDUSDT plus per-order and total capital limits before enabling")
-    if a.halted:
-        raise HTTPException(409, f"Account is halted: {a.halted_reason}")
-    p.autonomous_enabled, p.autonomous_enabled_by, p.autonomous_enabled_at = True, who, utcnow().isoformat()
-    get_store().save_account(a)
-    get_store().append_log(account_id, "autonomous_enabled", details={"by": who, "policy": p.to_dict()})
-    return _public(a)
+    raise HTTPException(410, "Legacy account-level autonomous execution is retired; use the six assigned portfolio agents.")
 
 
 @router.post("/accounts/{account_id}/autonomous/disable")
