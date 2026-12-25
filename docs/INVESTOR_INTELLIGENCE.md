@@ -1,5 +1,7 @@
 # Investor Intelligence module
 
+This is a read-only research/alert module. Its background monitor job is not started automatically; scans require an explicit operator request. It has no trading authority and cannot create orders.
+
 ## What was built
 
 - Durable tables: `investor_activities`, `intelligence_alerts`, `disclosure_outcomes`
@@ -27,7 +29,7 @@
 - Never auto-trade from disclosures
 - Separate transaction / filing / publication / retrieval dates
 - 13F ≠ live portfolio
-- Helena Frost still gates all orders
+- The independent server-side RiskEngine gates every executable order
 - Claire Bennett owns alert audit trail
 
 ## Migrations
