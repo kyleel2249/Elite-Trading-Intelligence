@@ -218,6 +218,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
           ...(!enabled ? ["autopilot_disabled"] : []),
           ...(integrity.killSwitch ? ["kill_switch_active"] : []),
           ...(!integrity.auditLogConfigured ? ["execution_audit_log_missing"] : []),
+          ...(!env.ETI_AGENT_DB ? ["agent_audit_database_missing"] : []),
           ...(!portfolioStorageConfigured ? ["paper_portfolio_storage_missing"] : []),
           ...(!symbols.length ? ["no_valid_symbols"] : []),
           ...(!INTERVALS.includes(config.interval) ? ["invalid_interval"] : []),
