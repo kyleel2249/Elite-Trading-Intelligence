@@ -6,6 +6,8 @@
 
 export interface MarketEnv {
   MARKET_PROVIDER_ORDER?: string;
+  /** Shared secret used only to authenticate calls to the private market-data service Worker. */
+  ETI_EXECUTION_TOKEN?: string;
   /** Isolated D1 binding for the persisted Bitget catalogue. */
   ETI_MARKET_DB?: unknown;
   /** Private smart-placed Worker used for Bitget public market-data egress. */
@@ -744,6 +746,7 @@ export function createMarketFetcher(env: MarketEnv, fetchImpl: typeof fetch = fe
     }
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
     headers.set("x-eti-market-upstream", url.hostname === "capi.bitget.com" ? "capi" : "api");
+    if (env.ETI_EXECUTION_TOKEN) headers.set("x-eti-market-gateway-auth", env.ETI_EXECUTION_TOKEN);
     const target = new URL("/proxy" + url.pathname + url.search, "https://market-gateway.internal");
     return env.MARKET_DATA_GATEWAY.fetch(new Request(target, { ...init, headers }));
   };
