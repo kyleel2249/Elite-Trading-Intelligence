@@ -37,9 +37,9 @@ function fakeDb() {
             const limit = Number(values[values.length - 1]);
             let data = [...rows.values()];
             if (sql.includes("(created_at < ? OR (created_at = ? AND id < ?))")) {
-              const before = Number(values[0]), beforeId = String(values[2]);
+              const before = Number(values[3]), beforeId = String(values[5]);
               data = data.filter(x => Number(x.created_at) < before || (Number(x.created_at) === before && String(x.id) < beforeId));
-            } else if (sql.includes("created_at < ?")) data = data.filter(x => Number(x.created_at) < Number(values[0]));
+            } else if (sql.includes("created_at < ?")) data = data.filter(x => Number(x.created_at) < Number(values[3]));
             if (sql.includes("symbol = ?")) data = data.filter(x => x.symbol === values[values.length - 2]);
             data.sort((a,b) => Number(b.created_at)-Number(a.created_at) || String(b.id).localeCompare(String(a.id)));
             return { results: data.slice(0, limit) };
