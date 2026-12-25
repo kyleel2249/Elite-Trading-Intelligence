@@ -211,22 +211,15 @@ async def test_legacy_alpha_executor_is_retired(db):
     assert "legacy_alpha_executor_retired" in result["reasons"][0]
 
 
-async def test_take_profit_scale_out_moves_stop_to_breakeven(db, plugin):
+async def test_legacy_alpha_executor_never_creates_new_trade_plans(db, plugin):
     holder = {}
     c, bars, bars_fn = await _approved(db, holder)
-    ex = AlphaExecutor(db, Settings(), FakeTrading(), _price_fn(holder))
-    await ex.execute(c.candidate_id, "paper", bars_fn)
-    plan = db.query(AlphaTradePlan).one()
-    holder["p"] = plan.tp1 + 0.01
-    await ex.monitor()
-    db.refresh(plan)
-    assert plan.tp_hits == 1 and plan.stop_current == plan.entry and abs(plan.remaining_qty - plan.qty * 2 / 3) < 1e-9
-    holder["p"] = plan.tp3 + 1
-    await ex.monitor()
-    db.refresh(plan)
-    assert plan.status == "CLOSED" and plan.close_reason == "TP3" and plan.pnl > 0
-    assert db.query(AlphaStrategyState).count() >= 0
-
+    trading = FakeTrading()
+    result = await AlphaExecutor(db, Settings(), trading, _price_fn(holder)).execute(c.candidate_id, "paper", bars_fn)
+    assert result["status"] == "rejected"
+    assert "legacy_alpha_executor_retired" in result["reasons"][0]
+    assert trading.calls == []
+    assert db.query(AlphaTradePlan).count() == 0
 
 def test_failed_revalidation_downgrades_prior_approval(db, plugin):
     c, bars = _cand(db, symbol="DOWNUSDT")
@@ -252,21 +245,15 @@ def test_stale_approval_expires_on_rescan(db, plugin):
     assert again.candidate_id == cid and again.status not in ("CONFIRMED_OPPORTUNITY", "HIGH_CONVICTION_OPPORTUNITY")
 
 
-async def test_alpaca_small_position_skips_fractional_scale_out(db, plugin):
+async def test_legacy_alpha_executor_rejects_live_and_paper_entries(db, plugin):
     holder = {}
     c, bars, bars_fn = await _approved(db, holder)
-    ex = AlphaExecutor(db, Settings(), FakeTrading(), _price_fn(holder))
-    await ex.execute(c.candidate_id, "paper", bars_fn)
-    plan = db.query(AlphaTradePlan).one()
-    plan.provider, plan.qty, plan.remaining_qty = "alpaca", 2.0, 2.0
-    db.commit()
-    holder["p"] = plan.tp1 + 0.01
-    out = await ex.monitor()
-    db.refresh(plan)
-    assert plan.tp_hits == 1 and plan.stop_current == plan.entry and plan.remaining_qty == 2.0
-    assert out["actions"][0]["event"] == "tp1_stop_to_breakeven"
-
-
+    trading = FakeTrading()
+    result = await AlphaExecutor(db, Settings(live_trading_enabled=True, alpha_live_execution_authorized=True, api_key="k"), trading, _price_fn(holder)).execute(
+        c.candidate_id, "live", bars_fn, "I AUTHORIZE LIVE ORDER")
+    assert result["status"] == "rejected"
+    assert "legacy_alpha_executor_retired" in result["reasons"][0]
+    assert trading.calls == []
 async def test_provider_retries_on_rate_limit_and_records_failure(db, monkeypatch):
     import asyncio as aio
     from app.alpha.db_models import AlphaSourceStatus
