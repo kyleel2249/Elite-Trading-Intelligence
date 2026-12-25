@@ -25,13 +25,13 @@ interface Call { method: string; host: string; path: string; search: URLSearchPa
 const world = {
   calls: [] as Call[], unexpected: [] as string[], allowUnknown: false,
   alpaca: { cash: 10_000, status: "ACTIVE", positions: {} as Record<string, number>, orders: new Set<string>(), accountHttp: 200, tradeHttp: 200, orderMode: "ok" as "ok" | "reject" | "http500" | "throw", seq: 0 },
-  binance: { balances: { USDT: 10_000, BTC: 0 } as Record<string, number>, canTrade: true, orders: new Set<string>(), orderMode: "ok" as "ok" | "reject" | "http500" | "throw", seq: 0 },
-  prices: { AAPL: 190, XAUUSDT: 60_000 } as Record<string, number>,
+  binance: { balances: { USDT: 10_000, XAU: 0 } as Record<string, number>, canTrade: true, orders: new Set<string>(), orderMode: "ok" as "ok" | "reject" | "http500" | "throw", seq: 0 },
+  prices: { AAPL: 190, XAUUSDT: 100 } as Record<string, number>,
 };
 const reset = () => {
   Object.assign(world, { calls: [], unexpected: [], allowUnknown: false });
   Object.assign(world.alpaca, { cash: 10_000, status: "ACTIVE", positions: {}, orders: new Set(), accountHttp: 200, tradeHttp: 200, orderMode: "ok", seq: 0 });
-  Object.assign(world.binance, { balances: { USDT: 10_000, BTC: 0 }, canTrade: true, orders: new Set(), orderMode: "ok", seq: 0 });
+  Object.assign(world.binance, { balances: { USDT: 10_000, XAU: 0 }, canTrade: true, orders: new Set(), orderMode: "ok", seq: 0 });
 };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
 const orderPosts = () => world.calls.filter((c) => c.method === "POST" && /\/(v2\/orders|api\/v3\/order)$/.test(c.path));
@@ -67,7 +67,7 @@ const stub = (async (input: any, init: any = {}) => {
   }
   if (u.host === "testnet.binance.vision") {
     const b = world.binance;
-    if (u.pathname === "/api/v3/exchangeInfo") { const s = u.searchParams.get("symbol"); return s === "XAUUSDT" ? json({ symbols: [{ symbol: "XAUUSDT", status: "TRADING", baseAsset: "BTC", quoteAsset: "USDT" }] }) : json({ code: -1121, msg: "Invalid symbol." }, 400); }
+    if (u.pathname === "/api/v3/exchangeInfo") { const s = u.searchParams.get("symbol"); return s === "XAUUSDT" ? json({ symbols: [{ symbol: "XAUUSDT", status: "TRADING", baseAsset: "XAU", quoteAsset: "USDT" }] }) : json({ code: -1121, msg: "Invalid symbol." }, 400); }
     if (u.pathname === "/api/v3/ticker/price") return json({ symbol: u.searchParams.get("symbol"), price: String(world.prices.XAUUSDT) });
     if (u.pathname === "/api/v3/account") {
       assert.ok(u.searchParams.get("signature") && headers["x-mbx-apikey"], "account request is signed");
@@ -83,7 +83,7 @@ const stub = (async (input: any, init: any = {}) => {
       if (b.orders.has(id)) return json({ code: -2010, msg: "Duplicate order sent." }, 400);
       b.orders.add(id);
       const q = Number(p.get("quantity")), px = Number(p.get("price") ?? world.prices.XAUUSDT);
-      if (p.get("side") === "BUY") { b.balances.USDT -= q * px; b.balances.BTC += q; } else { b.balances.USDT += q * px; b.balances.BTC -= q; }
+      if (p.get("side") === "BUY") { b.balances.USDT -= q * px; b.balances.XAU += q; } else { b.balances.USDT += q * px; b.balances.XAU -= q; }
       return json({ orderId: ++b.seq, clientOrderId: id, symbol: p.get("symbol"), side: p.get("side"), status: "FILLED", executedQty: String(q) });
     }
   }
@@ -122,7 +122,7 @@ test("status describes a paper-only, in-process flow with no gateway and no live
 test("Binance testnet BUY and SELL execute on the testnet host with signed requests", async () => {
   const { env } = mkEnv();
   const buy = await post(env, order({ broker: "binance", symbol: "XAUUSDT", quantity: 0.05 })); const b: any = await buy.json();
-  assert.equal(buy.status, 201); assert.equal(b.mode, "testnet"); assert.equal(b.brokerOrderId, 1); assert.equal(b.brokerStatus, "FILLED"); assert.equal(world.binance.balances.BTC, 0.05);
+  assert.equal(buy.status, 201); assert.equal(b.mode, "testnet"); assert.equal(b.brokerOrderId, 1); assert.equal(b.brokerStatus, "FILLED"); assert.equal(world.binance.balances.XAU, 0.05);
   const sell = await post(env, order({ broker: "binance", symbol: "XAUUSDT", side: "sell", quantity: 0.02, type: "limit", limitPrice: 61_000, timeInForce: "ioc" })); const s: any = await sell.json();
   assert.equal(sell.status, 201); assert.equal(s.brokerOrderId, 2); assert.ok(Math.abs(world.binance.balances.BTC - 0.03) < 1e-9);
   assert.ok(orderPosts().every((c) => c.host === "testnet.binance.vision")); assert.equal(new URLSearchParams(orderPosts()[1].body).get("timeInForce"), "IOC"); noForbidden();
@@ -132,7 +132,7 @@ test("every refused order is audited and never reaches a broker", async () => {
   const cases: [string, (e: ExecutionEnv) => void, Record<string, unknown>, number, string][] = [
     ["sell with no holdings", () => {}, { side: "sell" }, 403, "insufficient_holdings"],
     ["binance buy beyond cash", () => { world.binance.balances.USDT = 10; }, { broker: "binance", symbol: "XAUUSDT", quantity: 1 }, 403, "insufficient_balance"],
-    ["binance sell with no BTC", () => {}, { broker: "binance", symbol: "XAUUSDT", side: "sell", quantity: 0.01 }, 403, "insufficient_holdings"],
+    ["binance sell with no XAU", () => {}, { broker: "binance", symbol: "XAUUSDT", side: "sell", quantity: 0.01 }, 403, "insufficient_holdings"],
     ["quantity over cap", () => {}, { quantity: 101 }, 403, "risk_limit_exceeded"],
     ["bad side", () => {}, { side: "short" }, 400, "invalid_order"],
     ["bad symbol", () => {}, { symbol: "A B" }, 400, "invalid_order"],
