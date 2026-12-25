@@ -138,6 +138,7 @@ jobs:
               const body = await response.json().catch(() => ({}));
               console.log("worker", symbol, JSON.stringify({
                 status: response.status,
+                cfPlacement: response.headers.get("cf-placement"),
                 configuredOrder: body.configuredOrder,
                 providers: body.providers?.map(p => ({
                   provider: p.provider,
