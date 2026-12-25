@@ -237,6 +237,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         positionQuantity: account.positionQuantity, dailyPnlPct: account.dailyPnlPct,
         drawdownPct: account.drawdownPct, openRiskPct: account.openRiskPct,
       };
+      else if (demoMode) body.account = { equityUsd: 10000, availableUsd: 10000, positionQuantity: 0, dailyPnlPct: 0, drawdownPct: 0, openRiskPct: 0 };
       const headers = { "content-type": "application/json" };
       const paperExpectedAction = assignment.side;
       const accountPayload = body.account as Record<string, number> | undefined;
