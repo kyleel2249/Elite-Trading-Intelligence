@@ -1,20 +1,24 @@
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-const token = process.env.CLOUDFLARE_BUILDS_API_TOKEN || process.env.CLOUDFLARE_API_TOKEN;
+const tokens = [...new Set([process.env.CLOUDFLARE_BUILDS_API_TOKEN, process.env.CLOUDFLARE_API_TOKEN].filter(Boolean))];
 
 async function api(path) {
-  const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + accountId + path, {
-    headers: { authorization: "Bearer " + token, "content-type": "application/json" },
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok || body.success !== true) {
+  let lastError;
+  for (const token of tokens) {
+    const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + accountId + path, {
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    });
+    const body = await response.json().catch(() => ({}));
+    if (response.ok && body.success === true) return body;
     const details = (body.errors || body.messages || []).map(x => typeof x === "string" ? x : x.message || JSON.stringify(x));
-    throw new Error("Cloudflare Workers Builds API " + response.status + ": " + details.join("; "));
+    lastError = new Error("Cloudflare Workers Builds API " + response.status + ": " + details.join("; "));
+    // A stale/invalid dedicated diagnostics token must not prevent trying the active deployment token.
+    if (response.status !== 401 && response.status !== 403) throw lastError;
   }
-  return body;
+  throw lastError || new Error("Cloudflare Workers Builds API credentials are unavailable");
 }
 
 async function main() {
-  if (!accountId || !token) throw new Error("Cloudflare account credentials are not available to this workflow");
+  if (!accountId || !tokens.length) throw new Error("Cloudflare account credentials are not available to this workflow");
   const scripts = await api("/workers/scripts?per_page=100");
   const worker = (scripts.result || []).find(x => x.id === "sigmael-auto-trade" || x.name === "sigmael-auto-trade");
   if (!worker?.tag) throw new Error("Could not resolve the sigmael-auto-trade Worker script tag");
@@ -59,7 +63,7 @@ async function main() {
 
 main().catch(error => {
   console.error(error instanceof Error ? error.message : "Unable to retrieve Cloudflare Worker build logs");
-  console.error("Set CLOUDFLARE_BUILDS_API_TOKEN to a user-owned Cloudflare token with Account: Workers CI Read and Workers Scripts Read. Keep CLOUDFLARE_API_TOKEN unchanged for deployments.");
+  console.error("Grant the diagnostics token the Cloudflare Workers Builds read/configuration permission and Workers Scripts read permission. The active CLOUDFLARE_API_TOKEN is tried as a fallback; deployment credentials are never modified.");
   // Diagnostics must not block the independent, already-verified Wrangler deployment.
   process.exitCode = 0;
 });
