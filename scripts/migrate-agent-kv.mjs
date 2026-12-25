@@ -71,6 +71,10 @@ async function migrate() {
       if (!batch) continue;
       const inserted = await query(target.uuid, batch.sql, batch.params);
       copied += Number(inserted[0]?.meta?.changes ?? 0);
+      const keys = rows.slice(offset, offset + INSERT_BATCH_SIZE).map(row => String(row.key));
+      const placeholders = keys.map(() => "?").join(", ");
+      const present = await query(target.uuid, "SELECT COUNT(*) AS count FROM eti_kv WHERE key IN (" + placeholders + ")", keys);
+      if (Number(present[0]?.count ?? 0) !== keys.length) throw new Error("Agent KV migration verification failed for a copied key batch");
     }
     cursor = String(rows[rows.length - 1].key);
     if (rows.length < PAGE_SIZE) break;
