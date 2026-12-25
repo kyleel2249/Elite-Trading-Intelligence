@@ -44,9 +44,9 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ETI_ALERT_MAX_PER_HOUR` | config | Alert rate cap per hour. |
 | `ETI_OANDA_MAX_UNITS` | config | Hard maximum OANDA order units (default 100,000), further limited by the account instrument minimum, precision and maximum. |
 | `ETI_OPERATIONAL_CONFIG` | config | Optional JSON override for operational monitoring intervals, market-data age, live-order freshness and reporting timezone. AOTI scheduled trading has been disabled. |
-| `ETI_AGENT_AUTOPILOT_ENABLED` | config | Enables scheduled scalping and intraday agent cycles. Execution mode selects guarded Bitget live futures or internal paper; all live orders remain subject to exchange and Worker gates. |
+| `ETI_AGENT_AUTOPILOT_ENABLED` | config | Runtime switch for the six assigned portfolio agents. Defaults to `false`; scheduled cycles are enabled only by the saved in-app control. No saved control means no scheduled trading. |
 | `ETI_AGENT_AUTOPILOT_CONFIG` | config | Consolidated JSON configuration for confidence thresholds and the three-portfolio position cap. The trading universe and pair-to-strategy assignments are fixed in code and cannot be expanded through environment variables. |
-| `ETI_AGENT_AUTOPILOT_EXECUTION_MODE` | config | `bitget_live` enables gated Bitget USDT-futures execution; `internal_paper` enables the internal paper path. Scalpers skip paper shorts because the internal paper ledger is long-only. |
+| `ETI_AGENT_AUTOPILOT_EXECUTION_MODE` | config | Defaults to `internal_paper`. The app switches to `bitget_live` only after explicit LIVE confirmation; Bitget flags, credentials, egress verification and risk checks are still required. Paper scalpers skip short entries because the internal paper ledger is long-only. |
 | `ETI_AGENT_AUTOPILOT_LEVERAGE` | config | Scheduled futures leverage (default `1`, clamped to 1–20). |
 | `ETI_AGENT_AUTOPILOT_MARGIN_MODE` | config | Scheduled futures margin mode: `isolated` (default) or `crossed`. |
 | `ETI_AGENT_AUTOPILOT_MIN_CONFIDENCE` | config | Minimum Commander confidence required before an eligible order (default 0.65; heuristic, not a win probability). |
@@ -193,7 +193,7 @@ No variable is public to the browser. Real values must never be committed; the P
 
 | Variable | Type | Purpose |
 | --- | --- | --- |
-| `ETI_OPEN_TRADING` | config | `true` (default): anyone may trade without signing in. |
+| `ETI_OPEN_TRADING` | config | `true` (default): no account sign-in is required. New entries are still restricted to the exact symbol, side, strategy and timeframe assigned to one of the six portfolio agents. |
 | `ETI_PUBLIC_MAX_NOTIONAL_USDT` | config | Largest public live order, default 100. |
 | `ETI_PUBLIC_MAX_LEVERAGE` | config | Highest public futures leverage, default 3. |
 | `ETI_PUBLIC_MAX_LIVE_ORDERS_PER_DAY` | config | Public live orders per UTC day, default 20. |
