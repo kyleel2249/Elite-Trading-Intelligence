@@ -1,7 +1,7 @@
-# Global Alpha — retired as an autonomous trader
+# Global Alpha — retired
 
-Global Alpha research and historical records may remain available for reference, but its autonomous execution loop is retired. The Worker no longer schedules the Global Alpha trading cycle, and its legacy execution identity is rejected by the execution gateway. The Python AlphaExecutor also refuses new entries.
+Global Alpha is not part of the active trading system. Its autonomous execution, scheduled trading, position monitoring and order-management routes are retired. Legacy execute and monitor requests return HTTP 410.
 
-Existing legacy Alpha positions remain eligible for close-only monitoring and reconciliation. No Global Alpha actor may open new exposure.
+Historical research, strategy and trade records may remain available through read-only archive endpoints. They cannot create, modify or manage live positions. Legacy open positions must be reconciled and closed through the exchange's authorized account operations; Global Alpha has no remaining execution authority.
 
-The active trading roster is the six assigned Gold, GBP and EUR agents. See [Agent assignments](AGENTS.md), [Live execution](LIVE_TRADING.md) and [Bitget](BITGET.md).
+The active production roster is exactly six agents across Gold, GBP and EUR. See [Agent assignments](AGENTS.md) and [Execution authority](EXECUTION_AUTH.md).
