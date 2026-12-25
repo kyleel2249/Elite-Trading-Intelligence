@@ -1,34 +1,34 @@
-# Live trading integration
+# Live execution policy
 
-Live orders always pass **Helena Frost / RiskEngine** before provider submission.
+The only enabled live trading portfolios are Gold (`XAUUSDT`), GBP (`GBPUSDUSDT`) and EUR (`EURUSDUSDT`). New live exposure outside these contracts is rejected by the Worker execution gateway and exchange adapters.
 
-## Requirements
+## Agent assignments
 
-1. `LIVE_TRADING_ENABLED=true`
-2. Provider credentials configured
-3. For Binance live: `BINANCE_LIVE_TRADING_ENABLED=true` and live keys
-4. For Alpaca live: `ALPACA_PAPER=false` and live base URL/keys
-5. Optional: `API_KEY` set — send header `X-API-Key` on mutating routes
+| Portfolio | Strategy | Day trader | Scalper |
+|---|---|---|---|
+| Gold | Intraday | LONG · 15m | SHORT · 1m |
+| GBP | Swing | LONG · 15m | SHORT · 1m |
+| EUR | Position | LONG · 15m | SHORT · 1m |
 
-## Strategy runner
+Only the six registered agents and an authenticated operator may open new exposure. Retired actors cannot place new orders. Reduce-only closes and reconciliation remain available for legacy positions.
 
-```bash
-# Paper
-curl -X POST localhost:8000/api/backtest/signal -H 'Content-Type: application/json' \
-  -d '{"module_id":"minervini_vcp","symbol":"BTCUSDT","environment":"paper","qty":0.01,"execute":true}'
+## Bitget live prerequisites
 
-# Live (blocked unless flags + keys OK)
-curl -X POST localhost:8000/api/backtest/signal -H 'Content-Type: application/json' \
-  -d '{"module_id":"turtle_trend","symbol":"BTCUSDT","environment":"live","qty":0.01,"execute":true}'
-```
+- `ETI_BITGET_LIVE_ENABLED=true`
+- `ETI_BITGET_EGRESS_VERIFIED=true`, set only after private API connectivity is verified from the deployed Worker
+- Complete server-side Bitget API credentials with trading permission and no withdrawal permission
+- `ETI_EXECUTION_LOG` audit/idempotency binding
+- `ETI_KILL_SWITCH` is not active
+- Fresh market data, valid contract filters, account state, leverage and margin configuration
+- Exchange-attached protective stop and take-profit levels for futures entries
+- Independent risk approval and a unique client order ID
 
-## ETI desk on every path
+The Worker uses Bitget USDT perpetual futures for the six-agent live autopilot. Other Bitget product categories are not enabled for autonomous entries.
 
-- Adrian Cole — synthesis
-- Elena Varga — technical / VCP structure
-- Helena Frost — risk veto
-- Omar Diallo — execution
-- Claire Bennett — journal/audit
-- Kenji Mori — quant/backtest discipline
+## Order lifecycle
 
-Historical knowledge traders (Soros, Buffett, …) inform **strategy modules & attribution**, not direct order placement without risk checks.
+An accepted order is not necessarily filled. The Worker stores an execution record before broker submission, retains ambiguous outcomes for reconciliation, and must reconcile exchange order/fill state before treating the position as confirmed. Existing positions missing protective stops block additional exposure until resolved.
+
+## Emergency operations
+
+The kill switch blocks new exposure. Reduce-only close, cancel and reconciliation paths remain available to manage existing positions. Never disable the kill switch or weaken the audit, risk or protective-order gates to force an entry.
