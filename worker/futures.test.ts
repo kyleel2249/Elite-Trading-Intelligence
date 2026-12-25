@@ -123,15 +123,15 @@ test("legacy testnet reduce-only closes remain available under kill switch and w
   assert.equal(((await r.json()) as any).intent, "COVER");
 });
 
-test("gateway: hard limits, auth, flag and kill switch all stop the order before submission", async () => {
+test("gateway: retired testnet entries remain blocked regardless of feature flags or entry caps", async () => {
   let h = harness({ positionAmt: "2" });
   let r = await h.run(() => handleFutures(h.order(), h.env)); assert.equal(r.status, 403); assert.equal(((await r.json()) as any).error, "legacy_futures_entries_retired"); assert.ok(!h.calls.some((c) => c.includes("/fapi/v1/order")));
   assert.ok([...h.kv.keys()].some((k) => k.startsWith("reject:")), "the refusal was audited");
   h = harness();
   assert.equal((await h.run(() => handleFutures(new Request("https://e.test/api/futures/orders", { method: "POST", body: "{}" }), h.env))).status, 401);
-  assert.equal((await h.run(() => handleFutures(h.order(), { ...h.env, ETI_FUTURES_ENABLED: "false" }))).status, 423);
-  assert.equal((await h.run(() => handleFutures(h.order(), { ...h.env, ETI_KILL_SWITCH: "true" }))).status, 423);
-  assert.equal((await h.run(() => handleFutures(h.order(), { ...h.env, ETI_FUTURES_MAX_NOTIONAL_USD: undefined }))).status, 503);
+  assert.equal((await h.run(() => handleFutures(h.order(), { ...h.env, ETI_FUTURES_ENABLED: "false" }))).status, 403);
+  assert.equal((await h.run(() => handleFutures(h.order(), { ...h.env, ETI_KILL_SWITCH: "true" }))).status, 403);
+  assert.equal((await h.run(() => handleFutures(h.order(), { ...h.env, ETI_FUTURES_MAX_NOTIONAL_USD: undefined }))).status, 403);
   assert.equal((await h.run(() => handleFutures(h.order({ leverage: 9 }), h.env))).status, 403);
   assert.equal(h.calls.filter((c) => c.includes("/fapi/v1/order")).length, 0);
 });
