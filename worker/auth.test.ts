@@ -27,10 +27,10 @@ async function brokerFetch(u: any, init?: any): Promise<Response> {
   if (url.includes("testnet.binance.vision")) {
     if (binanceStatus !== 200) return j({ code: -2015, msg: "Invalid API-key" }, binanceStatus === 401 ? 401 : 400);
     const path = new URL(url).pathname;
-    if (path.endsWith("/exchangeInfo")) return j({ symbols: [{ symbol: "BTCUSDT", baseAsset: "BTC", quoteAsset: "USDT", status: "TRADING" }] });
+    if (path.endsWith("/exchangeInfo")) return j({ symbols: [{ symbol: "XAUUSDT", baseAsset: "XAU", quoteAsset: "USDT", status: "TRADING" }] });
     if (path.endsWith("/ticker/price")) return j({ price: "50000" });
     if (path.endsWith("/order")) return j({ orderId: 77 });
-    return j({ canTrade: true, balances: [{ asset: "USDT", free: "1000000" }, { asset: "BTC", free: "10" }] });
+    return j({ canTrade: true, balances: [{ asset: "USDT", free: "1000000" }, { asset: "XAU", free: "10" }] });
   }
   return j({}, 404);
 }
@@ -40,7 +40,7 @@ const hdr = (cookies: Record<string, string> = {}, extra: Record<string, string>
 const post = (path: string, body: unknown, headers: Record<string, string>) => new Request(ORIGIN + path, { method: "POST", headers, body: JSON.stringify(body) });
 const session = async (env: any, environment: string, cookies: Record<string, string> = {}) => { const r = await handleAuth(post("/api/auth/session", { environment }, hdr(cookies)), env, deps()); return { r, body: await r.json() as any, cookies: { ...cookies, ...jar(r) } }; };
 let seq = 0; // each default order has its own quantity so the duplicate-order guard (identical order inside its window) stays active
-const order = (over: Record<string, unknown> = {}, id = "eti" + Math.random().toString(36).slice(2, 12) + "abcd") => ({ broker: "eti_paper", symbol: "BTCUSDT", side: "buy", type: "market", quantity: 0.001 + (++seq) * 1e-6, clientOrderId: id, riskConfirmed: true, executionSource: { actorType: "manual_user", actorId: "tester", sourceName: "test" }, ...over });
+const order = (over: Record<string, unknown> = {}, id = "eti" + Math.random().toString(36).slice(2, 12) + "abcd") => ({ broker: "eti_paper", symbol: "XAUUSDT", side: "buy", type: "market", quantity: 0.001 + (++seq) * 1e-6, clientOrderId: id, riskConfirmed: true, executionSource: { actorType: "manual_user", actorId: "tester", sourceName: "test" }, ...over });
 const exec = async (env: any, body: unknown, headers: Record<string, string>, path = "/api/orders") => { const r = await handleExecution(post(path, body, headers), env, { now: () => clock, fetchImpl: brokerFetch as any, priceOf: async () => 50_000 }); return { r, body: await r.json() as any }; };
 const reset = () => { clock = T0; alpacaStatus = 200; binanceStatus = 200; brokerCalls = []; };
 
