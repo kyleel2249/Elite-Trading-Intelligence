@@ -178,7 +178,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
         if (next == mode) return
         mode = next
         orderEntry = false
-        message = if (next == DeskMode.LIVE) "LIVE uses real money on Bitget USDT futures." else "PAPER fills are simulated. No exchange is contacted."
+        message = if (next == DeskMode.LIVE) "LIVE uses real money on Bitget USDT futures." else "Bitget Demo uses virtual funds and exchange-side demo orders. No live funds are used."
     }
 
     private fun clearMarket() {
@@ -314,11 +314,11 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
             null -> Unit
             is Pending.Order -> AlertDialog(
                 onDismissRequest = { pending = null },
-                title = { Text(if (current.ticket.mode == DeskMode.LIVE) "Send REAL order?" else "Place paper order?") },
+                title = { Text(if (current.ticket.mode == DeskMode.LIVE) "Send REAL order?" else "Place Bitget Demo order?") },
                 text = { Text(current.ticket.summary() + if (current.ticket.mode == DeskMode.LIVE) "\n${leverage}x $marginMode" else "") },
                 confirmButton = {
                     TextButton(onClick = { pending = null; perform { api.placeOrder(current.ticket) } }) {
-                        Text(if (current.ticket.mode == DeskMode.LIVE) "Send to Bitget" else "Place")
+                        Text(if (current.ticket.mode == DeskMode.LIVE) "Send to Bitget Live" else "Send to Bitget Demo")
                     }
                 },
                 dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } }
@@ -375,7 +375,7 @@ fun TradeDesk(state: TradeDeskState) {
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Toggle("PAPER", state.mode == DeskMode.DEMO, Modifier.weight(1f)) { state.changeMode(DeskMode.DEMO) }
+            Toggle("DEMO", state.mode == DeskMode.DEMO, Modifier.weight(1f)) { state.changeMode(DeskMode.DEMO) }
             Toggle("LIVE", state.mode == DeskMode.LIVE, Modifier.weight(1f), Negative) { state.changeMode(DeskMode.LIVE) }
         }
 
@@ -448,10 +448,10 @@ fun TradeDesk(state: TradeDeskState) {
             )
             Text(state.agents?.text ?: state.agentError ?: "Loading agent status…", fontSize = 12.sp, color = Muted)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Action("Start auto-trade", Positive, !state.busy, Modifier.weight(1f)) { state.agentsAction("start") }
+                Action(if (state.agents?.enabled == true) "AUTO TRADE · ON" else "AUTO TRADE", Positive, !state.busy, Modifier.weight(1f)) { state.agentsAction("start") }
                 Action("Stop", Negative, !state.busy, Modifier.weight(1f)) { state.agentsAction("stop") }
             }
-            Action("Run agents now", Accent, !state.busy, Modifier.fillMaxWidth()) { state.agentsAction("run") }
+            Action("RUN NOW · trigger agents", Accent, !state.busy, Modifier.fillMaxWidth()) { state.agentsAction("run") }
         }
 
         if (state.message.isNotBlank()) Text(state.message, fontSize = 13.sp, color = Accent)
