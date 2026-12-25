@@ -4,7 +4,6 @@
 import { TIER, type NewsItem, type SourceType } from "./news-feeds.ts";
 import { clamp, round, stanceOf, unavailableReport, type EngineReport, type Finding, type Stance } from "./types.ts";
 import { pairOrientation, scoreText, type Cls } from "./sentiment-model.ts";
-import { blendScores, type AiScore } from "./sentiment-ai.ts";
 
 const HOUR = 3600000;
 export const SENTIMENT_RULES = { dedupeSimilarity: 0.5, maxFutureSkewMs: 5 * 60000, halfLifeHours: { social: 6, other: 24 }, outdatedHours: 72, excludeHours: 168, burstWindowMin: 60, burstMinItems: 4, corroborationSimilarity: 0.3 } as const;
@@ -56,16 +55,14 @@ export function validateItems(items: NewsItem[], now: number): { valid: NewsItem
   return { valid, rejected };
 }
 
-export interface AssessOpts { feedFailures?: string[]; cls?: Cls; fxPair?: { base: string; quote: string }; aiScores?: Map<string, AiScore> }
+export interface AssessOpts { feedFailures?: string[]; cls?: Cls; fxPair?: { base: string; quote: string } }
 export interface ItemScore { score: number; confidence: number; disagreement: boolean }
-/** Scores one item with the v2 model, oriented to the subject (FX pairs: +1 favours the base currency), optionally blended with an AI second opinion. */
+/** Scores one item deterministically with the v2 rule model, oriented to the subject (FX pairs: +1 favours the base currency). */
 export function scoreItem(it: NewsItem, o: AssessOpts = {}): ItemScore {
   let ctx: { cls?: Cls; ccy?: string } = { cls: o.cls }, sign = 1;
   if (o.fxPair) { const or = pairOrientation(textOf(it), o.fxPair.base, o.fxPair.quote); if (or.sign === 0) return { score: 0, confidence: 0.1, disagreement: false }; ctx = { cls: "fx", ccy: or.ccy }; sign = or.sign; }
   const t = scoreText(it.title, ctx); let score = t.score, conf = t.confidence;
   if (Math.abs(score) < 0.15 && it.summary) { const m = scoreText(it.summary, ctx); score = t.score * 0.6 + m.score * 0.4 * 0.8; conf = Math.max(t.confidence * 0.8, m.confidence * 0.6); }
-  const ai = o.aiScores?.get(it.id);
-  if (ai) { const b = blendScores({ score, confidence: conf }, { score: ai.score * sign, confidence: ai.confidence }); return { score: b.score * sign, confidence: b.confidence, disagreement: b.disagreement }; }
   return { score: score * sign, confidence: conf, disagreement: false };
 }
 
@@ -147,7 +144,6 @@ export function assessSentiment(subject: string, raw: NewsItem[], now = Date.now
   if (signals.length) findings.unshift({ id: "manipulation", kind: "manipulation_risk", stance: "neutral", strength: risk, description: `Manipulation indicators (risk ${risk}/100): ${[...new Set(signals.map(s => s.kind))].join(", ")}` });
   if (outdated) warnings.push(`${outdated} item(s) are older than ${SENTIMENT_RULES.outdatedHours}h and are heavily discounted`);
   if (rejected.length) warnings.push(`${rejected.length} item(s) rejected for missing/invalid source or timestamp`);
-  if (disagreements) warnings.push(`${disagreements} headline(s) where the rule model and the AI second opinion disagree: their weight is reduced`);
   if (unverSocial) warnings.push(`${unverSocial} social/unverified narrative(s) are tracked but carry minimal weight until corroborated`);
   const usable = clusters.filter(c => !(now - c.last > SENTIMENT_RULES.outdatedHours * HOUR));
   if (!usable.length) return { leads: [], events, rejected, conflicts, manipulation: { risk, signals }, outdatedCount: outdated, corroboratedSocial: corrobSocial, unverifiedSocial: unverSocial, report: { ...unavailableReport("sentiment", "sentiment", subject, "No recent, valid, sourced news items were available for this subject", ["recent news within 72h"], now), warnings: warnings.length ? warnings : ["No recent news found"] } };
@@ -156,20 +152,8 @@ export function assessSentiment(subject: string, raw: NewsItem[], now = Date.now
   const conflicted = conflicts.length > 0 && usable.length >= 2;
   const report: EngineReport = { engine: "sentiment", domain: "sentiment", subject, stance: conflicted ? "conflicted" : stanceOf(score, 15), score: round(score), confidence: round(conf, 0), confidenceType: "evidence_quality_not_probability", status: valid.length ? "ok" : "partial",
     completeness: round(Math.min(1, usable.length / 5), 2), findings: findings.slice(0, 14), warnings, missing: [], sources: [...new Map(valid.map(i => [i.source, { name: i.source, url: i.url, publishedAt: i.publishedAt, retrievedAt: i.retrievedAt ?? new Date(now).toISOString() }])).values()].slice(0, 20), asOf: new Date(now).toISOString(),
-    methodology: `Rule-based model v2 (weighted phrases, negation, hedging, clause structure, asset-class and currency-pair orientation; deterministic, not a trained classifier) optionally blended with a Workers AI second opinion, source-tier weighting (regulator/central bank/exchange/company 1.0, wire/research 0.8, media 0.5, social 0.1 until corroborated), freshness decay (half-life ${SENTIMENT_RULES.halfLifeHours.other}h, social ${SENTIMENT_RULES.halfLifeHours.social}h), near-duplicate clustering (Jaccard >= ${SENTIMENT_RULES.dedupeSimilarity}), corroboration rule (tier-1 source or two independent tier<=3 sources), correction/denial detection, and manipulation heuristics. Heuristic indicators are risk flags, not proof of manipulation.`,
+    methodology: `Deterministic rule-based model v2 (weighted phrases, negation, hedging, clause structure, asset-class and currency-pair orientation; no LLM or model-generated sentiment), source-tier weighting (regulator/central bank/exchange/company 1.0, wire/research 0.8, media 0.5, social 0.1 until corroborated), freshness decay (half-life ${SENTIMENT_RULES.halfLifeHours.other}h, social ${SENTIMENT_RULES.halfLifeHours.social}h), near-duplicate clustering (Jaccard >= ${SENTIMENT_RULES.dedupeSimilarity}), corroboration rule (tier-1 source or two independent tier<=3 sources), correction/denial detection, and manipulation heuristics. Heuristic indicators are risk flags, not proof of manipulation.`,
     extras: { manipulationRisk: risk, conflictCount: conflicts.length, unverifiedSocial: unverSocial } };
   return { leads: leads.sort((a, b) => b.weight - a.weight).slice(0, 12), events, rejected, conflicts, manipulation: { risk, signals }, outdatedCount: outdated, corroboratedSocial: corrobSocial, unverifiedSocial: unverSocial, report };
 }
 
-import { aiScoreItems, type AiEnv, type Memo } from "./sentiment-ai.ts";
-/** Rule-model assessment, then (when enabled) an AI second opinion on the highest-weight headlines and a second pass that blends it in. */
-export async function assessSentimentWithAi(subject: string, raw: NewsItem[], now: number, opts: AssessOpts, env: AiEnv, o: { maxItems: number; memo?: Memo }): Promise<SentimentAssessment> {
-  const first = assessSentiment(subject, raw, now, opts);
-  const modelInfo: Record<string, unknown> = { local: "rule-model-v2", ai: "off" };
-  if (!first.leads.length || String(env.SENTIMENT_AI ?? "").toLowerCase() !== "on") { first.report.extras = { ...(first.report.extras ?? {}), model: modelInfo }; return first; }
-  const r = await aiScoreItems(env, first.leads, { subject, cls: opts.cls ?? "unknown", maxItems: o.maxItems, memo: o.memo });
-  if (r.error || r.scores.size === 0) { first.report.warnings.push(r.error ? `AI second opinion unavailable (${r.error}): rule model only` : "AI second opinion unavailable: rule model only"); first.report.extras = { ...(first.report.extras ?? {}), model: { ...modelInfo, ai: { model: r.model, error: r.error ?? "no binding" } } }; return first; }
-  const second = assessSentiment(subject, raw, now, { ...opts, aiScores: r.scores });
-  second.report.extras = { ...(second.report.extras ?? {}), model: { local: "rule-model-v2", ai: { model: r.model, headlinesScored: r.used, cached: r.cached, maxWeight: "40%" } } };
-  return second;
-}
