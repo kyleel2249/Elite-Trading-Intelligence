@@ -7,7 +7,7 @@ import { unresolvedUnknown, unknownMessage } from "../trade-desk/unknown.ts";
 import { bitgetCreds, bitgetSign, bitgetGetSigned, signedNow, hintFor } from "./api.ts";
 import { bitgetLimits, clampLeverage } from "./limits.ts";
 import { readOperationalConfig, isMarketDataFresh } from "../operational-config.ts";
-import { isAllowedPortfolioSymbol } from "../agents/portfolio-config.ts";
+import { isAllowedPortfolioSymbol, tradingAssignmentByAgentId } from "../agents/portfolio-config.ts";
 
 type BitgetMarket = "spot" | "margin-crossed" | "margin-isolated" | "usdt-futures" | "usdc-futures" | "coin-futures";
 const MARKETS: BitgetMarket[] = ["spot","margin-crossed","margin-isolated","usdt-futures","usdc-futures","coin-futures"];
@@ -70,6 +70,16 @@ export async function placeBitgetLiveOrder(env:BitgetLiveEnv,body:any,deps:Bitge
   if(type==="market"&&body?.limitPrice!==undefined)return response({ok:false,error:"unexpected_limit_price"},400);
   if(!source||!["manual_user","strategy","system","automation"].includes(source.actorType)||typeof source.actorId!=="string"||!source.actorId.trim()||typeof source.sourceName!=="string"||!source.sourceName.trim())
     return response({ok:false,error:"execution_source_required"},400);
+  // Defense in depth: every automated new entry must match one of the six fixed assignments.
+  // The central gateway performs the same check; this adapter must remain safe if called independently.
+  if(source.actorType==="automation"&&!closeOnly){
+    const assignment=tradingAssignmentByAgentId(source.actorId);
+    const requestedStrategy=source.strategyId??body?.strategyId;
+    if(!assignment||assignment.symbol!==symbol||assignment.side!==side.toUpperCase()||assignment.strategy!==requestedStrategy||assignment.interval!==String(body?.interval??body?.timeframe??""))
+      return response({ok:false,error:"trading_agent_assignment_mismatch",broker_contacted:false,message:"Automated entries must match the assigned portfolio, direction, strategy and timeframe."},403);
+    if(market!=="usdt-futures")
+      return response({ok:false,error:"portfolio_contract_type_not_enabled",required:"usdt-futures",broker_contacted:false},400);
+  }
   const futures=market.endsWith("futures"),margin=market.startsWith("margin-");
   const productType=market==="usdt-futures"?"USDT-FUTURES":market==="usdc-futures"?"USDC-FUTURES":"COIN-FUTURES";
   const autopilot=source.actorId==="eti-multi-agent-autopilot";
