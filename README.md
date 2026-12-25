@@ -66,7 +66,7 @@ Profiles & methods: `GET /api/intelligence/traders`
 
 `/agents` lists six deterministic portfolio-bound trading agents (Gold, GBP and EUR; one day-trader long and one scalper short per portfolio). No LLM SDK,
 hosted model provider, prompt runtime or external model inference is used. The
-scheduled agent autopilot runs the council and can submit internal-paper orders
+the six portfolio agents can submit approved internal-paper longs or gated Bitget USDT-futures orders
 only. It cannot place real-money orders. The separate Bitget gateway is not yet
 wired to the agent council; live autonomous agent execution is not enabled.
 
@@ -366,7 +366,7 @@ Every order is checked inside the Worker, in this order, before a broker is cont
 
 Outcomes are explicit: `executed` (broker order ID and status returned), `rejected` (refused by ETI, `broker_contacted:false`), `broker_rejected` (the paper broker answered 4xx; the ID is freed for correction) and `unknown` (timeout/5xx; the ID stays reserved, check the broker before retrying). `GET /api/execution/status` (public, no secrets) reports the safeguards in force; `GET /api/execution/history` (bearer) lists executed and refused orders, newest first, and the dashboard renders both.
 
-The same checks cover every pathway: the dashboard Buy/Sell buttons, `POST /api/orders`, the Global Alpha executor and the agent execution route all call this one handler; futures testnet orders (`POST /api/futures/orders`) use the same kill switch, duplicate protection and refusal audit with their own hard limits. The simulated engine behind `/api/paper/*` applies its own in-process safeguards (kill switch, idempotency, position and loss limits, quantity cap, simulated free-cash check) and its scheduled cycle runs from the cron trigger (analyse-only unless `ETI_PAPER_AUTOEXECUTE=true`).
+The active order paths are the Android/Agent Desk, `POST /api/orders`, the six-agent execution route and the restricted futures endpoints. All new entries are limited to XAUUSDT, GBPUSDUSDT and EURUSDUSDT. Only the six registered portfolio agents or an authenticated manual user can open positions through the execution gateway; legacy autonomous actors are rejected. The generic scheduled paper, Global Alpha, AOTI, precision and broad-universe trading loops have been disabled. Position maintenance, reconciliation and close-only handling for legacy positions remain active.
 
 **Portfolio autopilot:** six dedicated trading agents operate only Gold (`XAUUSDT`), GBP (`GBPUSDUSDT`) and EUR (`EURUSDUSDT`). Each portfolio has one 15m day trader LONG and one 1m scalper SHORT, both bound to that portfolio's single strategy (Gold: intraday; GBP: swing; EUR: position). The day profile runs every 15 minutes and the scalper profile every minute. Both use deterministic analysis, liquidity/FVG confirmation and binding risk checks. Day traders can run internal paper or gated Bitget live futures. Short-only scalpers require live futures; internal paper skips short entries because its ledger is long-only. Execution gateways reject new orders outside the three portfolios while preserving close-only handling for legacy positions. No LLM is used. See [docs/AGENT_AUTOPILOT.md](docs/AGENT_AUTOPILOT.md), the [Agent Intelligence Center](/agents), and `GET /api/agents/autopilot` for current status.
 
