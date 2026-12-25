@@ -23,6 +23,7 @@ export interface AgentAutopilotEnv extends ExecutionEnv {
   ETI_AGENT_DB?: any;
   ETI_AGENT_AUTOPILOT_ENABLED?: string;
   ETI_AGENT_AUTOPILOT_CONFIG?: string;
+  BITGET_DEMO_TRADING?: string;
   ETI_BITGET_DEMO_ENABLED?: string;
   ETI_BITGET_DEMO_EGRESS_VERIFIED?: string;
   ETI_AGENT_AUTOPILOT_EXECUTION_MODE?: string;
