@@ -62,14 +62,10 @@ def test_analyst_can_research_but_not_trade(roles):
     assert q.status_code == 200
 
 
-def test_trader_can_execute_paper_but_live_needs_admin(roles):
-    r = client.post("/api/alpha/execute", headers=H(TRADER), json={"candidate_id": "nope:nope:nope", "environment": "paper"})
-    assert r.status_code == 200 and r.json()["status"] == "rejected"  # authorized, then refused for an unknown candidate
-    live = client.post("/api/alpha/execute", headers=H(TRADER), json={"candidate_id": "x:y:z", "environment": "live", "confirm_live": "I AUTHORIZE LIVE ORDER"})
-    assert live.status_code == 403 and "admin" in live.json()["detail"]
-    adm = client.post("/api/alpha/execute", headers=H(ADMIN), json={"candidate_id": "x:y:z", "environment": "live", "confirm_live": "I AUTHORIZE LIVE ORDER"})
-    assert adm.status_code in (200, 403) and "role" not in str(adm.json().get("detail", ""))  # reaches the executor's own live gates
-
+def test_legacy_global_alpha_execution_is_retired_for_every_role(roles):
+    for key, environment in ((TRADER, "paper"), (TRADER, "live"), (ADMIN, "live")):
+        r = client.post("/api/alpha/execute", headers=H(key), json={"candidate_id": "nope:nope:nope", "environment": environment})
+        assert r.status_code == 410 and "Global Alpha execution is retired" in r.json()["detail"]
 
 def test_unknown_or_missing_key_is_401_for_every_role(roles):
     for path, body in (("/api/alpha/scan", {"kind": "crypto"}), ("/api/alpha/execute", {"candidate_id": "x:y:z", "environment": "paper"})):
@@ -81,7 +77,7 @@ def test_production_without_any_key_is_fail_closed_and_dev_is_open(monkeypatch):
     _use(monkeypatch, app_env="production", api_key=None, alpha_role_keys=None)
     assert client.post("/api/alpha/monitor").status_code == 503
     _use(monkeypatch, app_env="development", api_key=None, alpha_role_keys=None)
-    assert client.post("/api/alpha/monitor").status_code == 200
+    assert client.post("/api/alpha/monitor").status_code == 410
     _use(monkeypatch, app_env="production", api_key=None, alpha_role_keys=f"{ANALYST}:analyst")  # role keys alone are enough
     assert client.get("/api/alpha/macro", headers=H(ANALYST)).status_code == 200
 
