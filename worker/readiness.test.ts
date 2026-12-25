@@ -376,7 +376,7 @@ function orderHarness(now: number, gate: string | undefined, events: string, see
   const env = { ETI_EXECUTION_TOKEN: "tok-12345678", BINANCE_API_KEY: "k", BINANCE_SECRET_KEY: "s", ETI_EVENTS_JSON: events, ...(gate ? { ETI_READINESS_GATE: gate } : {}),
     ETI_EXECUTION_LOG: { put: async (k: string, v: string) => { kv.set(k, v); }, get: async (k: string) => kv.get(k) ?? null, delete: async (k: string) => { kv.delete(k); }, list: async (o: { prefix: string }) => ({ keys: [...kv.keys()].filter((k) => k.startsWith(o.prefix)).map((name) => ({ name })) }) } };
   const order = () => handleExecution(new Request("https://eti.test/api/orders", { method: "POST", headers: { authorization: "Bearer tok-12345678", "content-type": "application/json" },
-    body: JSON.stringify({ broker: "binance", symbol: "XAUUSDT", side: "buy", type: "market", quantity: 0.01, clientOrderId: "order-12345678", riskConfirmed: true, executionSource: { actorType: "manual_user", actorId: "u1", sourceName: "test" } }) }), env as never);
+    body: JSON.stringify({ broker: "eti_paper", symbol: "XAUUSDT", side: "buy", type: "market", quantity: 0.01, clientOrderId: "order-12345678", riskConfirmed: true, executionSource: { actorType: "manual_user", actorId: "u1", sourceName: "test" } }) }), env as never);
   const keys = (prefix: string) => [...kv.keys()].filter((k) => k.startsWith(prefix)), stored = { get orders() { return keys("order:").map((k) => kv.get(k)!); }, get rejects() { return keys("reject:").map((k) => JSON.parse(kv.get(k)!)); } };
   return { order, brokerCalls, stored, env };
 }
@@ -390,7 +390,7 @@ test("order handler: advisory (the default) records the verdict on the audit rec
   const now = utc(2026, 11, 9, 13, 20); Date.now = () => now as never;
   const cpi = JSON.stringify([{ title: "US CPI", time: new Date(now + 10 * MIN).toISOString(), impact: "high", currency: "USD" }]);
   const h = orderHarness(now, undefined, cpi), res = await h.order(), d = await res.json() as any;
-  assert.equal(res.status, 201); assert.equal(d.readiness.status, "AVOID_TRADING"); assert.equal(d.readiness.gate, "advisory"); assert.deepEqual(h.brokerCalls, ["/api/v3/order"]); assert.equal(JSON.parse(h.stored.orders[0]).readiness.status, "AVOID_TRADING");
+  assert.equal(res.status, 201); assert.equal(d.readiness.status, "AVOID_TRADING"); assert.equal(d.readiness.gate, "advisory"); assert.deepEqual(h.brokerCalls, [], "internal paper entries never contact an exchange"); assert.equal(JSON.parse(h.stored.orders[0]).readiness.status, "AVOID_TRADING");
   const off = orderHarness(now, "off", cpi), r2 = await off.order(); assert.equal(r2.status, 201); assert.equal(((await r2.json()) as any).readiness, null);
 });
 test("order handler: readiness=enforce lets an order through when conditions are not adverse", async () => {
