@@ -17,14 +17,15 @@ jobs:
       - name: Inspect latest Cloudflare Workers Build and its logs
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_BUILDS_API_TOKEN: ${{ secrets.CLOUDFLARE_BUILDS_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           GITHUB_SHA: ${{ github.sha }}
         run: |
           node <<'NODE'
           const account = process.env.CLOUDFLARE_ACCOUNT_ID;
-          const token = process.env.CLOUDFLARE_API_TOKEN;
+          const token = process.env.CLOUDFLARE_BUILDS_API_TOKEN || process.env.CLOUDFLARE_API_TOKEN;
           if (!account || !token) {
-            console.log("Cloudflare build diagnostics skipped: account/token secrets are unavailable.");
+            console.log("Cloudflare build diagnostics skipped: account/build-token secrets are unavailable.");
             process.exit(0);
           }
           const base = `https://api.cloudflare.com/client/v4/accounts/${account}`;
@@ -96,6 +97,6 @@ jobs:
             }
           } catch (error) {
             console.log("Cloudflare Workers Build diagnosis:", redact(error.message));
-            console.log("The token may need Workers Scripts:Read and Workers CI:Read permissions to inspect build settings/logs.");
+            console.log("The selected token may need Workers Scripts:Read and Workers CI:Read permissions to inspect build settings/logs.");
           }
           NODE
