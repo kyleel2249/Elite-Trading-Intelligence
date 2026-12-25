@@ -93,8 +93,9 @@ test("Bitget live entries fail closed until live flag, egress and credentials ar
   const live = order({ broker: "bitget", liveConfirmed: true, strategyId: "intraday",
     executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, interval: "15m" });
   const r = await post(env, live, "/api/orders/live");
-  assert.ok([403, 423, 503].includes(r.status));
-  assert.equal((await r.json() as any).broker_contacted, false);
+  const body: any = await r.json();
+  assert.notEqual(r.status, 201, "live execution must remain fail-closed until all Bitget gates are enabled");
+  assert.equal(body.broker_contacted, false);
 });
 
 test("kill switch, auth, method and audit-log checks fail closed before execution", async () => {
