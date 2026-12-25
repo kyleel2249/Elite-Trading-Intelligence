@@ -1,4 +1,4 @@
-import { ACCOUNT_REGION } from "./bitget/jurisdiction.ts";
+import { ACCOUNT_REGION, PROHIBITED_COUNTRIES } from "./bitget/jurisdiction.ts";
 import { fromPhoneFeed } from "./phone/feed.ts";
 /**
  * ETI public market-data layer. Bybit REST runs from Cloudflare Workers; Bitget public REST
@@ -785,13 +785,18 @@ export function createMarketFetcher(env: MarketEnv, fetchImpl: typeof fetch = fe
 }
 
 /** Where the private Bitget gateway sends from; null when there is no gateway or it cannot say. */
-export async function gatewayEgress(env: MarketEnv): Promise<unknown> {
-  if (!env.MARKET_DATA_GATEWAY || !env.ETI_EXECUTION_TOKEN) return null;
+export async function gatewayEgress(env: MarketEnv, fetchImpl: typeof fetch = fetch): Promise<unknown> {
+  const relay = env.ETI_MARKET_GATEWAY_URL, binding = env.MARKET_DATA_GATEWAY;
+  if (!relay && !(binding && env.ETI_EXECUTION_TOKEN)) return null;
   try {
-    const res = await env.MARKET_DATA_GATEWAY.fetch(new Request("https://market-gateway.internal/egress", {
-      headers: { "x-eti-market-gateway-auth": env.ETI_EXECUTION_TOKEN }, signal: AbortSignal.timeout(6_000),
-    }));
-    return res.ok ? await res.json() : null;
+    const token = (relay ? env.ETI_MARKET_GATEWAY_TOKEN : env.ETI_EXECUTION_TOKEN) ?? "";
+    const request = new Request(new URL("/egress", relay || "https://market-gateway.internal"), {
+      headers: { "x-eti-market-gateway-auth": token }, signal: AbortSignal.timeout(6_000),
+    });
+    const res = relay ? await fetchImpl(request) : await binding!.fetch(request);
+    if (!res.ok) return null;
+    const { colo, country } = (await res.json()) as { colo: string | null; country: string | null };
+    return { via: relay ? "external-relay" : "cloudflare", colo, country, permitted: country ? !PROHIBITED_COUNTRIES.has(country) : null };
   } catch { return null; }
 }
 

@@ -103,3 +103,10 @@ test("private market gateway permits read-only spot fallbacks only for portfolio
   assert.equal(response.status, 200);
   assert.equal(new URL(upstreamUrl).pathname, "/api/v2/spot/market/candles");
 });
+
+test("the standalone relay allows exactly the signed paths the Worker's gateway allows", async () => {
+  const relay = await import("../market-gateway/server.mjs" as string);
+  const own = await import("./market-gateway.ts");
+  assert.deepEqual([...relay.PRIVATE_GET], [...own.PRIVATE_GET]);
+  assert.deepEqual([...relay.PRIVATE_POST], [...own.PRIVATE_POST]);
+});

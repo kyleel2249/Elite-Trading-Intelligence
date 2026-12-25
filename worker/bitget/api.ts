@@ -96,7 +96,8 @@ async function getOnce(c: ReturnType<typeof bitgetCreds>, path: string, q: strin
   } catch (e) { throw new BitgetError(e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError") ? "timeout" : "network_error", null, "request failed"); }
   let j: any = null;
   try { j = await res.json(); } catch { /* handled below */ }
-  if (!j || typeof j !== "object") {
+  // A block page or proxy error can be JSON with no Bitget code.
+  if (!j || typeof j !== "object" || j.code === undefined) {
     const code = res.status === 403 || res.status === 451 ? "geo_or_ip_blocked" : res.status === 429 ? "rate_limited" : "invalid_payload";
     const e = new BitgetError(code, res.status, `HTTP ${res.status}`); (e as any).retryAfter = Number(res.headers?.get?.("retry-after")) || 0; throw e;
   }

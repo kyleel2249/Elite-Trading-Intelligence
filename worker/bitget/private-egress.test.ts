@@ -68,3 +68,21 @@ test("every signed Bitget path in the Worker is on the gateway allowlist", () =>
   assert.ok(used.size > 15);
   for (const path of used) assert.ok(PRIVATE_GET.has(path) || PRIVATE_POST.has(path), path);
 });
+
+const RELAY = { ETI_MARKET_GATEWAY_URL: "https://relay.example", ETI_MARKET_GATEWAY_TOKEN: "r".repeat(32), ETI_EXECUTION_TOKEN: TOKEN };
+
+test("with an external relay, a signed order goes there with the relay's own token", async () => {
+  const seen: Request[] = [];
+  const fetcher = bitgetEgress(RELAY, (async (r: Request) => { seen.push(r); return new Response("{}", { headers: { "x-eti-market-gateway": "relay" } }); }) as unknown as typeof fetch);
+  await fetcher(ORDER, { method: "POST", headers: signed, body: "{}" });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].url, "https://relay.example/private/api/v2/mix/order/place-order");
+  assert.equal(seen[0].headers.get("x-eti-market-gateway-auth"), RELAY.ETI_MARKET_GATEWAY_TOKEN);
+});
+
+test("an order through a failing external relay is never sent a second time", async () => {
+  let calls = 0;
+  const fetcher = bitgetEgress(RELAY, (async () => { calls++; return new Response("bad gateway", { status: 502 }); }) as unknown as typeof fetch);
+  await assert.rejects(Promise.resolve(fetcher(ORDER, { method: "POST", headers: signed, body: "{}" })), /relay_outcome_unknown/);
+  assert.equal(calls, 1);
+});

@@ -299,7 +299,7 @@ jobs:
           printf '%s' "$region_response" | node -e '
             let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{
               const e=JSON.parse(s).gatewayEgress;console.log("Bitget gateway egress:",JSON.stringify(e));
-              if(e&&e.permitted===false){console.log("::error::The Bitget gateway runs in "+e.country+", which Bitget prohibits. Change placement.region in wrangler-market-gateway.jsonc.");process.exit(1);}
+              if(e&&e.permitted===false){console.log("::error::The Bitget gateway runs in "+e.country+", which Bitget prohibits. Run the Bitget relay workflow and set ETI_MARKET_GATEWAY_URL (market-gateway/README.md).");process.exit(1);}
             });' || failed=1
           echo "Bitget account connection: $(curl --silent --show-error --max-time 30 "$base/api/bitget/connection" || echo unreachable)"
           for symbol in XAUUSDT GBPUSDUSDT EURUSDUSDT; do

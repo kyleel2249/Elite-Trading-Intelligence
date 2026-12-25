@@ -24,3 +24,6 @@ The account holder is in Ghana. Bitget answers HTTP 403 to servers inside its
 `aws:af-south-1` (`wrangler-market-gateway.jsonc`). `GET /api/market/region` reports where it really runs
 (`gatewayEgress`), and the deploy fails if that country is prohibited. The list lives in `worker/bitget/jurisdiction.ts`.
 The account's own country is set by identity verification at Bitget; code cannot change it.
+
+Placement alone is not enough: Cloudflare's outbound requests appear as US. Signed and public Bitget calls therefore need
+the external relay in `market-gateway/` (Johannesburg); see its README.

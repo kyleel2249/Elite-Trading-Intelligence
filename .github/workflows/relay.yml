@@ -1,0 +1,56 @@
+name: Deploy Bitget relay
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "market-gateway/**"
+      - ".github/workflows/relay.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bitget-relay
+  cancel-in-progress: false
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      ETI_MARKET_GATEWAY_TOKEN: ${{ secrets.ETI_MARKET_GATEWAY_TOKEN }}
+      APP: ${{ vars.FLY_APP_NAME || 'sigmael-bitget-relay' }}
+      FLY_ORG: ${{ vars.FLY_ORG || 'personal' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - name: Test the relay
+        working-directory: market-gateway
+        run: node --test
+      - name: Check configuration
+        id: config
+        run: |
+          if [ -z "$FLY_API_TOKEN" ] || [ "${#ETI_MARKET_GATEWAY_TOKEN}" -lt 16 ]; then
+            echo "::notice::Relay not deployed. Add the secrets FLY_API_TOKEN and ETI_MARKET_GATEWAY_TOKEN (16+ characters), then run this workflow."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+        if: steps.config.outputs.ready == 'true'
+      - name: Deploy to Johannesburg and verify where it sends from
+        if: steps.config.outputs.ready == 'true'
+        working-directory: market-gateway
+        run: |
+          set -euo pipefail
+          flyctl status --app "$APP" >/dev/null 2>&1 || flyctl apps create "$APP" --org "$FLY_ORG"
+          flyctl secrets set --app "$APP" --stage ETI_MARKET_GATEWAY_TOKEN="$ETI_MARKET_GATEWAY_TOKEN" >/dev/null
+          flyctl deploy --app "$APP" --remote-only --ha=false
+          result="$(curl --silent --show-error --fail --retry 6 --retry-delay 5 --retry-all-errors -H "x-eti-market-gateway-auth: $ETI_MARKET_GATEWAY_TOKEN" "https://$APP.fly.dev/egress")"
+          echo "Relay egress: $result"
+          curl --silent --show-error --fail "https://$APP.fly.dev/proxy/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=XAUUSDT" -H "x-eti-market-gateway-auth: $ETI_MARKET_GATEWAY_TOKEN" | head -c 300
+          echo
+          echo "### Relay is live: set repository variable ETI_MARKET_GATEWAY_URL to https://$APP.fly.dev and re-run the deploy workflow." >> "$GITHUB_STEP_SUMMARY"

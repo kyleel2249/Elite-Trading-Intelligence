@@ -65,3 +65,38 @@ test("rate limits repeated requests from a single client", async () => {
   now += 60_000;
   assert.equal((await handle(make(url, { "cf-connecting-ip": "10.0.0.1" }))).status, 200);
 });
+
+const TOKEN = "t".repeat(32);
+const ORDER = "http://gateway.test/private/api/v2/mix/order/place-order";
+const order = (extra = {}) => new Request(ORDER, { method: "POST", body: '{"symbol":"XAUUSDT"}', headers: { "x-eti-market-gateway-auth": TOKEN, "x-eti-market-upstream": "api", "access-sign": "s", ...extra } });
+
+test("a signed order is forwarded once with its body, and the gateway token is not passed on", async () => {
+  const calls = [];
+  const handle = createGatewayHandler({ token: TOKEN, fetchImpl: async (url, init) => { calls.push({ url, init }); return new Response('{"code":"00000"}', { status: 200 }); } });
+  const response = await handle(order());
+  assert.equal(response.headers.get("x-eti-market-gateway"), "relay");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://api.bitget.com/api/v2/mix/order/place-order");
+  assert.equal(calls[0].init.body, '{"symbol":"XAUUSDT"}');
+  assert.equal(calls[0].init.headers["access-sign"], "s");
+  assert.equal(calls[0].init.headers["x-eti-market-gateway-auth"], undefined);
+});
+
+test("private calls are refused unmarked without a token, with a wrong one, or off the allowlist", async () => {
+  const none = async () => assert.fail("must not reach Bitget");
+  const open = createGatewayHandler({ token: "", fetchImpl: none });
+  const handle = createGatewayHandler({ token: TOKEN, fetchImpl: none });
+  const refused = [
+    await open(order()),
+    await handle(order({ "x-eti-market-gateway-auth": "x".repeat(32) })),
+    await handle(new Request("http://gateway.test/private/api/v2/spot/wallet/withdrawal", { method: "POST", body: "{}", headers: { "x-eti-market-gateway-auth": TOKEN, "x-eti-market-upstream": "api" } })),
+  ];
+  assert.deepEqual(refused.map((r) => r.status), [401, 401, 404]);
+  assert.ok(refused.every((r) => r.headers.get("x-eti-market-gateway") === null));
+});
+
+test("egress reports the relay's country to an authenticated caller", async () => {
+  const handle = createGatewayHandler({ token: TOKEN, fetchImpl: async () => new Response("colo=JNB\nloc=ZA\n") });
+  assert.equal((await handle(make("/egress"))).status, 401);
+  assert.deepEqual(await (await handle(make("/egress", { "x-eti-market-gateway-auth": TOKEN }))).json(), { colo: "JNB", country: "ZA" });
+});

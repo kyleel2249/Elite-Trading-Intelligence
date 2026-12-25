@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { timingSafeEqual } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
 const SYMBOLS = new Set(["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"]);
@@ -19,6 +20,64 @@ const PATHS = new Set([
 ]);
 const UPSTREAMS = { api: "https://api.bitget.com", capi: "https://capi.bitget.com" };
 
+// Signed account calls. Must stay identical to worker/market-gateway.ts (checked by a test). No transfers or withdrawals.
+export const PRIVATE_GET = new Set([
+  "/api/v2/public/time",
+  "/api/v2/spot/account/assets", "/api/v2/spot/trade/fills", "/api/v2/spot/trade/history-orders", "/api/v2/spot/trade/unfilled-orders", "/api/v2/spot/trade/orderInfo",
+  "/api/v2/margin/crossed/account/assets", "/api/v2/margin/crossed/fills", "/api/v2/margin/crossed/history-orders", "/api/v2/margin/crossed/open-orders",
+  "/api/v2/margin/isolated/account/assets", "/api/v2/margin/isolated/fills", "/api/v2/margin/isolated/history-orders", "/api/v2/margin/isolated/open-orders",
+  "/api/v2/mix/account/accounts", "/api/v2/mix/account/account", "/api/v2/mix/order/fills", "/api/v2/mix/order/orders-history", "/api/v2/mix/order/orders-pending",
+  "/api/v2/mix/order/detail", "/api/v2/mix/order/orders-plan-pending", "/api/v2/mix/position/all-position", "/api/v2/mix/position/history-position",
+]);
+export const PRIVATE_POST = new Set([
+  "/api/v2/spot/trade/place-order", "/api/v2/spot/trade/cancel-order",
+  "/api/v2/margin/crossed/place-order", "/api/v2/margin/isolated/place-order",
+  "/api/v2/mix/account/set-margin-mode", "/api/v2/mix/account/set-leverage",
+  "/api/v2/mix/order/place-order", "/api/v2/mix/order/place-tpsl-order", "/api/v2/mix/order/cancel-order",
+  "/api/v2/mix/order/cancel-plan-order", "/api/v2/mix/order/close-positions",
+]);
+const PRIVATE_HEADERS = ["access-key", "access-sign", "access-timestamp", "access-passphrase", "content-type", "locale"];
+const MAX_BODY = 16 * 1024;
+
+// No gateway marker on refusals: it tells the Worker that nothing was sent to Bitget.
+const refuse = (error, status) => new Response(JSON.stringify({ error }), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+const matches = (supplied, expected) => {
+  const a = Buffer.from(supplied || ""), b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+};
+
+/** Forwards one signed call exactly once. It never retries, so an order cannot be sent twice. */
+async function relayPrivate(request, url, fetchImpl, token) {
+  if (token.length < 16) return refuse("private_relay_needs_a_token", 401);
+  if (!matches(request.headers.get("x-eti-market-gateway-auth"), token)) return refuse("gateway_auth_required", 401);
+  const path = url.pathname.slice("/private".length);
+  const allowed = request.method === "GET" ? PRIVATE_GET : request.method === "POST" ? PRIVATE_POST : null;
+  if (!allowed) return refuse("method_not_allowed", 405);
+  if (!allowed.has(path)) return refuse("private_path_not_allowed", 404);
+  const upstream = UPSTREAMS[request.headers.get("x-eti-market-upstream")];
+  if (!upstream) return refuse("invalid_upstream", 404);
+  const headers = { accept: "application/json", "user-agent": "Sigmael-Market-Gateway/1.0" };
+  for (const name of PRIVATE_HEADERS) { const value = request.headers.get(name); if (value) headers[name] = value; }
+  const body = request.method === "POST" ? await request.text() : undefined;
+  if (body && body.length > MAX_BODY) return refuse("body_too_large", 405);
+  try {
+    const response = await fetchImpl(upstream + path + url.search, { method: request.method, headers, body, redirect: "manual", signal: AbortSignal.timeout(12_000) });
+    return new Response(await response.text(), { status: response.status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-eti-market-gateway": "relay" } });
+  } catch {
+    return json({ error: "bitget_upstream_unreachable" }, 502);
+  }
+}
+
+/** Where this host's outbound requests appear to come from. */
+async function egress(fetchImpl) {
+  try {
+    const text = await (await fetchImpl("https://www.cloudflare.com/cdn-cgi/trace", { signal: AbortSignal.timeout(4_000) })).text();
+    return { colo: /^colo=([A-Z]{3})$/m.exec(text)?.[1] ?? null, country: /^loc=([A-Z]{2})$/m.exec(text)?.[1] ?? null };
+  } catch {
+    return { colo: null, country: null };
+  }
+}
+
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), {
   status,
   headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-eti-market-gateway": "railway", ...headers },
@@ -30,7 +89,12 @@ export function createGatewayHandler({ fetchImpl = fetch, now = Date.now, maxPer
   return async function handle(request) {
     const url = new URL(request.url);
     if (url.pathname === "/health") return json({ ok: true, service: "sigmael-market-gateway", portfolios: [...SYMBOLS] });
+    if (url.pathname.startsWith("/private/")) return relayPrivate(request, url, fetchImpl, token);
     if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
+    if (url.pathname === "/egress") {
+      if (token && !matches(request.headers.get("x-eti-market-gateway-auth"), token)) return refuse("gateway_auth_required", 401);
+      return json(await egress(fetchImpl));
+    }
     if (!url.pathname.startsWith("/proxy/")) return json({ error: "not_found" }, 404);
 
     if (token && request.headers.get("x-eti-market-gateway-auth") !== token) {
@@ -110,9 +174,19 @@ const server = createServer(async (incoming, outgoing) => {
   for (const [key, value] of Object.entries(incoming.headers)) {
     if (typeof value === "string") headers.set(key, value);
   }
+  const chunks = [];
+  let size = 0;
+  if (incoming.method === "POST") {
+    for await (const chunk of incoming) {
+      size += chunk.length;
+      if (size > MAX_BODY) { outgoing.writeHead(413); outgoing.end(); return; }
+      chunks.push(chunk);
+    }
+  }
   const request = new Request("http://" + (incoming.headers.host || "localhost") + (incoming.url || "/"), {
     method: incoming.method || "GET",
     headers,
+    body: incoming.method === "POST" ? Buffer.concat(chunks) : undefined,
   });
   try {
     const response = await handler(request);
