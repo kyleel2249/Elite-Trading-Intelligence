@@ -19,9 +19,11 @@ const NAMES = {
   secret: ["BITGET_API_SECRET", "BITGET_SECRET_KEY", "BITGET_SECRET"],
   passphrase: ["BITGET_API_PASSPHRASE", "BITGET_PASSPHRASE"],
 };
+const DEMO_NAMES = { key: ["BITGET_DEMO_API_KEY"], secret: ["BITGET_DEMO_API_SECRET"], passphrase: ["BITGET_DEMO_API_PASSPHRASE"] };
 const pick = (env: Record<string, any>, names: string[]) => { for (const n of names) if (typeof env[n] === "string" && env[n].trim()) return { name: n, value: env[n].trim() as string }; return null; };
 export function bitgetCreds(env: Record<string, any>) {
-  const k = pick(env, NAMES.key), s = pick(env, NAMES.secret), p = pick(env, NAMES.passphrase);
+  const names = env.BITGET_DEMO_TRADING === "true" ? DEMO_NAMES : NAMES;
+  const k = pick(env, names.key), s = pick(env, names.secret), p = pick(env, names.passphrase);
   return { key: k?.value, secret: s?.value, passphrase: p?.value, found: { key: k?.name ?? null, secret: s?.name ?? null, passphrase: p?.name ?? null },
     missing: [!k && NAMES.key[0], !s && NAMES.secret[0], !p && NAMES.passphrase[0]].filter(Boolean) as string[], complete: !!(k && s && p) };
 }
@@ -90,12 +92,12 @@ export async function syncClock(deps: Deps = {}): Promise<{ ok: boolean; offsetM
 }
 const pause = (deps: Deps, ms: number) => (deps.sleep ?? ((n: number) => new Promise<void>((r) => setTimeout(r, n))))(ms);
 
-async function getOnce(c: ReturnType<typeof bitgetCreds>, base: string, path: string, q: string, deps: Deps): Promise<any> {
+async function getOnce(c: ReturnType<typeof bitgetCreds>, base: string, path: string, q: string, deps: Deps, demo = false): Promise<any> {
   const ts = String(signedNow(deps));
   const sign = await bitgetSign(c.secret!, ts, "GET", path, q);
   let res: Response;
   try {
-    res = await (deps.fetchImpl ?? fetch)(`${base}${path}${q ? "?" + q : ""}`, { method: "GET", headers: { "ACCESS-KEY": c.key!, "ACCESS-SIGN": sign, "ACCESS-TIMESTAMP": ts, "ACCESS-PASSPHRASE": c.passphrase!, "Content-Type": "application/json", locale: "en-US" }, signal: AbortSignal.timeout(15000) });
+    res = await (deps.fetchImpl ?? fetch)(`${base}${path}${q ? "?" + q : ""}`, { method: "GET", headers: { "ACCESS-KEY": c.key!, "ACCESS-SIGN": sign, "ACCESS-TIMESTAMP": ts, "ACCESS-PASSPHRASE": c.passphrase!, "Content-Type": "application/json", locale: "en-US", ...(demo ? { paptrading: "1" } : {}) }, signal: AbortSignal.timeout(15000) });
   } catch (e) { throw new BitgetError(e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError") ? "timeout" : "network_error", null, "request failed"); }
   let j: any = null;
   try { j = await res.json(); } catch { /* handled below */ }
@@ -135,7 +137,7 @@ async function signedGet(env: Record<string, any>, path: string, params: Record<
   const q = Object.entries(params).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).sort().join("&");
   let resynced = false;
   for (let attempt = 0; ; attempt++) {
-    try { return await getOnce(c, bitgetBase(env), path, q, deps); }
+    try { return await getOnce(c, bitgetBase(env), path, q, deps, env.BITGET_DEMO_TRADING === "true"); }
     catch (e) {
       if (!(e instanceof BitgetError)) throw e;
       const bare = e.code.replace(/^bitget_/, "");
