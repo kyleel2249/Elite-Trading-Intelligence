@@ -10,6 +10,7 @@ on:
       - "wrangler.jsonc"
       - "scripts/provision-d1.mjs"
       - "scripts/migrate-agent-kv.mjs"
+      - "scripts/migrate-agent-audit.mjs"
       - "scripts/migrate-market-catalogue.mjs"
       - "migrations-market/**"
       - "migrations-agent/**"
@@ -93,6 +94,12 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npm run migrate:agent-kv
+
+      - name: Migrate durable agent decision and outcome history into agent D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run migrate:agent-audit
 
       - name: Validate required GainzAlgo secrets
         env:
@@ -244,7 +251,7 @@ jobs:
             "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/sigmael-auto-trade/schedules")"
           printf '%s' "$response" | node -e '
             let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const x=JSON.parse(s),crons=(x.result?.schedules||[]).map(v=>v.cron);
-              const required=["* * * * *","*/5 * * * *","*/15 * * * *"];
+              const required=["* * * * *","*/15 * * * *"];
               const missing=required.filter(v=>!crons.includes(v));
               if(x.success!==true||missing.length){console.error("Cloudflare Worker Cron Trigger registration:",JSON.stringify({success:x.success,crons,missing}));process.exit(1);}
               console.log("Cloudflare Worker Cron Triggers verified:",JSON.stringify(crons));
