@@ -56,6 +56,12 @@ test("full analysis yields 12 valid structured reports and never allows live exe
   if (r.decision.action !== "NO_TRADE") assert.equal(r.risk!.approved, true);
 });
 
+test("the council technical module uses the strategy assigned to the selected portfolio", () => {
+  const r = analyze({ market: market(candles(300, 0.001, 0.002)), integrity, account, strategy: "position", now: NOW });
+  const technical = r.reports.find((x) => x.agent === "technical")!;
+  assert.equal(technical.evidence.find((e) => e.label === "eti_v3_alpha_strategy")?.value, "position");
+});
+
 test("Commander never creates a last-close proposal without an aligned confirmed liquidity-FVG setup", () => {
   const r = analyze({ market: market(candles(300, 0.002, 0.004)), integrity, account, now: NOW });
   const technical = r.reports.find((x) => x.agent === "technical")!;
