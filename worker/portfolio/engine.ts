@@ -62,7 +62,7 @@ export function validateLevels(plan: PlaceInput["plan"], entry: number | null): 
 }
 
 export async function placeInternal(env: EngineEnv, deps: EngineDeps, inp: PlaceInput, now: number): Promise<PlaceResult> {
-  if (!isAllowedPortfolioSymbol(inp.symbol)) return { ok: false, status: 403, code: "portfolio_not_enabled", message: "Only Gold (XAUUSDT), GBP (GBPUSDUSDT) and EUR (EURUSDUSDT) portfolios are enabled." };
+  if (!isAllowedPortfolioSymbol(inp.symbol) && inp.side !== "sell") return { ok: false, status: 403, code: "portfolio_not_enabled", message: "New entries are restricted to Gold (XAUUSDT), GBP (GBPUSDUSDT) and EUR (EURUSDUSDT). Existing paper holdings may only be sold to close." };
   const st = await ensureInit(env, now), cfg = paperConfig(env), orderId = "paper-" + inp.clientOrderId, venue = "eti_paper";
   const { ledger: L0 } = await st.ledger();
   if (L0.orders[orderId]) return { ok: false, status: 409, code: "duplicate_client_order_id", message: "This clientOrderId was already used." };
