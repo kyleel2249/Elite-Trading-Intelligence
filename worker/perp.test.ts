@@ -12,7 +12,7 @@ const mkEnv = (x: any = {}) => ({ ETI_PORTFOLIO_DB: sqliteD1(), ETI_EXECUTION_LO
 const init: PerpEvent = { id: "e0i", at: 1, t: "init", startingBalance: 1000, currency: "USDT", mmr: 0.005 };
 let n = 0;
 const order = (side: "buy" | "sell", qty: number, price: number, o: any = {}): PerpEvent[] => { const id = "o" + (++n), at = o.at ?? 10 + n; return [
-  { id: "e1s-" + id, at, t: "submitted", orderId: id, clientOrderId: id, symbol: o.symbol ?? "BTCUSDT", side, type: "market", qty, reduceOnly: !!o.reduceOnly, leverage: o.leverage ?? 10, venue: "v" },
+  { id: "e1s-" + id, at, t: "submitted", orderId: id, clientOrderId: id, symbol: o.symbol ?? "XAUUSDT", side, type: "market", qty, reduceOnly: !!o.reduceOnly, leverage: o.leverage ?? 10, venue: "v" },
   { id: "e3f-" + id, at, t: "fill", orderId: id, fillId: "1", qty: o.fillQty ?? qty, price, fee: o.fee === undefined ? 0 : o.fee, verified: true, origin: o.origin ?? "internal_sim" }]; };
 
 test("liquidation price formula (isolated, 10x long/short, maintenance 0.5%)", () => {
@@ -21,7 +21,7 @@ test("liquidation price formula (isolated, 10x long/short, maintenance 0.5%)", (
 });
 test("ledger: long profit, short profit, fees, margin and wallet accounting", () => {
   let L = fold("perp_paper", [init, ...order("buy", 2, 100, { fee: 0.1 })]);
-  assert.equal(L.cash, 999.9); assert.equal(L.positions.BTCUSDT.margin, 20); const pr = present(L, { BTCUSDT: 105 }, 1e6);
+  assert.equal(L.cash, 999.9); assert.equal(L.positions.XAUUSDT.margin, 20); const pr = present(L, { XAUUSDT: 105 }, 1e6);
   assert.equal(pr.positions[0].unrealized, 10); assert.equal(pr.positions[0].roePct, 50); assert.equal(pr.balances.available, 979.9); assert.equal(pr.balances.equity, 1009.9);
   L = fold("perp_paper", [init, ...order("buy", 2, 100, { fee: 0.1 }), ...order("sell", 2, 110, { fee: 0.1, reduceOnly: true })]);
   assert.equal(Object.keys(L.positions).length, 0); assert.equal(L.closed[0].gross, 20); assert.ok(Math.abs(L.closed[0].net - 19.8) < 1e-9); assert.ok(Math.abs(L.cash! - 1019.8) < 1e-9); assert.equal(L.closed[0].result, "win");
@@ -30,20 +30,20 @@ test("ledger: long profit, short profit, fees, margin and wallet accounting", ()
 });
 test("ledger: partial reduce releases margin proportionally; add-to-position averages; flip realises then reopens", () => {
   let L = fold("perp_paper", [init, ...order("buy", 2, 100), ...order("sell", 1, 110, { reduceOnly: true })]);
-  assert.equal(L.positions.BTCUSDT.qty, 1); assert.equal(L.positions.BTCUSDT.margin, 10); assert.equal(L.cash, 1010);
-  L = fold("perp_paper", [init, ...order("buy", 1, 100), ...order("buy", 1, 120)]); assert.equal(L.positions.BTCUSDT.avgEntry, 110); assert.equal(L.positions.BTCUSDT.margin, 22);
+  assert.equal(L.positions.XAUUSDT.qty, 1); assert.equal(L.positions.XAUUSDT.margin, 10); assert.equal(L.cash, 1010);
+  L = fold("perp_paper", [init, ...order("buy", 1, 100), ...order("buy", 1, 120)]); assert.equal(L.positions.XAUUSDT.avgEntry, 110); assert.equal(L.positions.XAUUSDT.margin, 22);
   L = fold("perp_paper", [init, ...order("buy", 1, 100), ...order("sell", 3, 110, { leverage: 5, fee: 0.3 })]);
-  assert.equal(L.closed.length, 1); assert.equal(L.positions.BTCUSDT.side, "short"); assert.equal(L.positions.BTCUSDT.qty, 2); assert.equal(L.positions.BTCUSDT.leverage, 5);
-  assert.ok(Math.abs(L.positions.BTCUSDT.fees - 0.2) < 1e-9 && Math.abs(L.closed[0].fees - 0.1) < 1e-9); assert.ok(Math.abs(L.cash! - (1000 + 10 - 0.3)) < 1e-9);
+  assert.equal(L.closed.length, 1); assert.equal(L.positions.XAUUSDT.side, "short"); assert.equal(L.positions.XAUUSDT.qty, 2); assert.equal(L.positions.XAUUSDT.leverage, 5);
+  assert.ok(Math.abs(L.positions.XAUUSDT.fees - 0.2) < 1e-9 && Math.abs(L.closed[0].fees - 0.1) < 1e-9); assert.ok(Math.abs(L.cash! - (1000 + 10 - 0.3)) < 1e-9);
 });
 test("ledger: reduce-only never flips or opens; over-fills, duplicates and bad fills are flagged and ignored; unknown fees stay unknown", () => {
   const a = order("buy", 1, 100), b = order("sell", 5, 110, { reduceOnly: true });
   let L = fold("perp_paper", [init, ...a, ...b]); assert.equal(L.closed.length, 1); assert.equal(Object.keys(L.positions).length, 0); assert.ok(L.anomalies.some(x => x.kind === "reduce_only_clamped") || L.anomalies.some(x => x.kind === "overfill"));
   L = fold("perp_paper", [init, ...order("sell", 1, 100, { reduceOnly: true })]); assert.equal(Object.keys(L.positions).length, 0); assert.ok(L.anomalies.some(x => x.kind === "reduce_only_without_position")); assert.equal(L.cash, 1000);
-  const dup = order("buy", 1, 100); L = fold("perp_paper", [init, ...dup, { ...dup[1], id: "other" }]); assert.equal(L.positions.BTCUSDT.qty, 1); assert.ok(L.anomalies.some(x => x.kind === "duplicate_fill"));
+  const dup = order("buy", 1, 100); L = fold("perp_paper", [init, ...dup, { ...dup[1], id: "other" }]); assert.equal(L.positions.XAUUSDT.qty, 1); assert.ok(L.anomalies.some(x => x.kind === "duplicate_fill"));
   L = fold("perp_paper", [init, ...order("buy", 1, -5)]); assert.ok(L.anomalies.some(x => x.kind === "invalid_fill"));
   L = fold("perp_paper", [init, ...order("buy", 1, 100, { fee: null })]); assert.equal(L.unknownFees, 1); assert.equal(L.fees, 0);
-  L = fold("perp_paper", [init, ...order("buy", 1, 100, { fillQty: 3 })]); assert.equal(L.positions.BTCUSDT.qty, 1);
+  L = fold("perp_paper", [init, ...order("buy", 1, 100, { fillQty: 3 })]); assert.equal(L.positions.XAUUSDT.qty, 1);
 });
 test("ledger: liquidation fill closes the position and is marked liquidated", () => {
   const L = fold("perp_paper", [init, ...order("buy", 1, 100), ...order("sell", 1, 90.5, { reduceOnly: true, origin: "liquidation" })]);
@@ -53,11 +53,11 @@ test("ledger: liquidation fill closes the position and is marked liquidated", ()
 // ---------- paper engine ----------
 const bar = (t: number, o: number, h: number, l: number, c: number) => [t, o, h, l, c, 1] as any;
 function deps(price: number, bars: any[] = [], now = T0) { return { now: () => now, priceOf: async () => price, barsOf: async () => bars }; }
-const inp = (o: any = {}) => ({ clientOrderId: "c" + (++n), symbol: "BTCUSDT", side: "buy" as const, type: "market" as const, qty: 1, leverage: 10, reduceOnly: false, ...o });
+const inp = (o: any = {}) => ({ clientOrderId: "c" + (++n), symbol: "XAUUSDT", side: "buy" as const, type: "market" as const, qty: 1, leverage: 10, reduceOnly: false, ...o });
 
 test("paper: market long fills at price+slippage with taker fee, margin reserved, estimate matches", async () => {
   const env = mkEnv(), cfg = perpConfig(env), r = await placePaper(env, deps(100), inp({ qty: 5 }), T0); assert.equal(r.ok, true);
-  if (!r.ok) return; assert.equal(r.filledNow, true); const L = (await perpLedger(perpStore(env, "perp_paper"), "perp_paper")).ledger, p = L.positions.BTCUSDT;
+  if (!r.ok) return; assert.equal(r.filledNow, true); const L = (await perpLedger(perpStore(env, "perp_paper"), "perp_paper")).ledger, p = L.positions.XAUUSDT;
   assert.ok(Math.abs(p.avgEntry - 100.05) < 1e-9); assert.equal(p.leverage, 10); assert.ok(Math.abs(p.margin - 5 * 100.05 / 10) < 1e-9); assert.ok(Math.abs(L.fees - 5 * 100.05 * cfg.takerBps / 1e4) < 1e-9);
   assert.ok(Math.abs(r.estimate.liqPrice! - liqPriceOf("long", 100.05, 5, p.margin, L.mmr)) < 1e-9);
 });
@@ -77,7 +77,7 @@ test("paper: limit rests, fills as maker only when a bar trades through it, neve
   assert.equal(r.ok && r.filledNow, false); const id = r.order.orderId;
   const before = [bar(t - 120_000, 96, 97, 90, 96)]; assert.equal((await matchPaper(env, deps(100, before, t + 120_000), t + 120_000)).fills, 0);
   const touch = [bar(t + 60_000, 99, 100, 94, 96)]; const m = await matchPaper(env, deps(96, touch, t + 180_000), t + 180_000); assert.equal(m.fills, 1);
-  const L = (await perpLedger(perpStore(env, "perp_paper"), "perp_paper")).ledger; assert.equal(L.orders[id].status, "filled"); assert.equal(L.positions.BTCUSDT.avgEntry, 95); assert.ok(Math.abs(L.fees - 2 * 95 * 2 / 1e4) < 1e-9); // maker fee
+  const L = (await perpLedger(perpStore(env, "perp_paper"), "perp_paper")).ledger; assert.equal(L.orders[id].status, "filled"); assert.equal(L.positions.XAUUSDT.avgEntry, 95); assert.ok(Math.abs(L.fees - 2 * 95 * 2 / 1e4) < 1e-9); // maker fee
   assert.equal((await matchPaper(env, deps(96, touch, t + 240_000), t + 240_000)).fills, 0); // each bar considered once
 });
 test("paper: stop-market triggers on touch with slippage, gaps fill at the open, and a stop beats a limit in the same bar", async () => {
@@ -92,7 +92,7 @@ test("paper: stop-market triggers on touch with slippage, gaps fill at the open,
 });
 test("paper: a short is liquidated when a bar reaches its liquidation price, before stops and limits", async () => {
   const env = mkEnv(), t = T0; const r: any = await placePaper(env, deps(100), inp({ side: "sell", qty: 5, leverage: 10 }), t); assert.equal(r.ok, true);
-  const liq = (await perpLedger(perpStore(env, "perp_paper"), "perp_paper")).ledger.positions.BTCUSDT.liqPrice; assert.ok(liq > 100 && liq < 112);
+  const liq = (await perpLedger(perpStore(env, "perp_paper"), "perp_paper")).ledger.positions.XAUUSDT.liqPrice; assert.ok(liq > 100 && liq < 112);
   const stop: any = await placePaper(env, deps(100), inp({ side: "buy", type: "stop", stopPrice: 105, qty: 5, reduceOnly: true }), t);
   const m = await matchPaper(env, deps(130, [bar(t + 60_000, 100, liq + 5, 99, 120)], t + 180_000), t + 180_000); assert.equal(m.liquidations, 1);
   const L = (await perpLedger(perpStore(env, "perp_paper"), "perp_paper")).ledger; assert.equal(L.closed[0].liquidated, true); assert.equal(L.orders[stop.order.orderId].status, "cancelled"); assert.equal(Object.keys(L.positions).length, 0);
@@ -118,26 +118,26 @@ test("routes: auth, scope isolation, preview, order, close, cancel, state", asyn
   assert.equal((await call(env, "/api/perp/state", undefined, { headers: { authorization: "" } })).r.status, 401);
   assert.equal((await call(env, "/api/perp/config")).b.maxLeverage, 50);
   const pv = await call(env, "/api/perp/preview", { environment: "perp_paper", symbol: "btcusdt", side: "sell", type: "market", quantity: 2, leverage: 10 }); assert.equal(pv.r.status, 200); assert.equal(pv.b.order.direction, "short"); assert.ok(pv.b.estimate.liqPrice > 100);
-  assert.equal((await call(env, "/api/perp/order", { environment: "perp_paper", symbol: "BTCUSDT", side: "sell", type: "market", quantity: 2, leverage: 10 })).r.status, 200);
+  assert.equal((await call(env, "/api/perp/order", { environment: "perp_paper", symbol: "XAUUSDT", side: "sell", type: "market", quantity: 2, leverage: 10 })).r.status, 200);
   const st = await call(env, "/api/perp/state?environment=perp_paper", undefined, { d: deps(95) }); assert.equal(st.b.positions[0].side, "short"); assert.ok(st.b.positions[0].unrealized > 0); assert.equal(st.b.simulated, true); assert.equal(st.b.config.marginMode, "isolated");
-  const bad = await call(env, "/api/perp/order", { environment: "perp_paper", symbol: "BTCUSDT", side: "sell", type: "market", quantity: 9999, leverage: 10 }); assert.equal(bad.r.status, 422); assert.equal(bad.b.error, "insufficient_margin"); assert.ok(bad.b.estimate);
-  const cl = await call(env, "/api/perp/close", { environment: "perp_paper", symbol: "BTCUSDT" }); assert.equal(cl.r.status, 200); assert.equal((await call(env, "/api/perp/state?environment=perp_paper")).b.positions.length, 0);
-  assert.equal((await call(env, "/api/perp/close", { environment: "perp_paper", symbol: "BTCUSDT" })).r.status, 409);
-  const lim = await call(env, "/api/perp/order", { environment: "perp_paper", symbol: "BTCUSDT", side: "buy", type: "limit", quantity: 1, limitPrice: 80, leverage: 3 }); assert.equal(lim.b.filledNow, false);
+  const bad = await call(env, "/api/perp/order", { environment: "perp_paper", symbol: "XAUUSDT", side: "sell", type: "market", quantity: 9999, leverage: 10 }); assert.equal(bad.r.status, 422); assert.equal(bad.b.error, "insufficient_margin"); assert.ok(bad.b.estimate);
+  const cl = await call(env, "/api/perp/close", { environment: "perp_paper", symbol: "XAUUSDT" }); assert.equal(cl.r.status, 200); assert.equal((await call(env, "/api/perp/state?environment=perp_paper")).b.positions.length, 0);
+  assert.equal((await call(env, "/api/perp/close", { environment: "perp_paper", symbol: "XAUUSDT" })).r.status, 409);
+  const lim = await call(env, "/api/perp/order", { environment: "perp_paper", symbol: "XAUUSDT", side: "buy", type: "limit", quantity: 1, limitPrice: 80, leverage: 3 }); assert.equal(lim.b.filledNow, false);
   assert.equal((await call(env, "/api/perp/cancel", { environment: "perp_paper", orderId: lim.b.order.orderId })).r.status, 200);
-  assert.equal((await call(env, "/api/perp/order", { environment: "live", symbol: "BTCUSDT", side: "buy", type: "market", quantity: 1 })).b.order.venue, "eti_paper_futures"); // no live environment exists
+  assert.equal((await call(env, "/api/perp/order", { environment: "live", symbol: "XAUUSDT", side: "buy", type: "market", quantity: 1 })).b.order.venue, "eti_paper_futures"); // no live environment exists
 });
 test("routes: kill switch blocks new exposure but not reduce-only; sessions are scoped per environment", async () => {
   const env = mkEnv({ ETI_KILL_SWITCH: "true" });
-  assert.equal((await call(env, "/api/perp/order", { environment: "perp_paper", symbol: "BTCUSDT", side: "buy", type: "market", quantity: 1, leverage: 5 })).r.status, 423);
-  const ok = mkEnv(); await call(ok, "/api/perp/order", { environment: "perp_paper", symbol: "BTCUSDT", side: "buy", type: "market", quantity: 1, leverage: 5 });
-  const ks = { ...ok, ETI_KILL_SWITCH: "true" }; assert.equal((await call(ks, "/api/perp/close", { environment: "perp_paper", symbol: "BTCUSDT" })).r.status, 200);
+  assert.equal((await call(env, "/api/perp/order", { environment: "perp_paper", symbol: "XAUUSDT", side: "buy", type: "market", quantity: 1, leverage: 5 })).r.status, 423);
+  const ok = mkEnv(); await call(ok, "/api/perp/order", { environment: "perp_paper", symbol: "XAUUSDT", side: "buy", type: "market", quantity: 1, leverage: 5 });
+  const ks = { ...ok, ETI_KILL_SWITCH: "true" }; assert.equal((await call(ks, "/api/perp/close", { environment: "perp_paper", symbol: "XAUUSDT" })).r.status, 200);
   const cookie = await (async () => { const { authenticate } = await import("./auth/session.ts"); void authenticate; return null; })(); void cookie;
   assert.equal((await call(mkEnv({ ETI_PORTFOLIO_DB: undefined, ETI_EXECUTION_LOG: undefined }), "/api/perp/state")).r.status, 503);
 });
 test("routes: the testnet environment reports missing credentials instead of simulating", async () => {
   const env = mkEnv(), s = await call(env, "/api/perp/state?environment=perp_testnet"); assert.equal(s.b.needsCredentials, true); assert.equal(s.b.positions, undefined);
-  const o = await call(env, "/api/perp/order", { environment: "perp_testnet", symbol: "BTCUSDT", side: "buy", type: "market", quantity: 1, leverage: 5 }); assert.equal(o.r.status, 503); assert.equal(o.b.error, "credentials_missing");
+  const o = await call(env, "/api/perp/order", { environment: "perp_testnet", symbol: "XAUUSDT", side: "buy", type: "market", quantity: 1, leverage: 5 }); assert.equal(o.r.status, 503); assert.equal(o.b.error, "credentials_missing");
 });
 
 // ---------- testnet (mocked exchange) ----------
@@ -164,7 +164,7 @@ function mockExchange(opts: any = {}) {
   return { f, calls, trades, orders };
 }
 const tenv = () => mkEnv({ BINANCE_FUTURES_API_KEY: "tk", BINANCE_FUTURES_SECRET_KEY: "ts" });
-const tin = (o: any = {}) => ({ clientOrderId: "t" + (++n), symbol: "BTCUSDT", side: "buy" as const, type: "market" as const, qty: 0.01, leverage: 5, reduceOnly: false, ...o });
+const tin = (o: any = {}) => ({ clientOrderId: "t" + (++n), symbol: "XAUUSDT", side: "buy" as const, type: "market" as const, qty: 0.01, leverage: 5, reduceOnly: false, ...o });
 
 test("testnet: signed requests, isolated margin + leverage set first, fills recorded only from userTrades, never doubled", async () => {
   const env = tenv(), ex = mockExchange(), d = { now: () => T0, fetchImpl: ex.f }; const r: any = await placeTestnet(env, d, tin(), T0);
@@ -172,8 +172,8 @@ test("testnet: signed requests, isolated margin + leverage set first, fills reco
   assert.deepEqual(ex.calls.map(c => c.path).slice(0, 3), ["/fapi/v1/marginType", "/fapi/v1/leverage", "/fapi/v1/order"]);
   for (const c of ex.calls) { assert.equal(c.key, "tk"); assert.match(c.q.get("signature")!, /^[0-9a-f]{64}$/); assert.equal(c.q.get("recvWindow"), "5000"); }
   const ord = ex.calls[2].q; assert.equal(ord.get("side"), "BUY"); assert.equal(ord.get("type"), "MARKET"); assert.equal(ord.get("quantity"), "0.01"); assert.equal(ord.get("reduceOnly"), null);
-  const st = perpStore(env, "perp_testnet"), L = (await perpLedger(st, "perp_testnet")).ledger; assert.ok(Math.abs(L.positions.BTCUSDT.avgEntry - 100.5) < 1e-9); assert.equal(L.fees, 0.05); assert.equal(L.fills[0].verified, true); assert.equal(L.fills[0].origin, "exchange_testnet");
-  const s = await syncTestnet(env, d, T0 + 1000); assert.equal(s.fills, 0); const L2 = (await perpLedger(st, "perp_testnet")).ledger; assert.equal(L2.fills.length, 1); assert.equal(L2.positions.BTCUSDT.qty, 0.01);
+  const st = perpStore(env, "perp_testnet"), L = (await perpLedger(st, "perp_testnet")).ledger; assert.ok(Math.abs(L.positions.XAUUSDT.avgEntry - 100.5) < 1e-9); assert.equal(L.fees, 0.05); assert.equal(L.fills[0].verified, true); assert.equal(L.fills[0].origin, "exchange_testnet");
+  const s = await syncTestnet(env, d, T0 + 1000); assert.equal(s.fills, 0); const L2 = (await perpLedger(st, "perp_testnet")).ledger; assert.equal(L2.fills.length, 1); assert.equal(L2.positions.XAUUSDT.qty, 0.01);
 });
 test("testnet: nothing is invented when the exchange says nothing; unknown fee asset stays unknown; sync later fills once", async () => {
   const env = tenv(), ex = mockExchange({ noTrades: true }), d = { now: () => T0, fetchImpl: ex.f }; const r: any = await placeTestnet(env, d, tin(), T0);
@@ -196,7 +196,7 @@ test("testnet: stop orders and missing keys are refused up front; margin-type 'n
   const ro = mockExchange(); await placeTestnet(tenv(), { fetchImpl: ro.f }, tin({ reduceOnly: true, side: "sell" }), T0); assert.ok(!ro.calls.some(c => c.path === "/fapi/v1/leverage")); assert.equal(ro.calls.find(c => c.path === "/fapi/v1/order")!.q.get("reduceOnly"), "true");
 });
 test("testnet: reconcile reports differences, state shows the exchange wallet, cron cycles both environments", async () => {
-  const env = tenv(), ex = mockExchange({ positions: [{ symbol: "BTCUSDT", positionAmt: "0.5" }] }), d = { now: () => T0, fetchImpl: ex.f, priceOf: async () => 101 }; await placeTestnet(env, d, tin(), T0);
+  const env = tenv(), ex = mockExchange({ positions: [{ symbol: "XAUUSDT", positionAmt: "0.5" }] }), d = { now: () => T0, fetchImpl: ex.f, priceOf: async () => 101 }; await placeTestnet(env, d, tin(), T0);
   const rec = await reconcileTestnet(env, d, T0); assert.equal(rec.ok, true); assert.match((rec as any).problems[0], /exchange 0.5 vs ETI ledger 0.01/);
   const s: any = await buildPerpState(env, d, "perp_testnet", T0); assert.equal(s.balances.wallet, 5000); assert.equal(s.balances.available, 4800); assert.equal(s.balanceSource, "exchange"); assert.equal(s.balances.starting, null); assert.ok(s.positions[0].unrealized > 0);
   const cyc: any = await runPerpCycle(env, { now: () => T0, fetchImpl: ex.f, priceOf: async () => 101, barsOf: async () => [] }); assert.ok("perp_paper" in cyc && "perp_testnet" in cyc);
