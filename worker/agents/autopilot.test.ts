@@ -217,7 +217,7 @@ test("autopilot records council abstention diagnostics and skips downstream gate
   const result = await runAgentAutopilotCycle(env, app, 2_550_000);
   assert.equal(result.submitted, 0);
   assert.deepEqual(calls, ["/api/agents/analyze", "/api/agents/analyze", "/api/agents/analyze"], "no FVG/Omnisignal requests should follow council NO_TRADE results");
-  assert.equal(result.outcomes[0].reason, "agent_council_or_risk_gate_not_met");
+  assert.equal(result.outcomes[0].reason, "omnisignal_strategy_consensus_not_met");
   assert.equal(result.outcomes[0].councilDiagnostics.deliberation.direction, "short");
   assert.equal(result.outcomes[0].councilDiagnostics.proposalAvailable, false);
   assert.match(result.outcomes[0].councilDiagnostics.rationale[0], /ATR unavailable/);
