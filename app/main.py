@@ -161,8 +161,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Elite Trading Intelligence",
-    description="ETI — Research, intelligence, risk-gated paper & live trading",
+    title="Sigmael Auto Trade",
+    description="Deterministic, LLM-free trading for Gold, GBP and EUR with six assigned directional agents.",
     version=__version__,
     lifespan=lifespan,
 )
