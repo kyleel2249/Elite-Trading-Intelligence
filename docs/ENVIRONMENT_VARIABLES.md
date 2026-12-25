@@ -200,3 +200,21 @@ No variable is public to the browser. Real values must never be committed; the P
 | `ETI_PUBLIC_MAX_NOTIONAL_USDT` | config | Largest public live order, default 100. |
 | `ETI_PUBLIC_MAX_LEVERAGE` | config | Highest public futures leverage, default 3. |
 | `ETI_PUBLIC_MAX_LIVE_ORDERS_PER_DAY` | config | Public live orders per UTC day, default 20. |
+
+
+## Retired compatibility keys
+
+These names may still exist in older Worker deployments or type declarations. They are ignored by the active scheduler and cannot expand the three-portfolio trading universe.
+
+| Variable | Status | Behaviour |
+|---|---|---|
+| `ETI_UNIVERSE_ENABLED` | retired | Broad-universe scanning is not scheduled or used for trading. |
+| `ETI_UNIVERSE_MIN_QUOTE_VOLUME` | retired | Ignored; no broad-universe volume filter runs. |
+| `ETI_UNIVERSE_MAX_SYMBOLS` | retired | Ignored; the tradable universe is fixed at three contracts. |
+| `ETI_UNIVERSE_BATCH` | retired | Ignored; no universe batch scanner runs. |
+| `ETI_UNIVERSE_MAX_SPREAD_BPS` | retired | Ignored; active contracts use their own exchange execution filters. |
+| `ETI_PAPER_SYMBOLS` | retired | Generic autonomous paper trading is disabled. |
+| `ETI_PAPER_AUTOEXECUTE` | retired | Ignored; generic paper auto-execution is disabled. |
+| `ETI_PAPER_STRATEGY` | retired | Ignored; strategies are fixed per portfolio. |
+| `ETI_BITGET_MARGIN_SYMBOLS` | legacy | Does not add margin instruments to the trading universe. |
+| `ETI_AGENT_AUTOPILOT_SYMBOLS` | legacy | Ignored; only XAUUSDT, GBPUSDUSDT and EURUSDUSDT are evaluated. |
