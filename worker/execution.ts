@@ -240,7 +240,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
   const auth = await authenticate(req, env, now);
   if (!auth.master && auth.scopes.size === 0) return reply({ error: "unauthorized", message: "No valid ETI session or execution token. Open the dashboard to start an automatic session." }, 401);
   if (url.pathname === "/api/orders/live") {
-    if (!auth.agent && !auth.open && !isOperator(auth)) return reply({ error: "live_requires_operator", message: "Live orders come from the Worker's agents, or from an administrator signed in with MFA (or a master API token). Paper and testnet sessions cannot place real-money orders." }, 403);
+    if (!auth.agent && !auth.open && !isOperator(auth) && !auth.master) return reply({ error: "live_requires_operator", broker_contacted: false, message: "Live orders come from the Worker's agents, or from an administrator signed in with MFA (or a master API token). Paper and testnet sessions cannot place real-money orders." }, 403);
     let liveBody: any;
     try { liveBody = await req.json(); } catch { return reply({ error: "invalid_json" }, 400); }
     const liveSymbol = typeof liveBody?.symbol === "string" ? liveBody.symbol.toUpperCase() : "";
