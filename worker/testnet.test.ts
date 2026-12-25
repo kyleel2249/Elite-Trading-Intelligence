@@ -25,7 +25,7 @@ function world(drift = 0.25, acct: any = { environment: "paper", halted: false }
 const kv = () => { const m = new Map<string, string>(); return { get: async (k: string) => m.get(k) ?? null, put: async (k: string, v: string) => { m.set(k, v); }, list: async (o: { prefix: string }) => ({ keys: [...m.keys()].filter((k) => k.startsWith(o.prefix)).sort().map((name) => ({ name })), list_complete: true }) }; };
 const envOf = (o: any = {}) => ({ ETI_EXECUTION_TOKEN: TOKEN, ETI_EXECUTION_API_URL: "https://api.test/", ETI_EXECUTION_API_TOKEN: "gate", ETI_EXECUTION_LOG: kv(), ETI_ROUND_TRIP_COST_BPS: "0", ...o }) as any;
 const req = (body: unknown, o: { token?: string | null; method?: string } = {}) => new Request("https://eti.test/api/omnisignal/execute", { method: o.method ?? "POST", headers: { "content-type": "application/json", ...(o.token === null ? {} : { authorization: "Bearer " + (o.token ?? TOKEN) }) }, body: body === undefined || (o.method ?? "POST") === "GET" ? undefined : JSON.stringify(body) });
-const good = { symbol: "BTCUSDT", strategy: "intraday", accountId: "acct1", riskUsd: 50, maxNotionalUsd: 5000 };
+const good = { symbol: "XAUUSDT", strategy: "intraday", accountId: "acct1", riskUsd: 50, maxNotionalUsd: 5000 };
 const realFetch = globalThis.fetch; test.afterEach(() => { globalThis.fetch = realFetch; });
 const run = (r: Request, env: any, w: ReturnType<typeof world>) => { globalThis.fetch = w.fetchImpl; return handleTestnetExecute(r, env, { fetchImpl: w.fetchImpl, now: () => NOW }); };
 const j = async (r: Response) => r.json() as Promise<any>;
@@ -66,7 +66,7 @@ test("a BUY plan is sized, carries stop and 40/30/30 targets, and is submitted i
   assert.deepEqual(body.take_profits.map((t: any) => t.fraction), [0.4, 0.3, 0.3]);
   assert.ok(body.take_profits[0].price > body.limit_price && body.take_profits[0].price < body.take_profits[2].price);
   assert.ok(body.qty * body.limit_price <= 5000 + 1e-6, "notional cap respected"); assert.ok(body.qty * (body.limit_price - body.stop_loss) <= 50 * 1.01, "risk cap respected");
-  assert.match(body.signal_id, /^omni-BTCUSDT-intraday-/); assert.match(body.thesis, /uncalibrated/);
+  assert.match(body.signal_id, /^omni-XAUUSDT-intraday-/); assert.match(body.thesis, /uncalibrated/);
   assert.equal(b.calibration.status, "uncalibrated");
 });
 test("non-BUY decisions and spot-short plans are never submitted", async () => {
