@@ -26,6 +26,7 @@ import { withAgents } from "./agents/route.ts";
 import { scheduleAgentAutopilot } from "./agents/autopilot.ts";
 import { withFutures } from "./agents/futures-route.ts";
 import { withCommand } from "./command/route.ts";
+import { scheduledAutopilotEnv } from "./trade-desk/control.ts";
 import { withPrecision } from "./precision/route.ts";
 import { withGainz } from "./gainz/route.ts";
 
@@ -154,7 +155,7 @@ export default {
           }
 
     // Run the six portfolio-bound agents on the one-minute and fifteen-minute schedules.
-    scheduleAgentAutopilot(event.cron, env, app, ctx);
+    scheduleAgentAutopilot(event.cron, await scheduledAutopilotEnv(env), app, ctx);
     if (event.cron === MONITOR_CRON) {
       ctx.waitUntil(runFuturesMonitor(env).catch(() => undefined));
       ctx.waitUntil(runJournalCycle(env).then(() => undefined, () => undefined)); // journal backfill (throttled inside) and prediction evaluation
