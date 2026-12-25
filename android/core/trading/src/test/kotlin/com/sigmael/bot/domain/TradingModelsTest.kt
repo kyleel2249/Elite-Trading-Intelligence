@@ -32,6 +32,17 @@ class TradingModelsTest {
     }
 
     @Test
+    fun nativeTradingUniverseContainsOnlyGoldGbpAndEur() {
+        assertTrue(TradeRules.isAllowedPortfolioSymbol("XAUUSDT"))
+        assertTrue(TradeRules.isAllowedPortfolioSymbol("GBPUSDUSDT"))
+        assertTrue(TradeRules.isAllowedPortfolioSymbol("EURUSDUSDT"))
+        assertTrue(TradeRules.isAllowedPortfolioSymbol(" xauusdt "))
+        assertFalse(TradeRules.isAllowedPortfolioSymbol("BTCUSDT"))
+        assertFalse(TradeRules.isAllowedPortfolioSymbol("SOLUSDT"))
+        assertFalse(TradeRules.isAllowedPortfolioSymbol("USDJPYUSDT"))
+    }
+
+    @Test
     fun agentConfidenceMustBeFiniteAndWithinUnitInterval() {
         assertTrue(AgentVote("atlas", "analyst", TradeDirection.LONG, 0.72, "confluence", 1L).hasValidConfidence())
         assertFalse(AgentVote("atlas", "analyst", TradeDirection.LONG, 1.2, "invalid", 1L).hasValidConfidence())
