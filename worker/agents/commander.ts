@@ -72,7 +72,7 @@ export function finalize(a: { id: string; deliberation: Deliberation; proposal: 
   }
   if (d.abstaining.length) rationale.push("Abstaining (no data, not counted as neutral): " + d.abstaining.map((x) => x.agent).join(", ") + ".");
   if (a.securitySeverity !== "none") rationale.push("Fraud & Security Analyst severity: " + a.securitySeverity + ".");
-  const notes = ["Confidence is a heuristic consensus score, not a probability of profit.", "Spot markets cannot be shorted: SELL means exit/avoid longs and is only executable against an existing position.", "Live execution is not available through the agent system."];
+  const notes = ["Confidence is a heuristic consensus score, not a probability of profit.", "Spot markets cannot be shorted: SELL means exit/avoid longs and is only executable against an existing position.", "Live execution is restricted to the assigned portfolio trader, Bitget USDT futures, and the authenticated execution gateway."];
   return {
     schema: "eti.decision/1", id: a.id, action, confidence: action === "NO_TRADE" ? 0 : d.confidence,
     consensus: { direction: d.direction, agreement: d.agreement, coverage: d.coverage, participating: d.participating, abstaining: d.abstaining, weights: d.weights },
