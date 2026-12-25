@@ -6,10 +6,10 @@ export interface PlanLimits {
   plan: Plan; defaultDetail: "lite" | "full"; allowFullDetail: boolean;
   /** Most recent candles analysed per timeframe. */ maxCandles: number;
   calibrateAllowed: boolean; calibrateMaxSamples: number;
-  maxNewsItems: number; form4Max: number; aiMaxItems: number; subrequestBudget: number;
+  maxNewsItems: number; form4Max: number; subrequestBudget: number;
 }
-export const FREE_LIMITS: PlanLimits = { plan: "free", defaultDetail: "lite", allowFullDetail: false, maxCandles: 160, calibrateAllowed: false, calibrateMaxSamples: 0, maxNewsItems: 60, form4Max: 5, aiMaxItems: 8, subrequestBudget: 50 };
-export const PAID_LIMITS: PlanLimits = { plan: "paid", defaultDetail: "full", allowFullDetail: true, maxCandles: 250, calibrateAllowed: true, calibrateMaxSamples: 300, maxNewsItems: 500, form4Max: 8, aiMaxItems: 12, subrequestBudget: 1000 };
+export const FREE_LIMITS: PlanLimits = { plan: "free", defaultDetail: "lite", allowFullDetail: false, maxCandles: 160, calibrateAllowed: false, calibrateMaxSamples: 0, maxNewsItems: 60, form4Max: 5, subrequestBudget: 50 };
+export const PAID_LIMITS: PlanLimits = { plan: "paid", defaultDetail: "full", allowFullDetail: true, maxCandles: 250, calibrateAllowed: true, calibrateMaxSamples: 300, maxNewsItems: 500, form4Max: 8, subrequestBudget: 1000 };
 export interface PlanEnv { ETI_ANALYSIS_PLAN?: string; ETI_ANALYSIS_ALLOW_FULL?: string }
 export function planOf(env: PlanEnv): PlanLimits {
   const paid = String(env.ETI_ANALYSIS_PLAN ?? "free").toLowerCase() === "paid";
