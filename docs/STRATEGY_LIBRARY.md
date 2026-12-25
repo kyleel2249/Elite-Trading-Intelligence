@@ -1,6 +1,8 @@
-# Elite Strategy Intelligence
+# Strategy research library
 
-23 independent, configurable strategy modules in `app/strategies/`, a shared cost-aware backtester, and a validation layer. The library produces **research signals and evidence grades only**; it never places orders (`execution_eligible` is always `false`). Execution stays behind the in-process risk engine and the promotion authority.
+The research library contains 23 independent, configurable strategy modules in `app/strategies/`, a shared cost-aware backtester, and a validation layer. These modules produce research signals and evidence grades only; they are not autonomous trading agents and cannot place orders (`execution_eligible` is always `false`).
+
+**Production assignment is separate and fixed:** Gold (`XAUUSDT`) uses the Intraday strategy; GBP (`GBPUSDUSDT`) uses the Swing strategy; EUR (`EURUSDUSDT`) uses the Position strategy. Each portfolio has one long-only day trader and one short-only scalper, and both use that portfolio's assigned strategy. No other research strategy is selectable by the autonomous trading agents. Execution remains behind the deterministic Worker risk and security controls.
 
 ## Modules (specification order)
 
