@@ -12,6 +12,7 @@ const cards = AGENT_ROSTER.map((agent) => {
     <p>${assignment.role} · ${assignment.side} · ${assignment.interval}</p>
     <p>${assignment.portfolioLabel} · ${assignment.strategy}</p>
     <p>${agent.mandate}</p>
+    <p>${agent.responsibilities.join(" · ")}</p>
     <p>${agent.inputs.join(" · ")}</p>
   </article>`;
 }).join("");
