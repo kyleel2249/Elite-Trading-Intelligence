@@ -8,9 +8,6 @@
   },
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
-  "placement": {
-    "mode": "smart"
-  },
   "observability": {
     "enabled": true
   },
@@ -20,6 +17,12 @@
       "* * * * *"
     ]
   },
+  "services": [
+    {
+      "binding": "MARKET_DATA_GATEWAY",
+      "service": "sigmael-market-gateway"
+    }
+  ],
   "d1_databases": [
     {
       "binding": "ETI_PORTFOLIO_DB",
