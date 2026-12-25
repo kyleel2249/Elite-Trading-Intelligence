@@ -74,7 +74,10 @@ test("the agent pages allow the floor's own files", async () => {
   const csp = res.headers.get("content-security-policy") ?? "";
   assert.match(csp, /script-src 'self'/);
   assert.match(csp, /style-src 'self'/);
-  for (const path of ["/", "/agents", "/terminal", "/pro"]) assert.match(await (await entry.fetch(new Request("https://x.test" + path), env())).text(), /agent-floor\.js/);
+  for (const path of ["/", "/terminal", "/pro"]) assert.match(await (await entry.fetch(new Request("https://x.test" + path), env())).text(), /agent-floor\.js/);
+  const agentsPage = await (await entry.fetch(new Request("https://x.test/agents"), env())).text();
+  assert.match(agentsPage, /read-only roster/);
+  assert.doesNotMatch(agentsPage, /<script|<button|<input|api\/agents\/execute/i);
 });
 
 test("the agent floor script parses and is served", async () => {
