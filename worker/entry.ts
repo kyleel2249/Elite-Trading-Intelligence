@@ -51,16 +51,13 @@ async function autotrade(request: Request, env: any): Promise<Response> {
   if (!operator && !auth.scopes.has("paper")) return reply({ error: "unauthorized", message: "Open this page to start a demo session first." }, 401);
   if (!kv) return reply({ error: "storage_not_configured" }, 503);
   const body: any = await request.json().catch(() => null);
-  if (auth.open && !isOperator(auth)) {
-    const rl = await rateLimit(e, "autotrade:" + (auth.refs.paper || "anon"), 10, 600, Date.now());
-    if (!rl.ok) return reply({ error: "rate_limited", message: "Too many requests; wait a few minutes." }, 429);
-  }
   if (!operator) {
     // The saved switch is shared by everyone, so a demo session may not start live trading or override live agents.
     const current = await readControl(kv);
     const liveNow = current ? current.enabled && current.mode === "live" : e.ETI_AGENT_AUTOPILOT_ENABLED === "true" && e.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live";
     if (body?.mode === "live" || (body?.action !== "run" && liveNow)) return reply({ error: "live_requires_operator", message: liveNow ? "Agents are trading live. Changing that needs an administrator signed in with MFA. You can still run a demo cycle." : "Starting live agents needs an administrator signed in with MFA." }, 403);
-    const rl = await rateLimit(e, "autotrade:" + (auth.refs.paper || "anon"), 10, 600, Date.now());
+    // Counted once per request. Cycles have their own allowance so the phone's loop does not block Start and Stop.
+    const rl = await rateLimit(e, (body?.action === "run" ? "autorun:" : "autotrade:") + (auth.refs.paper || "anon"), body?.action === "run" ? 20 : 10, 600, Date.now());
     if (!rl.ok) return reply({ error: "rate_limited", message: "Too many requests; wait a few minutes." }, 429);
   }
   if (body?.action === "stop") {

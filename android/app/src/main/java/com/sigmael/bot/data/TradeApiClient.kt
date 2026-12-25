@@ -23,7 +23,7 @@ private const val BITGET = "https://api.bitget.com/api/v2/mix/market/"
 
 data class TradeNote(val id: String, val at: Long, val title: String, val body: String)
 
-data class AgentStatus(val text: String, val enabled: Boolean, val live: Boolean, val manual: Boolean = false)
+data class AgentStatus(val text: String, val enabled: Boolean, val live: Boolean, val manual: Boolean = false, val leverage: Int = 1, val marginMode: String = "isolated")
 
 /** Bitget's own leverage range for one contract. */
 data class LeverageRange(val min: Int, val max: Int)
@@ -252,17 +252,17 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
         val blockers = json.optJSONArray("liveBlockers") ?: JSONArray()
         val manual = json.optString("schedule") == "manual"
         val text = buildString {
-            append("Agents ").append(if (manual) "MANUAL" else if (enabled) "ON" else "OFF").append(" · ").append(if (live) "LIVE" else "PAPER")
+            append("Agents ").append(if (enabled) "ON" else "OFF").append(" · ").append(if (live) "LIVE" else "PAPER")
             if (control != null) {
                 val symbols = control.optJSONArray("symbols") ?: JSONArray()
                 append("\nPortfolios: ").append((0 until symbols.length()).joinToString(", ") { symbols.optString(it) })
                 append("\n").append(control.optInt("leverage", 1)).append("x ").append(control.optString("marginMode", "isolated"))
             } else append("\nFixed portfolios: Gold, GBP and EUR. Six agents trade these.")
-            if (manual) append("\nAgents trade only when you press Run agents now.")
+            if (manual) append("\nThis phone runs the agents after you press Start, until you press Stop.")
             if (blockers.length() > 0) append("\nLive blocked: ").append((0 until blockers.length()).joinToString(", ") { blockers.optString(it) })
             json.optJSONObject("last")?.let { append("\nLast ").append(describe(it)) }
         }
-        AgentStatus(text, enabled, live, manual)
+        AgentStatus(text, enabled, live, manual, control?.optInt("leverage", 1) ?: 1, control?.optString("marginMode", "isolated") ?: "isolated")
     }
 
     private fun agentBody(action: String, symbols: List<String>, styles: Collection<DeskStyle>) = JSONObject()
@@ -271,6 +271,20 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
         .put("styles", JSONArray(DeskStyle.entries.map { it.wire }))
         .put("leverage", leverage)
         .put("marginMode", marginMode)
+
+    /** One agent cycle for the styles that are due, using the settings saved at Start. */
+    suspend fun runCycle(status: AgentStatus, styles: Collection<DeskStyle>) = io("Agent cycle got no reply.") {
+        val body = JSONObject()
+            .put("action", "run")
+            .put("mode", if (status.live) DeskMode.LIVE.wire else DeskMode.DEMO.wire)
+            .put("symbols", JSONArray(TradeRules.PORTFOLIO_SYMBOLS))
+            .put("styles", JSONArray(styles.map { it.wire }))
+            .put("leverage", status.leverage)
+            .put("marginMode", status.marginMode)
+        if (status.live) body.put("confirm", "LIVE")
+        val reply = request("/api/autotrade", body, readTimeoutMs = 90_000)
+        if (!reply.ok) throw TradeException(reply.error())
+    }
 
     /** Sends the current selection to running agents. Never starts them or changes paper/live. */
     suspend fun sync(symbols: List<String>, styles: Collection<DeskStyle>) = io("Agents were not updated: network unavailable.") {
@@ -286,7 +300,7 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
             val reply = request("/api/autotrade", body, readTimeoutMs = 90_000)
             if (!reply.ok) throw TradeException(reply.error())
             when (action) {
-                "start" -> "Auto-trade is ON. The app keeps running in the background and agents trade only the selected pairs, when the council and risk checks approve."
+                "start" -> "Auto-trade is ON. Keep this phone online: it runs the agents until you press Stop."
                 "stop" -> "Auto-trade stopped. Open positions and resting orders are not closed."
                 else -> {
                     val results = reply.json.optJSONArray("results") ?: JSONArray()
