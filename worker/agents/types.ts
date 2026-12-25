@@ -1,16 +1,17 @@
 /**
- * ETI multi-agent contracts. Every agent emits schema-validated, structured data; nothing is free text only.
- * Confidence values are heuristic scores in [0,1], NOT probabilities of profit.
+ * Deterministic analysis-module contracts. These internal modules provide evidence to the six registered portfolio traders;
+ * they do not have independent order-submission authority. Confidence values are heuristic scores, not probabilities of profit.
  */
 import type { Depth, Kline } from "../market.ts";
 export type { Depth, Kline };
 
+/** Internal evidence-analysis roles only; executable trading identities are exclusively the six AGENT_ROSTER entries below. */
 export const AGENT_IDS = [
   "commander", "quant", "technical", "fundamental", "macro", "crypto",
   "news", "researcher", "risk", "execution", "auditor", "security",
 ] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
-/** Agents whose stance contributes to the directional consensus. Risk/Execution/Auditor/Security never vote on direction. */
+/** Analysis modules whose stance contributes to directional consensus. Risk/Execution/Auditor/Security never vote on direction. */
 export const DIRECTIONAL_AGENTS: AgentId[] = ["quant", "technical", "fundamental", "macro", "crypto", "news", "researcher"];
 
 export interface AgentProfile { id: string; number: number; name: string; mandate: string; inputs: string[]; externalDataRequired: string | null }
