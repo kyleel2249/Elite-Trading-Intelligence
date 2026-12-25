@@ -77,21 +77,16 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("trade_desk", Context.MODE_PRIVATE)
 
-    val pairs = mutableStateListOf<String>().apply {
-        val saved = prefs.getString("pairs", null)?.split(",")?.mapNotNull(TradeRules::normalizePair).orEmpty()
-        addAll(saved.ifEmpty { listOf("BTCUSDT", "ETHUSDT", "SOLUSDT") })
-    }
+    val pairs = mutableStateListOf<String>().apply { addAll(TradeRules.PORTFOLIO_SYMBOLS) }
     /** Forex contracts Bitget lists that are not selected by default. */
     val moreForex = mutableStateListOf<String>()
     var pairNote by mutableStateOf("")
         private set
     var active by mutableStateOf(prefs.getString("active", null)?.takeIf { it in pairs } ?: pairs.first())
         private set
-    var styles by mutableStateOf(
-        DeskStyle.entries.filter { it.wire in (prefs.getStringSet("styles", null) ?: setOf(DeskStyle.DAY_TRADING.wire)) }.toSet()
-    )
+    var styles by mutableStateOf(DeskStyle.entries.toSet())
         private set
-    var chartStyle by mutableStateOf(styles.firstOrNull() ?: DeskStyle.DAY_TRADING)
+    var chartStyle by mutableStateOf(DeskStyle.DAY_TRADING)
         private set
     var leverage by mutableStateOf(prefs.getInt("leverage", 1).coerceAtLeast(1))
         private set
@@ -127,7 +122,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
     init {
         api.leverage = leverage
         api.marginMode = marginMode
-        seed(TradeRules.FOREX_PERPETUALS)
+        prefs.edit().putString("pairs", TradeRules.PORTFOLIO_SYMBOLS.joinToString(",")).apply()
     }
 
     /** Adds each built-in forex pair once, so one the user removes stays removed. */
@@ -139,17 +134,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
         prefs.edit().putStringSet("seeded", seeded + fresh).putString("pairs", pairs.joinToString(",")).apply()
     }
 
-    suspend fun refreshForex() {
-        try {
-            val found = api.forexPairs().filterNot { it in TradeRules.FOREX_PERPETUALS }
-            moreForex.clear()
-            moreForex.addAll(found)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // The built-in forex pairs stay available when Bitget's list cannot be read.
-        }
-    }
+    suspend fun refreshForex() { moreForex.clear() }
 
     private fun save() {
         prefs.edit().putString("pairs", pairs.joinToString(",")).putString("active", active)
@@ -213,6 +198,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
     }
 
     fun select(symbol: String) {
+        if (!TradeRules.isAllowedPortfolioSymbol(symbol)) { pairNote = "Only Gold, GBP and EUR portfolios are enabled."; return }
         if (symbol == active) return
         active = symbol
         // Prices typed for one pair are meaningless for another.
@@ -222,60 +208,18 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
     }
 
     fun toggleStyle(style: DeskStyle) {
-        styles = if (style in styles) styles - style else styles + style
-        chartStyle = if (style in styles) style else styles.firstOrNull() ?: style
+        styles = DeskStyle.entries.toSet()
+        chartStyle = style
         candles = emptyList()
         save()
         sync()
     }
 
-    fun addPair() {
-        val symbol = TradeRules.normalizePair(newPair)
-        if (symbol == null) { pairNote = "Enter a pair such as XRPUSDT, EUR/USD, XAUUSD or CL."; return }
-        if (symbol in pairs) { newPair = ""; pairNote = "$symbol is selected."; select(symbol); return }
-        if (pairs.size >= 30) { pairNote = "30 pairs is the maximum. Remove one first."; return }
-        pairNote = "Checking $symbol…"
-        scope.launch {
-            val note = try {
-                api.price(symbol)
-                "Added $symbol."
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: UnreachableException) {
-                "Added $symbol. It could not be checked: network unavailable."
-            } catch (e: Exception) {
-                pairNote = e.message ?: "Could not add $symbol."
-                return@launch
-            }
-            if (symbol !in pairs && pairs.size < 30) pairs.add(0, symbol) // first, so it is on screen
-            newPair = ""
-            select(symbol)
-            save()
-            sync()
-            pairNote = note
-        }
-    }
+    fun addPair() { pairNote = "Only Gold, GBP and EUR portfolios are enabled." }
 
-    /** Selects a listed future, adding it to the watchlist first. */
-    fun pick(symbol: String) {
-        val added = symbol !in pairs
-        if (added) {
-            if (pairs.size >= 30) { pairNote = "30 pairs is the maximum. Remove one first."; return }
-            pairs.add(0, symbol)
-        }
-        select(symbol)
-        save()
-        if (added) sync()
-    }
+    fun pick(symbol: String) { select(symbol) }
 
-    fun removeActive() {
-        if (pairs.size < 2) { pairNote = "Keep at least one pair."; return }
-        val gone = active
-        select(pairs.first { it != gone })
-        pairs.remove(gone)
-        save()
-        sync()
-    }
+    fun removeActive() { pairNote = "The three configured portfolios are fixed and cannot be removed." }
 
     private fun perform(block: suspend () -> String) {
         if (busy) return
@@ -406,7 +350,6 @@ fun TradeDesk(state: TradeDeskState) {
         }
     }
     LaunchedEffect(state.active) { state.refreshRange() }
-    LaunchedEffect(Unit) { state.refreshForex() }
     LaunchedEffect(owner) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
@@ -422,40 +365,15 @@ fun TradeDesk(state: TradeDeskState) {
             Toggle("LIVE", state.mode == DeskMode.LIVE, Modifier.weight(1f), Negative) { state.changeMode(DeskMode.LIVE) }
         }
 
-        Section("Trading pairs") {
+        Section("Trading portfolios") {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                state.pairs.filterNot(TradeRules::isForex).forEach { pair -> Toggle(pair, pair == state.active) { state.select(pair) } }
-            }
-            Field("Add pair: XRPUSDT, EUR/USD, XAUUSD, CL", state.newPair, keyboard = KeyboardType.Ascii) { state.newPair = it }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Toggle("Add pair", false, Modifier.weight(1f)) { state.addPair() }
-                Toggle("Remove " + state.active, false, Modifier.weight(1f)) { state.removeActive() }
-            }
-            if (state.pairNote.isNotBlank()) Text(state.pairNote, fontSize = 12.sp, color = Accent)
-            val forex = state.pairs.filter(TradeRules::isForex)
-            if (forex.isNotEmpty()) {
-                Text("Forex futures", fontSize = 11.sp, color = Muted)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    forex.forEach { pair -> Toggle(pair.removeSuffix("USDT"), pair == state.active) { state.select(pair) } }
+                state.pairs.forEach { pair ->
+                    val label = when (pair) { "XAUUSDT" -> "GOLD"; "GBPUSDUSDT" -> "GBP"; else -> "EUR" }
+                    Toggle(label, pair == state.active) { state.select(pair) }
                 }
             }
-            val more = state.moreForex.filterNot { it in state.pairs }
-            if (more.isNotEmpty()) {
-                Text("More forex futures on Bitget", fontSize = 11.sp, color = Muted)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    more.forEach { pair -> Toggle("+ " + pair.removeSuffix("USDT"), false) { state.pick(pair) } }
-                }
-            }
-            Text("Commodity futures", fontSize = 11.sp, color = Muted)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TradeRules.COMMODITY_PERPETUALS.forEach { (symbol, label) ->
-                    Toggle(if (symbol in state.pairs) label else "+ $label", symbol == state.active) { state.pick(symbol) }
-                }
-            }
-            Text("Auto-trade uses only the pairs selected here.", fontSize = 11.sp, color = Muted)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DeskStyle.entries.forEach { style -> Toggle(style.label, style in state.styles, Modifier.weight(1f)) { state.toggleStyle(style) } }
-            }
+            Text("Only three portfolios are enabled: Gold (XAUUSDT), GBP (GBPUSDUSDT), EUR (EURUSDUSDT).", fontSize = 12.sp, color = Muted)
+            Text("Six dedicated agents: one day trader LONG and one scalper SHORT for each portfolio.", fontSize = 12.sp, color = Muted)
             Text(state.active + " · " + (state.price?.let { it.toBigDecimal().toPlainString() } ?: "price unavailable"), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Text("Bitget USDT futures · " + state.chartStyle.interval + " candles", fontSize = 11.sp, color = Muted)
             if (state.candles.isNotEmpty()) MarketSparkline(state.candles)
