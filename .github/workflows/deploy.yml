@@ -327,8 +327,11 @@ jobs:
             printf '%s' "$bitget_probe_body" | node -e 'let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{try{const x=JSON.parse(s),q=x.dataQuality||{};if(q.venue!=="bitget"||q.market!=="futures"||!x.decision){console.error("Bitget Omnisignal contract:",JSON.stringify({venue:q.venue,market:q.market,decision:x.decision,error:x.error}));process.exit(1);}console.log("Bitget Omnisignal returned selected-venue analysis.");}catch(e){console.error(e.message);process.exit(1);}});' || failed=1
           elif [ "$bitget_probe_code" = "503" ]; then
             printf '%s' "$bitget_probe_body" | node -e 'let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{try{const x=JSON.parse(s);if(x.error!=="market_data_unavailable"||x.submitsOrder!==false){console.error("Unexpected Bitget outage:",JSON.stringify(x));process.exit(1);}console.log("Bitget Omnisignal reports a classified upstream outage; execution remains disabled.");}catch(e){console.error(e.message);process.exit(1);}});' || failed=1
-          else echo "::error::Bitget Omnisignal returned unexpected HTTP $bitget_probe_code"; printf '%s
-' "$bitget_probe_body"; failed=1; fi
+          else
+            echo "::error::Bitget Omnisignal returned unexpected HTTP $bitget_probe_code"
+            printf '%s\\n' "$bitget_probe_body"
+            failed=1
+          fi
           forecast_response=''
           forecast_status='000'
           for attempt in $(seq 1 5); do
