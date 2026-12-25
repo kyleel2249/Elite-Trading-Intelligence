@@ -357,7 +357,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       if (!isExec && request.method !== "GET" && request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
 
       let body: Record<string, unknown> = {};
-      // Agents (in-process) and operators may use every venue; a paper/testnet session may use only its own simulated venue.
+      // Analysis may read configured providers; autonomous entries are restricted to the six assignments on Bitget futures.
       const auth = isExec || request.method === "POST" ? await authenticate(request, env, clock()) : null;
       const privileged = !!auth && (auth.agent === true || isOperator(auth));
       if (isExec && !privileged && !auth?.scopes.size) return reply({ error: "unauthorized" }, 401);
