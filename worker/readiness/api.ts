@@ -22,7 +22,7 @@ const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body)
 const STRATEGIES: Strategy[] = ["scalp", "intraday", "swing", "position"];
 const MARKETS: MarketKind[] = ["crypto", "forex", "equities"];
 const CRYPTO_RE = /^[A-Z0-9]{5,20}$/, STABLE_RE = /(USDT|USDC|BUSD|FDUSD)$/;
-export const DEFAULT_BASKET = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT"], DEFAULT_FX = ["EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "USDCHF", "NZDUSD"];
+export const DEFAULT_BASKET = ["XAUUSDT"], DEFAULT_FX = ["GBPUSD", "EURUSD"];
 
 // Short-lived per-isolate cache so dashboard polling cannot hammer a third-party calendar feed.
 let eventCache: { key: string; at: number; state: EventsState } | null = null;
