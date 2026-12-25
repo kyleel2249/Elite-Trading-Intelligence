@@ -30,7 +30,7 @@ def test_read_routes_respond(path):
 
 def test_dashboard_page_and_nav():
     r = client.get("/alpha")
-    assert r.status_code == 200 and "GLOBAL ALPHA INTELLIGENCE" in r.text
+    assert r.status_code == 200 and "Legacy Global Alpha Research Archive" in r.text and "no scan" in r.text
     assert 'href="/alpha"' in client.get("/").text
 
 
@@ -128,11 +128,14 @@ def test_macro_and_fundamentals_routes_are_key_protected_and_validate(locked):
     assert client.get("/api/alpha/fundamentals/AA$$", headers=h).status_code in (404, 422)
 
 
-def test_dashboard_sends_api_key_on_reads_and_uses_main_ledger():
+def test_legacy_dashboard_is_static_and_has_no_api_or_execution_controls():
     html = client.get("/alpha").text
-    assert "if(k)h['X-API-Key']=k" in html and "/api/predictions/metrics" in html
+    assert "<script" not in html and "<button" not in html and "<input" not in html
+    assert "/api/alpha/execute" not in html and "X-API-Key" not in html
+    assert "historical research records" in html
 
-
-def test_dashboard_shows_discovery_quality_panel():
+def test_legacy_alpha_page_clearly_discloses_retired_execution():
     html = client.get("/alpha").text
-    assert "/api/alpha/performance/discovery" in html and "Discovery quality" in html
+    assert "Retired from active trading" in html
+    assert "cannot create new positions" in html
+    assert "six assigned agents" in html
