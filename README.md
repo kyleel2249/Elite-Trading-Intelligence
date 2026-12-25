@@ -41,6 +41,10 @@ Runtime schema creation is not performed on request paths. Database schema chang
 
 See [D1 architecture](docs/D1_ARCHITECTURE.md), [environment variables](docs/ENVIRONMENT_VARIABLES.md), and [agent autopilot](docs/AGENT_AUTOPILOT.md).
 
+## Demo (no keys, no sign-in)
+
+`/demo` on the Worker, or open [`demo/sigmael-demo.html`](demo/sigmael-demo.html) straight from disk. It trades virtual funds on Bitget's public market data and switches to clearly labelled simulated prices when Bitget cannot be reached. It never sends an order to an exchange. Its six agents use a simple demo rule, not the production engine. Edit `demo/src/`, then run `npm run build:demo`.
+
 ## Android application
 
 The native Android client is under `android/`. The Trade screen exposes only Gold, GBP and EUR, with the two assigned agent roles and fixed strategy shown for the selected portfolio. Broker credentials remain server-side unless you turn on [phone-direct trading](docs/PHONE_DIRECT.md), which stores your own Bitget key encrypted on the phone. The app uses the same Worker execution policy; the client is not trusted to enforce the trading universe by itself.

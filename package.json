@@ -5,6 +5,7 @@
   "description": "Cloudflare-native ETI market intelligence dashboard",
   "scripts": {
     "build": "node scripts/build-pages.mjs",
+    "build:demo": "node scripts/build-demo.mjs",
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
     "check:python": "python -m compileall -q app tests && PYTHONPATH=. python -m pytest -q",

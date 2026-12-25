@@ -1,0 +1,38 @@
+<header><div class="wrap">
+<div class="head"><h1>Sigmael Demo <span class="muted">virtual funds, no keys, no sign-in</span></h1><span class="badge" id="badge">Connecting</span></div>
+<div class="row" id="tabs" role="group" aria-label="Contract"></div>
+</div></header>
+<main>
+<div class="view on" id="v-market" role="tabpanel" aria-label="Market">
+<section class="wide"><div class="big" id="price">--</div><div class="muted" id="quote">Connecting to Bitget</div>
+<div class="row" id="grans" role="group" aria-label="Candle size"></div><canvas id="chart" role="img" aria-label="Price candles"></canvas></section>
+</div>
+<div class="view" id="v-trade" role="tabpanel" aria-label="Trade">
+<section><h2>Order</h2>
+<div class="row"><label>Type<select id="type"><option value="market">Market</option><option value="limit">Limit</option></select></label><label>Limit price<input id="limit" inputmode="decimal"></label></div>
+<div class="row"><label>Size<input id="size" inputmode="decimal"></label><label>Leverage<input id="lev" inputmode="numeric" value="5"></label></div>
+<div class="row"><label>Take profit<input id="tp" inputmode="decimal"></label><label>Stop loss<input id="sl" inputmode="decimal"></label></div>
+<div class="row"><label>Risk % of equity<input id="risk" inputmode="decimal" value="1"></label><label>&nbsp;<button type="button" id="calc">Size from stop</button></label></div>
+<p class="muted" id="rules"></p><div class="row"><button class="buy" id="long">Open long</button><button class="sell" id="short">Open short</button></div></section>
+<section><h2>Positions and orders</h2><div id="open"></div></section>
+</div>
+<div class="view" id="v-agents" role="tabpanel" aria-label="Agents">
+<section class="wide"><h2>Six demo agents</h2><p class="muted">Each contract has a long-only 15m day trader and a short-only 1m scalper. They follow a simple demo rule (EMA 9/21 trend with RSI, stop 1.5 ATR, target 3 ATR, 1% risk, 5x), not the production engine. They run only while this page is open.</p>
+<div class="row"><button id="allon">Start all</button><button id="alloff">Stop all</button></div><div id="agents"></div></section>
+</div>
+<div class="view" id="v-assets" role="tabpanel" aria-label="Assets">
+<section><h2>Account (USDT, isolated margin)</h2><div class="big" id="equity">--</div><div class="muted" id="acct"></div><div class="row"><button id="csv">Export CSV</button><button id="reset">Reset</button></div></section>
+<section><h2>History</h2><div id="hist"></div></section>
+</div>
+<div class="view" id="v-intel" role="tabpanel" aria-label="Intel">
+<section class="wide"><h2>Indicators on closed candles</h2><div id="intel"></div><p class="muted">These describe past prices. They are not a forecast or advice.</p></section>
+</div>
+<div class="view" id="v-desk" role="tabpanel" aria-label="Desk">
+<section><h2>Performance of closed trades</h2><div class="grid" id="stats"></div><canvas id="curve" role="img" aria-label="Balance after each closed trade"></canvas></section>
+<section><h2>Price feed</h2><label>Feed<select id="feed"><option value="auto">Auto: live, else simulated</option><option value="live">Live Bitget public prices</option><option value="sim">Simulated (works offline)</option></select></label>
+<p class="muted">Live and simulated trading keep separate accounts, so results never mix. Nothing here can send an order to an exchange.</p>
+<h2>Backup</h2><div class="row"><button id="backup">Download backup</button><button id="restore">Restore backup</button></div><input type="file" id="file" accept="application/json,.json" class="sr" tabindex="-1" aria-label="Backup file"></section>
+</div>
+</main>
+<div id="msg" role="status"></div>
+<nav role="tablist" aria-label="Sections" id="nav"></nav>

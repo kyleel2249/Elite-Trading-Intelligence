@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://api.bitget.com; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="description" content="Sigmael demo: practise Gold, GBP and EUR futures with virtual funds. No keys or sign-in."><title>Sigmael Demo</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0e11;--card:#12161c;--in:#1a2029;--line:#2a323d;--text:#e8edf2;--mute:#8b94a3;--accent:#22d3ee;--up:#2ebd85;--down:#f6465d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,sans-serif;padding:0 0 calc(92px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 12px}
+.wrap{max-width:1100px;margin:auto}
+h1{font-size:18px;margin:0}h2{font-size:13px;margin:0 0 8px;color:var(--mute);letter-spacing:.06em;text-transform:uppercase}
+.head{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.badge{font-size:12px;font-weight:700;border:1px solid var(--line);border-radius:99px;padding:4px 10px}
+.badge.live{color:var(--up);border-color:var(--up)}.badge.sim{color:#f0b90b;border-color:#f0b90b}.badge.stale{color:var(--down);border-color:var(--down)}
+main{max-width:1100px;margin:auto;padding:12px}
+.view{display:none;gap:12px;grid-template-columns:minmax(0,1fr)}.view.on{display:grid}
+@media(min-width:760px){.view{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.wide{grid-column:1/-1}}
+section{background:var(--card);border-radius:14px;padding:14px;min-width:0}
+button,input,select{font:inherit;color:inherit;background:var(--in);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%;min-height:44px}
+button{cursor:pointer;font-weight:700}button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.row{display:flex;gap:8px;margin-top:8px}.row>*{flex:1;min-width:0}
+.buy{background:#0f7a5f}.sell{background:#a8323e}.on-btn{border-color:var(--accent);color:var(--accent)}
+label{font-size:12px;color:var(--mute);display:block}
+.big{font-size:28px;font-weight:800;overflow-wrap:anywhere}.muted{color:var(--mute);font-size:12px;overflow-wrap:anywhere}.up{color:var(--up)}.down{color:var(--down)}
+.item{border-top:1px solid var(--line);padding:8px 0;font-size:13px;overflow-wrap:anywhere}
+.item .row input,.item .row button{min-height:40px;padding:8px}
+canvas{width:100%;height:220px;display:block;margin-top:8px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.stat{background:var(--in);border-radius:10px;padding:10px}.stat b{display:block;font-size:18px}
+#msg{position:fixed;left:12px;right:12px;bottom:calc(78px + env(safe-area-inset-bottom));max-width:600px;margin:auto;background:var(--in);border:1px solid var(--accent);border-radius:10px;padding:10px;font-size:13px;z-index:4}
+#msg:empty{display:none}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:3;background:var(--card);border-top:1px solid var(--line);display:flex;padding:6px 4px calc(12px + env(safe-area-inset-bottom))}
+nav button{flex:1;min-width:0;background:none;border:0;padding:4px 0;font-size:12px;color:var(--mute);min-height:56px}
+nav button svg{display:block;margin:0 auto 2px;width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav button[aria-selected="true"]{color:var(--accent)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style></head><body>
+<header><div class="wrap">
+<div class="head"><h1>Sigmael Demo <span class="muted">virtual funds, no keys, no sign-in</span></h1><span class="badge" id="badge">Connecting</span></div>
+<div class="row" id="tabs" role="group" aria-label="Contract"></div>
+</div></header>
+<main>
+<div class="view on" id="v-market" role="tabpanel" aria-label="Market">
+<section class="wide"><div class="big" id="price">--</div><div class="muted" id="quote">Connecting to Bitget</div>
+<div class="row" id="grans" role="group" aria-label="Candle size"></div><canvas id="chart" role="img" aria-label="Price candles"></canvas></section>
+</div>
+<div class="view" id="v-trade" role="tabpanel" aria-label="Trade">
+<section><h2>Order</h2>
+<div class="row"><label>Type<select id="type"><option value="market">Market</option><option value="limit">Limit</option></select></label><label>Limit price<input id="limit" inputmode="decimal"></label></div>
+<div class="row"><label>Size<input id="size" inputmode="decimal"></label><label>Leverage<input id="lev" inputmode="numeric" value="5"></label></div>
+<div class="row"><label>Take profit<input id="tp" inputmode="decimal"></label><label>Stop loss<input id="sl" inputmode="decimal"></label></div>
+<div class="row"><label>Risk % of equity<input id="risk" inputmode="decimal" value="1"></label><label>&nbsp;<button type="button" id="calc">Size from stop</button></label></div>
+<p class="muted" id="rules"></p><div class="row"><button class="buy" id="long">Open long</button><button class="sell" id="short">Open short</button></div></section>
+<section><h2>Positions and orders</h2><div id="open"></div></section>
+</div>
+<div class="view" id="v-agents" role="tabpanel" aria-label="Agents">
+<section class="wide"><h2>Six demo agents</h2><p class="muted">Each contract has a long-only 15m day trader and a short-only 1m scalper. They follow a simple demo rule (EMA 9/21 trend with RSI, stop 1.5 ATR, target 3 ATR, 1% risk, 5x), not the production engine. They run only while this page is open.</p>
+<div class="row"><button id="allon">Start all</button><button id="alloff">Stop all</button></div><div id="agents"></div></section>
+</div>
+<div class="view" id="v-assets" role="tabpanel" aria-label="Assets">
+<section><h2>Account (USDT, isolated margin)</h2><div class="big" id="equity">--</div><div class="muted" id="acct"></div><div class="row"><button id="csv">Export CSV</button><button id="reset">Reset</button></div></section>
+<section><h2>History</h2><div id="hist"></div></section>
+</div>
+<div class="view" id="v-intel" role="tabpanel" aria-label="Intel">
+<section class="wide"><h2>Indicators on closed candles</h2><div id="intel"></div><p class="muted">These describe past prices. They are not a forecast or advice.</p></section>
+</div>
+<div class="view" id="v-desk" role="tabpanel" aria-label="Desk">
+<section><h2>Performance of closed trades</h2><div class="grid" id="stats"></div><canvas id="curve" role="img" aria-label="Balance after each closed trade"></canvas></section>
+<section><h2>Price feed</h2><label>Feed<select id="feed"><option value="auto">Auto: live, else simulated</option><option value="live">Live Bitget public prices</option><option value="sim">Simulated (works offline)</option></select></label>
+<p class="muted">Live and simulated trading keep separate accounts, so results never mix. Nothing here can send an order to an exchange.</p>
+<h2>Backup</h2><div class="row"><button id="backup">Download backup</button><button id="restore">Restore backup</button></div><input type="file" id="file" accept="application/json,.json" class="sr" tabindex="-1" aria-label="Backup file"></section>
+</div>
+</main>
+<div id="msg" role="status"></div>
+<nav role="tablist" aria-label="Sections" id="nav"></nav>
+<script>
+/* Sigmael demo engine: account, orders, risk, indicators, agents and simulated prices. No DOM, no network. */
+var DemoEngine = (function () {
+  "use strict";
+  var START = 10000;
+  var SYMS = ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"];
+  var CLOSES = { "Closed": 1, "Partial close": 1, "Stop loss": 1, "Take profit": 1, "Liquidated": 1 };
+  /* Assumed contract rules, used only until real Bitget rules have been read once. */
+  var FALLBACK_SPECS = {
+    XAUUSDT: { pricePlace: "2", sizeMultiplier: "0.01", minTradeNum: "0.01", maxLever: "100", minTradeUSDT: "5", takerFeeRate: "0.0006", makerFeeRate: "0.0002", tiers: [] },
+    GBPUSDUSDT: { pricePlace: "5", sizeMultiplier: "1", minTradeNum: "1", maxLever: "100", minTradeUSDT: "5", takerFeeRate: "0.0006", makerFeeRate: "0.0002", tiers: [] },
+    EURUSDUSDT: { pricePlace: "5", sizeMultiplier: "1", minTradeNum: "1", maxLever: "100", minTradeUSDT: "5", takerFeeRate: "0.0006", makerFeeRate: "0.0002", tiers: [] }
+  };
+  /* Illustrative starting levels for simulated prices. They are not market quotes. */
+  var ANCHORS = { XAUUSDT: 4000, GBPUSDUSDT: 1.33, EURUSDUSDT: 1.16 };
+  var VOL = { XAUUSDT: 0.0007, GBPUSDUSDT: 0.00025, EURUSDUSDT: 0.0002 };
+  var AGENTS = [];
+  SYMS.forEach(function (s) {
+    AGENTS.push({ id: s + ":day", sym: s, role: "Day trader", side: "long", gran: "15m", ms: 900000 });
+    AGENTS.push({ id: s + ":scalp", sym: s, role: "Scalper", side: "short", gran: "1m", ms: 60000 });
+  });
+
+  function fresh() { return { cash: START, pos: [], ord: [], hist: [], seen: Date.now(), agents: {}, sim: {} }; }
+  /* Accepts a stored or imported account; returns null if it is not a usable one. Older accounts gain the new fields. */
+  function revive(v) {
+    var num = function (x) { return typeof x === "number" && isFinite(x); };
+    var trade = function (x) { return x && SYMS.indexOf(x.sym) >= 0 && (x.side === "long" || x.side === "short") && num(x.qty) && x.qty > 0; };
+    if (!v || !num(v.cash) || !Array.isArray(v.pos) || !Array.isArray(v.ord) || !Array.isArray(v.hist)) return null;
+    if (!v.pos.every(function (p) { return trade(p) && num(p.entry) && p.entry > 0 && num(p.margin) && num(p.margin0) && num(p.fees); })) return null;
+    if (!v.ord.every(function (o) { return trade(o) && num(o.price) && o.price > 0 && num(o.hold) && num(o.lev) && o.lev >= 1; })) return null;
+    if (!v.hist.every(function (h) { return h && num(h.t) && num(h.net); })) return null;
+    if (!v.agents || typeof v.agents !== "object") v.agents = {};
+    if (!v.sim || typeof v.sim !== "object") v.sim = {};
+    if (!num(v.seen)) v.seen = Date.now();
+    return v;
+  }
+  function dir(p) { return p.side === "long" ? 1 : -1; }
+  function rate(c, k, d) { var v = Number(c && c[k]); return v > 0 ? v : d; }
+  function tier(c, notional) {
+    var t = (c && c.tiers) || [];
+    for (var i = 0; i < t.length; i++) if (notional <= Number(t[i].endUnit)) return t[i];
+    return t.length ? t[t.length - 1] : null;
+  }
+  function mmr(c, notional) { var t = tier(c, notional), v = t ? Number(t.keepMarginRate) : 0; return v > 0 ? v : 0.005; }
+  function maxLever(c, notional) { var t = tier(c, notional), a = Number(c.maxLever), b = t ? Number(t.leverage) : 0; return b > 0 ? Math.min(a, b) : a; }
+  function liq(p, c) {
+    var m = mmr(c, p.qty * p.entry) + rate(c, "takerFeeRate", 0.0006), d = dir(p);
+    return (p.entry * p.qty - d * p.margin) / (p.qty * (1 - d * m));
+  }
+  function log(S, o) { if (o.t === undefined) o.t = Date.now(); S.hist.unshift(o); S.hist = S.hist.slice(0, 500); }
+  function round8(n) { return Number(n.toFixed(8)); }
+  function floorStep(q, step) { return round8(Math.floor(q / step + 1e-9) * step); }
+
+  /* Closes all of a position, or part of it when qty is smaller than the position. */
+  function close(S, c, p, price, why, maker, qty) {
+    var i = S.pos.indexOf(p); if (i < 0) return null;
+    var q = qty && qty < p.qty ? qty : p.qty, part = q / p.qty;
+    var margin = p.margin * part, margin0 = p.margin0 * part, fees = p.fees * part;
+    var fee = price * q * rate(c, maker ? "makerFeeRate" : "takerFeeRate", 0.0006), pnl = (price - p.entry) * q * dir(p);
+    var back = why === "Liquidated" ? 0 : Math.max(0, margin + pnl - fee);
+    S.cash += back;
+    var entry = { sym: p.sym, side: p.side, qty: q, price: price, why: why, net: back - margin0 - fees, agent: p.agent || "" };
+    if (part === 1) S.pos.splice(i, 1);
+    else { p.qty = round8(p.qty - q); p.margin -= margin; p.margin0 -= margin0; p.fees -= fees; }
+    log(S, entry); return entry;
+  }
+  function fill(S, c, o, price, maker, fundNext) {
+    var fee = price * o.qty * rate(c, maker ? "makerFeeRate" : "takerFeeRate", 0.0006), margin = price * o.qty / o.lev;
+    S.cash += (o.hold || 0) - margin - fee;
+    var agent = o.agent || "";
+    var p = S.pos.filter(function (x) { return x.sym === o.sym && x.side === o.side && (x.agent || "") === agent; })[0];
+    if (p) {
+      p.entry = (p.entry * p.qty + price * o.qty) / (p.qty + o.qty); p.qty = round8(p.qty + o.qty);
+      p.margin += margin; p.margin0 += margin; p.fees += fee; if (o.tp) p.tp = o.tp; if (o.sl) p.sl = o.sl;
+    } else S.pos.push({ sym: o.sym, side: o.side, qty: o.qty, entry: price, margin: margin, margin0: margin, fees: fee, tp: o.tp, sl: o.sl, t: o.t, fund: fundNext || 0, agent: agent });
+    log(S, { sym: o.sym, side: o.side, qty: o.qty, price: price, why: maker ? "Limit filled" : "Opened", net: -fee, agent: agent });
+  }
+  /* One price step. lo/hi cover a whole candle during catch-up and are equal for live ticks. Liquidation and stop are checked before profit. */
+  function step(S, c, s, q, fundNext) {
+    S.ord.slice().forEach(function (o) {
+      if (o.sym !== s || o.t > q.at) return;
+      var long = o.side === "long";
+      var ask = q.ask === null || q.ask === undefined ? q.lo : q.ask, bid = q.bid === null || q.bid === undefined ? q.hi : q.bid;
+      if (long ? ask <= o.price : bid >= o.price) { S.ord.splice(S.ord.indexOf(o), 1); fill(S, c, o, o.price, true, fundNext); }
+    });
+    S.pos.slice().forEach(function (p) {
+      if (p.sym !== s || p.t > q.at) return;
+      var long = p.side === "long", l = liq(p, c);
+      if (long ? q.mlo <= l : q.mhi >= l) close(S, c, p, l, "Liquidated");
+      else if (p.sl && (long ? q.lo <= p.sl : q.hi >= p.sl)) close(S, c, p, long ? Math.min(p.sl, q.open) : Math.max(p.sl, q.open), "Stop loss");
+      else if (p.tp && (long ? q.hi >= p.tp : q.lo <= p.tp)) close(S, c, p, p.tp, "Take profit");
+    });
+  }
+  function funding(S, s, fd, mark, fr, now) {
+    if (!fd) return;
+    S.pos.forEach(function (p) {
+      if (p.sym !== s) return;
+      if (!p.fund) p.fund = fd.next;
+      var n = 0;
+      while (p.fund && now >= p.fund && n < 100) {
+        var pay = p.qty * mark * fr * dir(p);
+        p.margin -= pay; p.fund += fd.every; n++;
+        log(S, { sym: s, side: p.side, qty: p.qty, price: mark, why: "Funding", net: -pay, agent: p.agent || "" });
+      }
+    });
+  }
+  /* Validates and places an order. Returns {ok, message}. quote = {bid, ask, at}. */
+  function place(S, c, o, quote, now, fundNext) {
+    var no = function (m) { return { ok: false, message: m }; };
+    if (!c || !quote || now - quote.at > 10000) return no("Waiting for a fresh price.");
+    var qty = o.qty, lev = o.lev, long = o.side === "long", mkt = long ? quote.ask : quote.bid;
+    var px = o.type === "limit" ? o.limit : mkt, tp = o.tp || 0, sl = o.sl || 0;
+    var mult = Number(c.sizeMultiplier), min = Number(c.minTradeNum), minU = Number(c.minTradeUSDT) || 0;
+    if (!(qty >= min) || Math.abs(qty / mult - Math.round(qty / mult)) > 1e-6) return no("Size must be at least " + min + " in steps of " + mult + ".");
+    if (!(px > 0)) return no("Enter a limit price.");
+    var max = maxLever(c, qty * px);
+    if (!(Math.floor(lev) === lev && lev >= 1 && lev <= max)) return no("Leverage must be a whole number from 1 to " + max + " for this size.");
+    if (qty * px < minU) return no("Order value must be at least " + minU + " USDT.");
+    var d = long ? 1 : -1;
+    if (tp && (tp - px) * d <= 0) return no("Take profit is on the wrong side of the price.");
+    if (sl && (px - sl) * d <= 0) return no("Stop loss is on the wrong side of the price.");
+    var marketable = o.type !== "limit" || (long ? px >= mkt : px <= mkt), at = marketable ? mkt : px;
+    var need = at * qty / lev + at * qty * rate(c, "takerFeeRate", 0.0006);
+    if (need > S.cash) return no("Not enough available balance: " + need.toFixed(2) + " USDT needed.");
+    var order = { id: String(now) + Math.random(), sym: o.sym, side: o.side, qty: qty, lev: lev, price: at, tp: tp, sl: sl, t: now, agent: o.agent || "" };
+    if (marketable) { fill(S, c, order, mkt, false, fundNext); return { ok: true, message: "Filled at " + mkt.toFixed(Number(c.pricePlace)) }; }
+    order.hold = need; S.cash -= need; S.ord.push(order);
+    return { ok: true, message: "Limit order resting." };
+  }
+  function cancel(S, o) { var i = S.ord.indexOf(o); if (i < 0) return false; S.cash += o.hold; S.ord.splice(i, 1); return true; }
+  /* New take profit / stop loss for an open position, checked against the current price. 0 clears one. */
+  function protect(p, tp, sl, price) {
+    var d = dir(p);
+    if (!(tp >= 0) || !(sl >= 0)) return { ok: false, message: "Enter a price, or leave it empty." };
+    if (tp && (tp - price) * d <= 0) return { ok: false, message: "Take profit is on the wrong side of the price." };
+    if (sl && (price - sl) * d <= 0) return { ok: false, message: "Stop loss is on the wrong side of the price." };
+    p.tp = tp; p.sl = sl; return { ok: true, message: "Protection updated." };
+  }
+  /* marks = {SYM: markPrice}. A position without a price counts at zero unrealised profit. */
+  function account(S, marks) {
+    var used = 0, un = 0;
+    S.pos.forEach(function (p) { used += p.margin; if (marks[p.sym] > 0) un += (marks[p.sym] - p.entry) * p.qty * dir(p); });
+    S.ord.forEach(function (o) { used += o.hold; });
+    var equity = S.cash + used + un;
+    return { equity: equity, cash: S.cash, used: used, unrealised: un, ret: (equity - START) / START * 100 };
+  }
+  /* Size that loses riskPct of equity if the stop is hit, fees included, rounded down to the contract step. */
+  function sizeFor(c, equity, riskPct, entry, stop) {
+    var fee = rate(c, "takerFeeRate", 0.0006), per = Math.abs(entry - stop) + (entry + stop) * fee;
+    if (!(equity > 0 && riskPct > 0 && entry > 0 && stop > 0 && entry !== stop)) return 0;
+    var q = floorStep(equity * riskPct / 100 / per, Number(c.sizeMultiplier));
+    return q >= Number(c.minTradeNum) ? q : 0;
+  }
+  /* Results of closed trades only: opening fees and funding are already inside each closing figure. */
+  function stats(S) {
+    var t = S.hist.filter(function (h) { return CLOSES[h.why]; }).slice().reverse();
+    var wins = 0, gain = 0, loss = 0, eq = START, peak = START, dd = 0, curve = [START];
+    t.forEach(function (h) {
+      if (h.net > 0) { wins++; gain += h.net; } else loss -= h.net;
+      eq += h.net; curve.push(eq); if (eq > peak) peak = eq; dd = Math.max(dd, (peak - eq) / peak * 100);
+    });
+    return { trades: t.length, winRate: t.length ? wins / t.length * 100 : null, profitFactor: loss > 0 ? gain / loss : null, net: gain - loss, maxDrawdown: dd, curve: curve };
+  }
+  function csv(S) {
+    var cell = function (v) { var s = String(v === undefined ? "" : v); if (/^[=+@\t\r]/.test(s) || /^-[^0-9]/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? "\"" + s.replace(/"/g, "\"\"") + "\"" : s; };
+    return ["time,symbol,side,size,price,event,net,agent"].concat(S.hist.map(function (x) {
+      return [new Date(x.t).toISOString(), x.sym, x.side, x.qty, x.price, x.why, x.net, x.agent].map(cell).join(",");
+    })).join("\n");
+  }
+
+  /* Candles are {t,o,h,l,c}. Indicator functions return the latest value, or null without enough data. */
+  function ema(v, n) {
+    if (v.length < n) return null;
+    var k = 2 / (n + 1), e = 0, i;
+    for (i = 0; i < n; i++) e += v[i]; e /= n;
+    for (; i < v.length; i++) e = v[i] * k + e * (1 - k);
+    return e;
+  }
+  function rsi(v, n) {
+    if (v.length <= n) return null;
+    var g = 0, l = 0, i, d;
+    for (i = 1; i <= n; i++) { d = v[i] - v[i - 1]; if (d > 0) g += d; else l -= d; }
+    g /= n; l /= n;
+    for (; i < v.length; i++) { d = v[i] - v[i - 1]; g = (g * (n - 1) + Math.max(d, 0)) / n; l = (l * (n - 1) + Math.max(-d, 0)) / n; }
+    return l === 0 ? (g === 0 ? 50 : 100) : 100 - 100 / (1 + g / l);
+  }
+  function atr(k, n) {
+    if (k.length <= n) return null;
+    var tr = [], i;
+    for (i = 1; i < k.length; i++) tr.push(Math.max(k[i].h - k[i].l, Math.abs(k[i].h - k[i - 1].c), Math.abs(k[i].l - k[i - 1].c)));
+    var a = 0; for (i = 0; i < n; i++) a += tr[i]; a /= n;
+    for (; i < tr.length; i++) a = (a * (n - 1) + tr[i]) / n;
+    return a;
+  }
+  function analyse(k) {
+    var v = k.map(function (x) { return x.c; });
+    var f = ema(v, 9), s = ema(v, 21), r = rsi(v, 14), a = atr(k, 14), c = v.length ? v[v.length - 1] : null;
+    var trend = f === null || s === null ? "not enough data" : f > s && c > f ? "up" : f < s && c < f ? "down" : "mixed";
+    return { close: c, ema9: f, ema21: s, rsi: r, atr: a, trend: trend };
+  }
+  /* The demo rule, on closed candles only. It is a teaching rule, not the production agent engine. */
+  function signal(agent, k) {
+    var x = analyse(k);
+    if (x.atr === null || x.rsi === null || !(x.atr > 0)) return { go: false, reason: "Not enough candles", x: x };
+    var long = agent.side === "long";
+    var trendOk = long ? x.trend === "up" : x.trend === "down";
+    var rsiOk = long ? x.rsi >= 45 && x.rsi <= 70 : x.rsi >= 30 && x.rsi <= 55;
+    if (!trendOk) return { go: false, reason: "Trend is " + x.trend + "; needs " + (long ? "up" : "down"), x: x };
+    if (!rsiOk) return { go: false, reason: "RSI " + x.rsi.toFixed(0) + " is outside " + (long ? "45-70" : "30-55"), x: x };
+    var d = long ? 1 : -1;
+    return { go: true, reason: (long ? "Up" : "Down") + " trend, RSI " + x.rsi.toFixed(0), stop: x.close - d * 1.5 * x.atr, target: x.close + d * 3 * x.atr, x: x };
+  }
+  /* Evaluates one agent once per closed candle and opens at most one position of its own. Risk 1% of equity, 5x. */
+  function runAgent(S, c, agent, closed, quote, marks, now, fundNext) {
+    var st = S.agents[agent.id] || (S.agents[agent.id] = { on: false, last: 0, note: "" });
+    if (!closed.length) return { acted: false, note: "Waiting for candles" };
+    var bar = closed[closed.length - 1].t;
+    if (st.last === bar) return { acted: false, note: st.note || "Judged this candle; waiting for the next" };
+    var say = function (note, acted) { st.last = bar; st.note = note; return { acted: !!acted, note: note }; };
+    if (S.pos.some(function (p) { return p.agent === agent.id; })) return say("Holding its position");
+    if (!quote || now - quote.at > 10000) return { acted: false, note: "Waiting for a fresh price" };
+    if (now - bar > agent.ms * 3) return { acted: false, note: "Candles are out of date" };
+    var sig = signal(agent, closed);
+    if (!sig.go) return say("No trade: " + sig.reason);
+    var long = agent.side === "long", entry = long ? quote.ask : quote.bid, places = Number(c.pricePlace);
+    var sl = Number(sig.stop.toFixed(places)), tp = Number(sig.target.toFixed(places));
+    var lev = Math.min(5, maxLever(c, 0)), qty = sizeFor(c, account(S, marks).equity, 1, entry, sl);
+    var fee = rate(c, "takerFeeRate", 0.0006), cap = floorStep(S.cash * 0.25 / (entry * (1 / lev + fee)), Number(c.sizeMultiplier));
+    qty = Math.min(qty, cap);
+    if (!(qty > 0)) return say("No trade: the risk limit is below the minimum size");
+    var r = place(S, c, { sym: agent.sym, side: agent.side, type: "market", qty: qty, lev: lev, tp: tp, sl: sl, agent: agent.id }, quote, now, fundNext);
+    return say(r.ok ? "Opened " + agent.side + " " + qty + ". " + sig.reason : "Refused: " + r.message, r.ok);
+  }
+
+  /* Random-walk price generator. rnd is injectable so tests are repeatable. */
+  function gauss(rnd) { return Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd()); }
+  function history(sym, last, ms, count, now, rnd) {
+    var out = [], end = Math.floor(now / ms) * ms, c = last, vol = VOL[sym] * Math.sqrt(ms / 60000), i;
+    for (i = 0; i < count; i++) {
+      var o = c / (1 + vol * gauss(rnd)), w = Math.abs(vol * gauss(rnd)) * c * 0.6;
+      out.unshift({ t: end - i * ms, o: o, h: Math.max(o, c) + w, l: Math.min(o, c) - w, c: c });
+      c = o;
+    }
+    return out;
+  }
+  function walk(sym, last, seconds, rnd) { return last * (1 + VOL[sym] * Math.sqrt(seconds / 60) * gauss(rnd)); }
+  function addTick(k, price, ms, now) {
+    var t = Math.floor(now / ms) * ms, z = k[k.length - 1];
+    if (!z || z.t < t) { k.push({ t: t, o: z ? z.c : price, h: Math.max(price, z ? z.c : price), l: Math.min(price, z ? z.c : price), c: price }); if (k.length > 300) k.shift(); }
+    else { z.h = Math.max(z.h, price); z.l = Math.min(z.l, price); z.c = price; }
+  }
+
+  return { START: START, SYMS: SYMS, AGENTS: AGENTS, ANCHORS: ANCHORS, FALLBACK_SPECS: FALLBACK_SPECS, fresh: fresh, revive: revive, dir: dir, rate: rate, mmr: mmr, maxLever: maxLever, liq: liq, close: close, fill: fill, step: step, funding: funding, place: place, cancel: cancel, protect: protect, account: account, sizeFor: sizeFor, stats: stats, csv: csv, ema: ema, rsi: rsi, atr: atr, analyse: analyse, signal: signal, runAgent: runAgent, history: history, walk: walk, addTick: addTick, floorStep: floorStep };
+})();
+/* Sigmael demo screen. Reads public Bitget market data or the built-in simulator. Never sends orders anywhere. */
+(function () {
+  "use strict";
+  var E = DemoEngine, SYMS = E.SYMS, API = "https://api.bitget.com/api/v2/mix/market/", PT = "productType=usdt-futures";
+  var KEYS = { live: "sigmael-demo-v1", sim: "sigmael-demo-sim-v1" }, PREF = "sigmael-demo-feed", CACHE = "sigmael-demo-cache";
+  var sym = SYMS[0], gran = "1m", view = "market", mode = "", S = E.fresh(), ready = false, busy = false, run = 0, timer = null;
+  var spec = {}, tick = {}, fund = {}, candles = {}, fetched = {}, shown = "", cache = read(CACHE) || { specs: {}, prices: {} };
+
+  function $(i) { return document.getElementById(i); }
+  function read(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
+  function write(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+  var msgTimer = null;
+  function say(t) { $("msg").textContent = t; clearTimeout(msgTimer); msgTimer = setTimeout(function () { $("msg").textContent = ""; }, 5000); }
+  function save() { if (mode && !write(KEYS[mode], S)) say("This browser is blocking storage; the account will not be kept."); }
+  function load(m) { return E.revive(read(KEYS[m])) || E.fresh(); }
+  function f(n, d) { return isFinite(n) && n !== null ? Number(n).toFixed(d === undefined ? 2 : d) : "--"; }
+  function dp(s) { return spec[s] ? Number(spec[s].pricePlace) : 2; }
+  function el(tag, text, cls) { var e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
+  function btn(text, fn, cls) { var b = el("button", text, cls); b.type = "button"; b.onclick = fn; return b; }
+  function fresh(s) { return tick[s] && Date.now() - tick[s].at < 10000; }
+  function quote(s) { var t = tick[s]; return t ? { bid: t.bid, ask: t.ask, at: t.at } : null; }
+  function marks() { var m = {}; SYMS.forEach(function (s) { if (tick[s]) m[s] = tick[s].mark; }); return m; }
+  function next(s) { return fund[s] ? fund[s].next : 0; }
+  function key(s, g) { return s + "|" + g; }
+  function agentName(id) { var a = E.AGENTS.filter(function (x) { return x.id === id; })[0]; return a ? a.role : ""; }
+
+  function get(path) {
+    var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 8000);
+    return fetch(API + path, { signal: ctl.signal }).then(function (r) { return r.json(); }).then(function (j) {
+      clearTimeout(t); if (j.code !== "00000") throw new Error(j.msg || "Bitget error"); return j.data;
+    }, function (e) { clearTimeout(t); throw e; });
+  }
+  function rows(data) { return data.map(function (k) { return { t: Number(k[0]), o: Number(k[1]), h: Number(k[2]), l: Number(k[3]), c: Number(k[4]) }; }).sort(function (a, b) { return a.t - b.t; }); }
+  function loadCandles(s, g) {
+    if (mode !== "live") return Promise.resolve();
+    var k = key(s, g), last = fetched[k]; if (last && Date.now() - last.at < 10000) return last.done;
+    var mine = run, entry = fetched[k] = { at: Date.now() };
+    entry.done = get("candles?" + PT + "&symbol=" + s + "&granularity=" + g + "&limit=200").then(function (d) { if (mine === run) candles[k] = rows(d); }).catch(function () {});
+    return entry.done;
+  }
+  /* Candles that have finished. Live data may include the one still forming. */
+  function closed(s, g) { var ms = g === "15m" ? 900000 : 60000, now = Date.now(); return (candles[key(s, g)] || []).filter(function (k) { return k.t + ms <= now; }); }
+
+  /* ---- live feed ---- */
+  function liveSpecs() {
+    return Promise.all(SYMS.map(function (s) {
+      return Promise.all([get("contracts?" + PT + "&symbol=" + s), get("query-position-lever?" + PT + "&symbol=" + s).catch(function () { return []; }), get("funding-time?" + PT + "&symbol=" + s).catch(function () { return []; })]).then(function (r) {
+        if (!r[0] || !r[0][0]) throw new Error("No contract rules for " + s);
+        spec[s] = r[0][0]; spec[s].tiers = r[1]; cache.specs[s] = spec[s];
+        var ft = r[2][0]; if (ft) fund[s] = { next: Number(ft.nextFundingTime), every: Number(ft.ratePeriod || 8) * 3600000 };
+      });
+    }));
+  }
+  /* Replay the 1m candles missed while the page was closed, so stops, targets, limits and liquidations still happen. */
+  function catchUp() {
+    if (Date.now() - S.seen < 120000) return Promise.resolve();
+    var from = Math.max(S.seen, Date.now() - 1000 * 60000), mine = run;
+    var need = SYMS.filter(function (s) { return S.pos.concat(S.ord).some(function (x) { return x.sym === s; }); });
+    if (need.length && S.seen < from) say("Away for more than 16 hours: only the latest 16 hours were replayed.");
+    return Promise.all(need.map(function (s) {
+      return get("candles?" + PT + "&symbol=" + s + "&granularity=1m&limit=1000&startTime=" + Math.floor(from) + "&endTime=" + Date.now()).then(function (d) {
+        if (mine !== run) return;
+        rows(d).forEach(function (k) { if (k.t >= from) E.step(S, spec[s], s, { lo: k.l, hi: k.h, open: k.o, bid: null, ask: null, mlo: k.l, mhi: k.h, at: k.t }, next(s)); });
+      });
+    }));
+  }
+  function livePoll() {
+    var mine = run;
+    return Promise.all(SYMS.map(function (s) {
+      return get("ticker?" + PT + "&symbol=" + s).then(function (d) {
+        if (mine !== run) return;
+        var t = d[0];
+        tick[s] = { at: Date.now(), last: Number(t.lastPr), mark: Number(t.markPrice), bid: Number(t.bidPr), ask: Number(t.askPr), rate: Number(t.fundingRate) || 0 };
+        cache.prices[s] = tick[s].last; apply(s);
+      }).catch(function () {});
+    }));
+  }
+  /* ---- simulated feed ---- */
+  function simStart() {
+    var now = Date.now();
+    SYMS.forEach(function (s) {
+      spec[s] = cache.specs[s] || E.FALLBACK_SPECS[s];
+      var last = S.sim[s] || cache.prices[s] || E.ANCHORS[s];
+      candles[key(s, "1m")] = E.history(s, last, 60000, 200, now, Math.random);
+      candles[key(s, "15m")] = E.history(s, last, 900000, 200, now, Math.random);
+      fund[s] = { next: Math.ceil(now / 28800000) * 28800000, every: 28800000 };
+      S.sim[s] = last;
+      simQuote(s, last);
+    });
+  }
+  function simQuote(s, price) {
+    var half = price * 0.00005;
+    tick[s] = { at: Date.now(), last: price, mark: price, bid: price - half, ask: price + half, rate: 0.0001 };
+  }
+  function simPoll() {
+    var now = Date.now();
+    SYMS.forEach(function (s) {
+      var p = E.walk(s, S.sim[s], 2, Math.random); S.sim[s] = p; simQuote(s, p);
+      E.addTick(candles[key(s, "1m")], p, 60000, now); E.addTick(candles[key(s, "15m")], p, 900000, now);
+      apply(s);
+    });
+    return Promise.resolve();
+  }
+  /* ---- shared cycle ---- */
+  function apply(s) {
+    var t = tick[s];
+    E.funding(S, s, fund[s], t.mark, t.rate, t.at);
+    E.step(S, spec[s], s, { lo: t.last, hi: t.last, open: t.last, bid: t.bid, ask: t.ask, mlo: t.mark, mhi: t.mark, at: t.at }, next(s));
+  }
+  function agentsCycle() {
+    var on = E.AGENTS.filter(function (a) { return S.agents[a.id] && S.agents[a.id].on; }), mine = run;
+    return Promise.all(on.map(function (a) { return loadCandles(a.sym, a.gran); })).then(function () {
+      if (mine !== run) return;
+      on.forEach(function (a) { var r = E.runAgent(S, spec[a.sym], a, closed(a.sym, a.gran), quote(a.sym), marks(), Date.now(), next(a.sym)); S.agents[a.id].note = r.note; if (r.acted) say(a.sym + " " + a.role + ": " + r.note); });
+    });
+  }
+  function poll() {
+    if (busy || !ready) return; busy = true; var mine = run;
+    var needed = view === "intel" ? [loadCandles(sym, "1m"), loadCandles(sym, "15m")] : view === "market" ? [loadCandles(sym, gran)] : [];
+    (mode === "live" ? livePoll() : simPoll()).then(function () { return Promise.all(needed); }).then(agentsCycle).then(function () {
+      if (mine !== run) return;
+      if (SYMS.every(fresh)) S.seen = Date.now();
+      busy = false; save(); if (mode === "live") write(CACHE, cache); render();
+    }).catch(function (e) { if (mine === run) { busy = false; say("Update failed: " + e.message); } });
+  }
+  function start(want) {
+    var mine = ++run; clearInterval(timer); ready = false; busy = false; tick = {}; fund = {}; candles = {}; fetched = {}; spec = {};
+    mode = want === "sim" ? "sim" : "live"; S = load(mode); render();
+    function go() { ready = true; timer = setInterval(poll, 2000); poll(); render(); }
+    if (mode === "sim") { simStart(); go(); return; }
+    liveSpecs().then(catchUp).then(function () { if (mine === run) { write(CACHE, cache); go(); } }).catch(function (e) {
+      if (mine !== run) return;
+      if (want === "auto") { say("Bitget cannot be reached from here, so simulated prices are in use."); start("sim"); return; }
+      $("quote").textContent = "Cannot reach Bitget: " + e.message + ". Retrying, or choose Simulated under Desk.";
+      setTimeout(function () { if (mine === run) start(want); }, 5000);
+    });
+  }
+
+  /* ---- drawing ---- */
+  function canvas(id) {
+    var c = $(id), w = c.clientWidth, h = c.clientHeight, r = window.devicePixelRatio || 1;
+    if (!w) return null;
+    c.width = w * r; c.height = h * r; var g = c.getContext("2d"); g.scale(r, r); g.font = "11px system-ui";
+    return { g: g, w: w, h: h };
+  }
+  function drawChart() {
+    var c = canvas("chart"); if (!c) return;
+    var all = candles[key(sym, gran)] || [], k = all.slice(-Math.max(20, Math.floor((c.w - 60) / 7)));
+    if (!k.length) { c.g.fillStyle = "#8b94a3"; c.g.fillText("Loading candles", 8, 20); return; }
+    var lines = S.pos.filter(function (p) { return p.sym === sym; }).map(function (p) { return p.entry; });
+    var lo = Math.min.apply(null, k.map(function (x) { return x.l; }).concat(lines)), hi = Math.max.apply(null, k.map(function (x) { return x.h; }).concat(lines));
+    var span = hi - lo || 1, W = c.w - 60, y = function (v) { return 6 + (hi - v) / span * (c.h - 12); }, step = W / k.length;
+    k.forEach(function (x, i) {
+      var cx = i * step + step / 2; c.g.strokeStyle = c.g.fillStyle = x.c >= x.o ? "#2ebd85" : "#f6465d";
+      c.g.beginPath(); c.g.moveTo(cx, y(x.h)); c.g.lineTo(cx, y(x.l)); c.g.stroke();
+      c.g.fillRect(cx - step * 0.35, Math.min(y(x.o), y(x.c)), step * 0.7, Math.max(1, Math.abs(y(x.o) - y(x.c))));
+    });
+    c.g.strokeStyle = "#22d3ee"; c.g.setLineDash([4, 4]);
+    lines.forEach(function (v) { c.g.beginPath(); c.g.moveTo(0, y(v)); c.g.lineTo(W, y(v)); c.g.stroke(); });
+    c.g.fillStyle = "#8b94a3"; c.g.fillText(f(hi, dp(sym)), W + 4, 14); c.g.fillText(f(lo, dp(sym)), W + 4, c.h - 4);
+  }
+  function drawCurve(v) {
+    var c = canvas("curve"); if (!c) return;
+    if (v.length < 2) { c.g.fillStyle = "#8b94a3"; c.g.fillText("Close a trade to draw the balance curve.", 8, 20); return; }
+    var lo = Math.min.apply(null, v), hi = Math.max.apply(null, v), span = hi - lo || 1;
+    c.g.strokeStyle = "#22d3ee"; c.g.lineWidth = 2; c.g.beginPath();
+    v.forEach(function (x, i) { var px = i / (v.length - 1) * (c.w - 4) + 2, py = 6 + (hi - x) / span * (c.h - 12); if (i) c.g.lineTo(px, py); else c.g.moveTo(px, py); });
+    c.g.stroke();
+  }
+  function renderOpen() {
+    var box = $("open"), sig = mode + JSON.stringify([S.pos.map(function (p) { return [p.sym, p.side, p.agent, p.qty]; }), S.ord.map(function (o) { return o.id; })]);
+    if (sig !== shown) {
+      shown = sig; box.textContent = "";
+      S.pos.forEach(function (p, i) {
+        var d = el("div", undefined, "item"), line = el("div"); line.id = "pos" + i; d.appendChild(line);
+        var edit = el("div", undefined, "row"), tp = el("input"), sl = el("input");
+        tp.placeholder = "Take profit"; sl.placeholder = "Stop loss"; tp.value = p.tp || ""; sl.value = p.sl || ""; tp.inputMode = sl.inputMode = "decimal";
+        tp.setAttribute("aria-label", "New take profit"); sl.setAttribute("aria-label", "New stop loss");
+        edit.appendChild(tp); edit.appendChild(sl);
+        edit.appendChild(btn("Set", function () { if (!fresh(p.sym)) return say("Waiting for a fresh price."); var r = E.protect(p, Number(tp.value) || 0, Number(sl.value) || 0, tick[p.sym].mark); say(r.message); save(); render(); }));
+        var act = el("div", undefined, "row");
+        var shut = function (part) {
+          if (!fresh(p.sym)) return say("Waiting for a fresh price.");
+          var c = spec[p.sym], q = part === 1 ? p.qty : E.floorStep(p.qty * part, Number(c.sizeMultiplier));
+          if (part !== 1 && (q < Number(c.minTradeNum) || p.qty - q < Number(c.minTradeNum))) return say("Too small to split.");
+          E.close(S, c, p, p.side === "long" ? tick[p.sym].bid : tick[p.sym].ask, part === 1 ? "Closed" : "Partial close", false, q); save(); render();
+        };
+        act.appendChild(btn("Close half", function () { shut(0.5); })); act.appendChild(btn("Close at market", function () { shut(1); }));
+        d.appendChild(edit); d.appendChild(act); box.appendChild(d);
+      });
+      S.ord.forEach(function (o) {
+        var d = el("div", undefined, "item");
+        d.appendChild(el("div", o.sym + " limit " + o.side + " " + o.qty + " @ " + o.price + (o.tp ? " | TP " + o.tp : "") + (o.sl ? " | SL " + o.sl : ""), "muted"));
+        d.appendChild(btn("Cancel", function () { E.cancel(S, o); save(); render(); })); box.appendChild(d);
+      });
+      if (!box.firstChild) box.appendChild(el("div", "Nothing open", "muted"));
+    }
+    S.pos.forEach(function (p, i) {
+      var k = tick[p.sym], c = spec[p.sym], u = k ? (k.mark - p.entry) * p.qty * E.dir(p) : 0, line = $("pos" + i);
+      if (!line) return;
+      line.className = u >= 0 ? "up" : "down";
+      line.textContent = p.sym + " " + p.side + " " + p.qty + " @ " + f(p.entry, dp(p.sym)) + " | PnL " + (k ? f(u) + " (" + f(u / p.margin * 100, 1) + "%)" : "--") + (c ? " | Liq " + f(E.liq(p, c), dp(p.sym)) : "") + " | TP " + (p.tp || "-") + " SL " + (p.sl || "-") + (p.agent ? " | " + agentName(p.agent) : "");
+    });
+  }
+  function renderAgents() {
+    var box = $("agents");
+    if (!box.firstChild) E.AGENTS.forEach(function (a, i) {
+      var d = el("div", undefined, "item"); d.appendChild(el("strong", a.sym.replace(/USDT$/, "") + " " + a.role + ": " + a.side + " only, " + a.gran));
+      var note = el("div", "", "muted"); note.id = "note" + i; d.appendChild(note);
+      var b = btn("Start", function () { var st = S.agents[a.id] || (S.agents[a.id] = { on: false, last: 0, note: "" }); st.on = !st.on; st.last = 0; save(); render(); poll(); }); b.id = "ag" + i;
+      d.appendChild(b); box.appendChild(d);
+    });
+    E.AGENTS.forEach(function (a, i) {
+      var st = S.agents[a.id] || {}, b = $("ag" + i);
+      b.textContent = st.on ? "Running (tap to stop)" : "Start"; b.className = st.on ? "on-btn" : ""; b.setAttribute("aria-pressed", st.on ? "true" : "false");
+      $("note" + i).textContent = st.note || (st.on ? "Waiting for the next candle" : "Off");
+    });
+  }
+  function renderHistory() {
+    var h = $("hist"); h.textContent = "";
+    S.hist.slice(0, 50).forEach(function (x) { h.appendChild(el("div", new Date(x.t).toLocaleString() + " | " + x.sym + " " + x.side + " " + x.qty + " @ " + f(x.price, dp(x.sym)) + " | " + x.why + (x.agent ? " (" + agentName(x.agent) + ")" : "") + " | " + f(x.net), "item " + (x.net >= 0 ? "up" : "down"))); });
+    if (!h.firstChild) h.appendChild(el("div", "No trades yet", "muted"));
+  }
+  function renderIntel() {
+    var box = $("intel"); box.textContent = "";
+    ["1m", "15m"].forEach(function (g) {
+      var x = E.analyse(closed(sym, g)), d = el("div", undefined, "item");
+      d.appendChild(el("strong", sym.replace(/USDT$/, "") + " " + g + ": trend " + x.trend));
+      d.appendChild(el("div", "Close " + f(x.close, dp(sym)) + " | EMA9 " + f(x.ema9, dp(sym)) + " | EMA21 " + f(x.ema21, dp(sym)) + " | RSI14 " + f(x.rsi, 1) + " | ATR14 " + f(x.atr, dp(sym)), "muted"));
+      box.appendChild(d);
+    });
+  }
+  function renderDesk() {
+    var s = E.stats(S), box = $("stats"); box.textContent = "";
+    [["Closed trades", String(s.trades)], ["Win rate", s.winRate === null ? "--" : f(s.winRate, 1) + "%"], ["Profit factor", f(s.profitFactor)], ["Net result", f(s.net) + " USDT"], ["Max drawdown", f(s.maxDrawdown) + "%"], ["Open positions", String(S.pos.length)]].forEach(function (p) {
+      var d = el("div", undefined, "stat"); d.appendChild(el("span", p[0], "muted")); d.appendChild(el("b", p[1])); box.appendChild(d);
+    });
+    drawCurve(s.curve);
+  }
+  function render() {
+    var t = tick[sym], a = E.account(S, marks()), badge = $("badge");
+    var stale = ready && !fresh(sym);
+    badge.textContent = !ready ? "Connecting" : stale ? "STALE PRICES" : mode === "sim" ? "SIMULATED PRICES" : "LIVE BITGET PRICES";
+    badge.className = "badge" + (!ready ? "" : stale ? " stale" : " " + mode);
+    $("price").textContent = t ? f(t.last, dp(sym)) : "--";
+    if (t) $("quote").textContent = (mode === "sim" ? "Simulated, not market prices. " : stale ? "STALE. " : "") + "Bid " + f(t.bid, dp(sym)) + "  Ask " + f(t.ask, dp(sym)) + "  Mark " + f(t.mark, dp(sym)) + "  Funding " + f(t.rate * 100, 4) + "%";
+    else if (!ready) $("quote").textContent = "Connecting to Bitget";
+    var c = spec[sym];
+    $("rules").textContent = c ? "Min " + c.minTradeNum + ", step " + c.sizeMultiplier + ", max " + c.maxLever + "x, taker " + f(c.takerFeeRate * 100, 3) + "%" + (mode === "sim" && !cache.specs[sym] ? " (assumed rules)" : "") : "";
+    $("long").disabled = $("short").disabled = !(ready && fresh(sym));
+    $("equity").textContent = f(a.equity);
+    $("acct").textContent = (mode === "sim" ? "Simulated account. " : "") + "Available " + f(a.cash) + " | In use " + f(a.used) + " | Unrealised " + f(a.unrealised) + " | Return " + f(a.ret) + "%";
+    renderOpen(); renderAgents();
+    if (view === "market") drawChart();
+    if (view === "assets") renderHistory();
+    if (view === "intel") renderIntel();
+    if (view === "desk") renderDesk();
+  }
+
+  /* ---- controls ---- */
+  function order(side) {
+    if (!ready) return say("Waiting for a fresh price.");
+    var r = E.place(S, spec[sym], { sym: sym, side: side, type: $("type").value, qty: Number($("size").value), lev: Number($("lev").value), limit: Number($("limit").value), tp: Number($("tp").value) || 0, sl: Number($("sl").value) || 0 }, quote(sym), Date.now(), next(sym));
+    say(r.message); if (r.ok) { save(); render(); }
+  }
+  function pick(box, b) { Array.prototype.forEach.call(box.children, function (x) { x.className = x === b ? "on-btn" : ""; x.setAttribute("aria-pressed", x === b ? "true" : "false"); }); }
+  SYMS.forEach(function (s) {
+    var b = btn(s.replace(/USDT$/, ""), function () { sym = s; pick($("tabs"), b); ["limit", "tp", "sl", "size"].forEach(function (i) { $(i).value = ""; }); render(); poll(); });
+    $("tabs").appendChild(b);
+  });
+  pick($("tabs"), $("tabs").firstChild);
+  ["1m", "15m"].forEach(function (g) { var b = btn(g, function () { gran = g; pick($("grans"), b); render(); poll(); }); $("grans").appendChild(b); });
+  pick($("grans"), $("grans").firstChild);
+  var ICONS = { Market: "M4 19V9M10 19V5M16 19v-7M22 19H2", Trade: "M7 4v16l-4-4M17 20V4l4 4", Agents: "M12 3v3M6 8h12v11H6zM9 13h.01M15 13h.01", Assets: "M3 7h18v12H3zM3 7l3-3h12l3 3M16 13h2", Intel: "M12 3a6 6 0 0 0-3 11v3h6v-3a6 6 0 0 0-3-11M10 21h4", Desk: "M3 5h18v11H3zM8 21h8M12 16v5" };
+  Object.keys(ICONS).forEach(function (name) {
+    var b = btn("", function () {
+      view = name.toLowerCase();
+      Array.prototype.forEach.call($("nav").children, function (x) { x.setAttribute("aria-selected", x === b ? "true" : "false"); });
+      Array.prototype.forEach.call(document.querySelectorAll(".view"), function (v) { v.className = "view" + (v.id === "v-" + view ? " on" : ""); });
+      window.scrollTo(0, 0); render(); poll();
+    });
+    b.setAttribute("role", "tab"); b.setAttribute("aria-selected", name === "Market" ? "true" : "false");
+    var ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), path = document.createElementNS(ns, "path");
+    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true"); path.setAttribute("d", ICONS[name]); svg.appendChild(path);
+    b.appendChild(svg); b.appendChild(el("span", name)); $("nav").appendChild(b);
+  });
+  $("long").onclick = function () { order("long"); };
+  $("short").onclick = function () { order("short"); };
+  $("calc").onclick = function () {
+    var t = tick[sym], stop = Number($("sl").value);
+    if (!t || !(stop > 0)) return say("Enter a stop loss first.");
+    var entry = $("type").value === "limit" && Number($("limit").value) > 0 ? Number($("limit").value) : t.last;
+    var q = E.sizeFor(spec[sym], E.account(S, marks()).equity, Number($("risk").value), entry, stop);
+    if (!q) return say("That risk and stop give less than the minimum size.");
+    $("size").value = q; say("Size " + q + " risks about " + $("risk").value + "% if the stop is hit.");
+  };
+  function setAgents(on) { E.AGENTS.forEach(function (a) { var st = S.agents[a.id] || (S.agents[a.id] = { on: false, last: 0, note: "" }); st.on = on; st.last = 0; }); save(); render(); poll(); }
+  $("allon").onclick = function () { setAgents(true); };
+  $("alloff").onclick = function () { setAgents(false); };
+  $("reset").onclick = function () { if (confirm("Reset the " + (mode === "sim" ? "simulated" : "live-price") + " demo account to 10,000 USDT?")) { var sim = S.sim; S = E.fresh(); S.sim = sim; save(); render(); } };
+  function download(name, type, text) { var a = document.createElement("a"), url = URL.createObjectURL(new Blob([text], { type: type })); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 1000); }
+  $("csv").onclick = function () { download("sigmael-demo-" + mode + ".csv", "text/csv", E.csv(S)); };
+  $("backup").onclick = function () { download("sigmael-demo-" + mode + "-backup.json", "application/json", JSON.stringify({ feed: mode, account: S })); };
+  $("restore").onclick = function () { $("file").click(); };
+  $("file").onchange = function () {
+    var file = $("file").files[0]; if (!file) return;
+    file.text().then(function (text) {
+      var v = JSON.parse(text), acct = v && E.revive(v.account);
+      if (!acct) throw new Error("not a demo backup");
+      if (v.feed !== mode) throw new Error("this backup belongs to the " + (v.feed === "sim" ? "simulated" : "live") + " feed; switch feed first");
+      if (!confirm("Replace the current demo account with this backup?")) return;
+      S = acct; shown = ""; save(); render(); say("Backup restored.");
+    }).catch(function (e) { say("Could not restore: " + e.message + "."); });
+    $("file").value = "";
+  };
+  var pref = read(PREF); if (pref !== "live" && pref !== "sim") pref = "auto";
+  $("feed").value = pref;
+  $("feed").onchange = function () { save(); pref = $("feed").value; write(PREF, pref); start(pref); };
+  /* Another tab changed the same account: take its version instead of overwriting it. */
+  window.addEventListener("storage", function (e) { if (mode && e.key === KEYS[mode]) { S = load(mode); shown = ""; render(); } });
+  window.addEventListener("resize", function () { render(); });
+  start(pref);
+})();
+</script></body></html>
