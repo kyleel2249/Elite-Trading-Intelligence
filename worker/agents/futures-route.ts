@@ -62,6 +62,7 @@ export function withFutures<E extends FuturesAgentsEnv>(base: App<E>, deps: Futu
   return {
     async fetch(request, env) {
       const url = new URL(request.url), path = url.pathname;
+      if (path === "/agents/futures" || path === "/agents/futures/" || path === "/api/agents/futures/analyze" || path === "/api/agents/futures/execute") return reply({ error: "legacy_futures_agent_retired", message: "The separate Binance testnet futures agent has been retired. The only active traders are the six Gold, GBP and EUR portfolio agents." }, 410);
       if ((path === "/agents/futures" || path === "/agents/futures/") && request.method === "GET")
         return new Response(FUTURES_PAGE_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'" } });
       if (path === "/api/futures/monitor" || path === "/api/futures/monitor/run") {
