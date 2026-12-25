@@ -61,6 +61,7 @@ import com.google.firebase.analytics.FirebaseAnalytics
 import com.sigmael.bot.data.ApiConnectivity
 import com.sigmael.bot.data.WorkerApiClient
 import com.sigmael.bot.data.NativeDashboard
+import com.sigmael.bot.data.NativeMarketTicker
 import com.sigmael.bot.domain.MarketBar
 import com.sigmael.bot.domain.BacktestConfig
 import com.sigmael.bot.domain.BacktestEngine
