@@ -71,7 +71,7 @@ export async function handlePaper(req: Request, env: PaperEnv, deps: PaperDeps =
   const kv = env.ETI_EXECUTION_LOG as unknown as KVWithList, store = new KVPaperStore(kv);
   const envKill = env.ETI_KILL_SWITCH === "true";
   const engine = await PaperEngine.create(store, paperConfigFrom(env), now);
-  const symbolOf = () => String(body?.symbol ?? "BTCUSDT").toUpperCase();
+  const symbolOf = () => String(body?.symbol ?? "XAUUSDT").toUpperCase();
   const validSymbol = (s: string) => /^[A-Z0-9]{5,20}$/.test(s);
 
   if (path === "/api/paper/status") {
