@@ -122,7 +122,7 @@ test("ledger rejects bad data instead of absorbing it: duplicates, orphans, over
 });
 
 // ---------------- exchange testnet ----------------
-const binFills = [{ price: "50000.00", qty: "0.4", commission: "0.0004", commissionAsset: "BTC", tradeId: 11 }, { price: "50010.00", qty: "0.2", commission: "0.0001", commissionAsset: "BNB", tradeId: 12 }];
+const binFills = [{ price: "50000.00", qty: "0.4", commission: "0.0004", commissionAsset: "XAU", tradeId: 11 }, { price: "50010.00", qty: "0.2", commission: "0.0001", commissionAsset: "BNB", tradeId: 12 }];
 test("exchange testnet: ledger is written only from broker evidence; partial fills, unknown fees, rejections", async () => {
   reset(); const env = mk(); const inp = { broker: "binance" as const, clientOrderId: "bn-client-0001", symbol: "XAUUSDT", side: "buy" as const, type: "market" as const, qty: 1, plan: { stop: 48_000, tp: [52_000, null, null] } };
   await recordExchangeOrder(env, inp, { orderId: 900, status: "PARTIALLY_FILLED", executedQty: "0.6", cummulativeQuoteQty: "30004", fills: binFills }, true, clock);
@@ -162,7 +162,7 @@ test("reconcile: internal self-check and exchange comparison flag differences in
   reset(); const env = mk({ BINANCE_API_KEY: "k", BINANCE_SECRET_KEY: "s" });
   await placeInternal(env, deps(), buy({ qty: 1 }), clock); assert.equal((await reconcile(env, deps(), "internal_paper", clock)).ok, true);
   await recordExchangeOrder(env, { broker: "binance", clientOrderId: "bn-recon-0001", symbol: "XAUUSDT", side: "buy", type: "market", qty: 1 }, { orderId: 5, status: "FILLED", executedQty: "1", cummulativeQuoteQty: "50000", fills: [{ price: "50000", qty: "1", commission: "10", commissionAsset: "USDT", tradeId: 1 }] }, true, clock);
-  const mkFetch = (btc: string) => (async () => new Response(JSON.stringify({ canTrade: true, balances: [{ asset: "BTC", free: btc, locked: "0" }, { asset: "USDT", free: "9000", locked: "0" }] }))) as any;
+  const mkFetch = (btc: string) => (async () => new Response(JSON.stringify({ canTrade: true, balances: [{ asset: "XAU", free: btc, locked: "0" }, { asset: "USDT", free: "9000", locked: "0" }] }))) as any;
   const good = await reconcile(env, { ...deps(), fetchImpl: mkFetch("1.0") }, "exchange_testnet", clock); assert.equal(good.ok, true, JSON.stringify(good)); assert.equal(good.source, "binance_testnet");
   const bad = await reconcile(env, { ...deps(), fetchImpl: mkFetch("0.7") }, "exchange_testnet", clock); assert.equal(bad.ok, false); assert.ok(bad.diffs[0].delta! > 0.29);
   const none = await reconcile(mk(), deps(), "exchange_testnet", clock); assert.equal(none.ok, false); assert.match(none.problems[0], /credentials/);
@@ -222,7 +222,7 @@ test("API: testnet order through the gateway lands in the testnet ledger with br
     const path = url.includes("binance") ? new URL(url).pathname : "";
     if (path.endsWith("/exchangeInfo")) return j({ symbols: [{ symbol: "XAUUSDT", baseAsset: "XAU", quoteAsset: "USDT", status: "TRADING" }] });
     if (path.endsWith("/ticker/price")) return j({ price: "50000" });
-    if (url.includes("/api/v3/account")) return j({ canTrade: true, balances: [{ asset: "USDT", free: "1000000" }, { asset: "BTC", free: "1000" }] });
+    if (url.includes("/api/v3/account")) return j({ canTrade: true, balances: [{ asset: "USDT", free: "1000000" }, { asset: "XAU", free: "1000" }] });
     if (url.includes("testnet.binance.vision/api/v3/order") && init?.method === "POST") return j({ orderId: 4242, status: "FILLED", executedQty: "0.5", cummulativeQuoteQty: "25000", fills: [{ price: "50000", qty: "0.5", commission: "12.5", commissionAsset: "USDT", tradeId: 99 }] });
     return j({}, 404); };
   const r = await handleExecution(new Request(ORIGIN + "/api/orders", { method: "POST", headers: H(testnet), body: JSON.stringify(order({ broker: "binance", quantity: 0.5 })) }), env, { now: () => clock, fetchImpl, priceOf: async () => price });
