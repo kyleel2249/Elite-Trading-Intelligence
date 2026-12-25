@@ -85,7 +85,7 @@ class Settings(BaseSettings):
     paper_tick_interval_seconds: int = 5
     # Simulated autonomous trading from Trading Council signals. Off by default; paper money only.
     paper_autopilot_enabled: bool = False
-    paper_autopilot_symbols: str = "BTCUSDT,ETHUSDT"
+    paper_autopilot_symbols: str = "XAUUSDT,GBPUSDUSDT,EURUSDUSDT"
     paper_autopilot_interval_seconds: int = 120
     paper_autopilot_min_confidence: float = 0.6
 
@@ -133,8 +133,8 @@ class Settings(BaseSettings):
     adaptive_edge_interval_seconds: int = 900
 
     # --- Global Alpha Intelligence ---
-    alpha_research_enabled: bool = True
-    symbol_sync_enabled: bool = True   # one-minute refresh of Bybit / Bitget / Alpaca pair lists, started at boot (never in the test environment)
+    alpha_research_enabled: bool = False
+    symbol_sync_enabled: bool = False   # broad exchange discovery is retired; production trading uses a fixed three-contract universe
     alpha_research_interval_seconds: int = 3600
     alpha_crypto_scan_limit: int = 40
     alpha_equity_universe: str = ""  # comma separated tickers to always scan
