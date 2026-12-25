@@ -203,7 +203,7 @@ async def _approved(db, holder):
     return c, bars, bars_fn
 
 
-async def test_legacy_alpha_executor_is_retired(db, plugin):
+async def test_legacy_alpha_executor_is_retired(db):
     async def no_bars(_candidate):
         return []
     result = await AlphaExecutor(db, Settings(), FakeTrading()).execute("legacy-candidate", "paper", no_bars)
@@ -300,7 +300,7 @@ def test_plan_notional_never_exceeds_server_side_cap(db, plugin):
     assert plan["notional"] <= cap + 1e-6
 
 
-async def test_alpha_executor_rejects_live_entries_as_retired(db, plugin):
+async def test_alpha_executor_rejects_live_entries_as_retired(db):
     async def no_bars(_candidate):
         return []
     result = await AlphaExecutor(db, Settings(live_trading_enabled=True, alpha_live_execution_authorized=True, api_key="k"), FakeTrading()).execute(
