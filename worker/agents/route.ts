@@ -26,9 +26,8 @@ import type { AuditSummary, DecisionRecord, ExecutionRequest } from "./controls.
 import { finite } from "./math.ts";
 import { fetchProviderData } from "./providers.ts";
 import type { ProviderEnv, ProviderStatus } from "./providers.ts";
-import { loadBinanceTestnetAccount } from "./account.ts";
 import { getAssets as getBitgetAssets, getOpenOrders as getBitgetOpenOrders, getPositions as getBitgetPositions } from "../bitget/api.ts";
-import { loadOandaAccount, loadOandaMarket } from "../oanda.ts";
+import { loadOandaMarket } from "../oanda.ts";
 import type { BitgetMarket } from "../bitget/api.ts";
 import { applyFilters, loadBinanceFilters } from "./filters.ts";
 import type { SymbolFilters } from "./filters.ts";
@@ -175,7 +174,6 @@ async function record(env: AgentsEnv, r: AnalysisResult, executed: boolean): Pro
 export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps = {}): App<E> {
   const load = deps.loadMarket ?? loadMarket, clock = deps.now ?? Date.now;
   const loadProv: ProviderLoader = deps.loadProviders ?? ((env, symbol, now) => fetchProviderData(env, symbol, now));
-  const loadAcct: AccountLoader = deps.loadAccount ?? ((env, symbol, price) => loadBinanceTestnetAccount(env, symbol, price));
   const loadFilt: FilterLoader = deps.loadFilters ?? loadBinanceFilters;
   return {
     async fetch(request, env) {
@@ -410,10 +408,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       }
       let account = parseAccount(body.account), accountNote: string | undefined;
       let exchangePositions: any[] = [];
-      if (authed && exReq.broker === "oanda") {
-        try { account = await loadOandaAccount(env as any); }
-        catch (e) { account = undefined; accountNote = e instanceof Error ? e.message : "oanda_account_unavailable"; }
-      }
+
       if (authed && exReq.broker === "bitget") {
         const selectedMarket = (exReq.bitgetMarket ?? "spot") as BitgetMarket;
         try {
@@ -424,10 +419,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
           account = exchangeAccount; // Live risk always uses server-read balances, never client-entered equity.
         } catch (e) { account = undefined; accountNote = e instanceof Error ? e.message : "bitget_account_unavailable"; }
       }
-      if (isExec && exReq.broker === "binance" && env.BINANCE_API_KEY && env.BINANCE_SECRET_KEY && symbol.endsWith("USDT")) {
-        const f = await loadAcct(env, symbol, lastPrice);
-        account = { ...(f.account ?? {}), ...(account ?? {}) }; accountNote = f.error;
-      }
+
       const audit = await stored(), maxQty = Number(env.ETI_MAX_ORDER_QUANTITY ?? "100");
       const result = analyze({ market, supplied: mergeSupplied(pSup, supplied(body)), account, integrity, audit, execution: isExec ? exReq : undefined, maxOrderQuantity: exReq.broker === "oanda" ? undefined : Number.isFinite(maxQty) && maxQty > 0 ? maxQty : undefined, now: clock() });
 
