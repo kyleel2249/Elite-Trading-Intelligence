@@ -20,12 +20,10 @@ import { expectancyFor, expectancyOptions } from "./expectancy.ts";
 import { costBpsFrom, runOmnisignal } from "./omnisignal.ts";
 import { activeOptions, paramsOp, PARAMS_KEY } from "./params.ts";
 import { raiseAlerts } from "./alerts.ts";
-import { paperCycleAlerts } from "./alert-rules.ts";
-import { ParamRegistry, KVParamStore, degradationStep } from "./optimizer.ts";
+import { ParamRegistry, KVParamStore } from "./optimizer.ts";
 import { fitCalibration, loadCalibration, outcomesFrom, saveCalibration } from "./calibration.ts";
 import { DEFAULT_PAPER_CONFIG, KVPaperStore, PaperEngine, type KVLike, type PaperConfig } from "./paper.ts";
 import { calibration, reportsBy, reportsByEngine, windowedReports } from "./performance.ts";
-import { loadUniverse } from "./universe.ts";
 import { isAllowedPortfolioSymbol, TRADING_SYMBOLS } from "../agents/portfolio-config.ts";
 
 export interface PaperEnv extends ExecutionEnv, MarketEnv { ETI_PAPER_SYMBOLS?: string; ETI_PAPER_STRATEGY?: string; ETI_PAPER_AUTOEXECUTE?: string; ETI_AUTO_ROLLBACK?: string; ETI_ROUND_TRIP_COST_BPS?: string; ETI_PAPER_RISK_FRACTION?: string; ETI_PAPER_MAX_NOTIONAL_FRACTION?: string; ETI_PAPER_MAX_OPEN_POSITIONS?: string; ETI_PAPER_MAX_DAILY_LOSS_PCT?: string; ETI_PAPER_MAX_CONSECUTIVE_LOSSES?: string; ETI_RISK_PER_TRADE?: string; ETI_RISK_MAX_NOTIONAL?: string; ETI_RISK_MAX_POSITIONS?: string; ETI_RISK_MAX_DAILY_LOSS?: string; ETI_RISK_MAX_CONSECUTIVE_LOSSES?: string }
@@ -131,6 +129,7 @@ export async function tickSymbol(engine: PaperEngine, env: PaperEnv, symbol: str
 }
 /** Analyse a symbol and, when `execute` is true, open a paper position if the plan is BUY/SELL and the in-process safeguards pass. */
 export async function evaluateSymbol(engine: PaperEngine, env: PaperEnv, symbol: string, strategy: Strategy, execute: boolean, now: number, envKill: boolean): Promise<OpResult> {
+  if (execute) return { status: 403, body: { error: "legacy_autonomous_trader_retired", allowedSymbols: TRADING_SYMBOLS, submitsOrder: false } };
   let active; try { active = await activeOptions(env.ETI_EXECUTION_LOG as any, () => now); } catch { return { status: 503, body: { error: "params_unavailable", message: "The parameter registry could not be read, so no new analysis or entry is made.", submitsOrder: false } }; }
   const inputs = await loadSignalInputs(env, symbol, strategy, null, now);
   if ("error" in inputs) return { status: 503, body: { decision: "DATA_UNRELIABLE", ...inputs, submitsOrder: false } };
@@ -138,7 +137,6 @@ export async function evaluateSymbol(engine: PaperEngine, env: PaperEnv, symbol:
   const plan = runOmnisignal({ symbol, strategy, candles: inputs.candles, depth: inputs.depth, now }, { roundTripCostBps: costBpsFrom(env), ...opts, ...expectancyOptions(await expectancyFor(env, strategy, symbol, now)) });
   const out: Record<string, unknown> = { symbol, strategy, parameters: { version, name }, plan, executed: false, event: null, submitsOrder: false };
   if (!execute) return { status: 200, body: out };
-  return { status: 403, body: { ...out, error: "legacy_autonomous_trader_retired", message: "Only the six registered portfolio agents may open autonomous positions.", allowedSymbols: TRADING_SYMBOLS, submitsOrder: false } };
   if (envKill) { out.event = { type: "REJECTED", reasons: ["Emergency kill switch (ETI_KILL_SWITCH) is active"] }; return { status: 423, body: out }; }
   if (plan.decision === "BUY" || plan.decision === "SELL") {
     let m; try { m = await loadMinuteBars(env, symbol, null, now); } catch { m = { bars: [], price: null, provider: "unknown" }; }
@@ -172,67 +170,13 @@ export function pickRotation(universe: { symbol: string; quoteVolume: number }[]
 export interface CycleItem { symbol: string; action: "tick" | "evaluate"; decision?: string; event?: string; reasons?: string[]; events?: string[]; error?: string }
 export interface CycleSummary { ran: boolean; reason?: string; at: string; autoExecute?: boolean; strategy?: Strategy; items: CycleItem[]; ignoredSymbols?: string[]; killSwitch?: boolean; equity?: number; openPositions?: number; universe?: { size: number; rotatedIn: number } }
 const LASTRUN_KEY = "eti:paper:lastrun";
-const ROTATION_KEY = "eti:paper:rotation";
 
 /** One scheduled pass: manage every open position, then evaluate configured symbols. Disabled unless ETI_PAPER_SYMBOLS is set.
  *  Opening new positions additionally requires ETI_PAPER_AUTOEXECUTE=true and no kill switch; managing open positions never stops.
  *  With ETI_PAPER_SYMBOLS=ALL the symbols come from the scanned market universe, a few per run in rotation, so every pair is covered over time. */
 export async function runPaperCycle(env: PaperEnv, deps: PaperDeps = {}): Promise<CycleSummary> {
-  const now = (deps.now ?? Date.now)(), at = new Date(now).toISOString();
-  return { ran: false, reason: "legacy_generic_paper_cycle_retired", at, items: [] };
-  const cfg = cycleConfig(env), limit = cycleLimit(env);
-  if (!env.ETI_EXECUTION_LOG) return { ran: false, reason: "ETI_EXECUTION_LOG KV binding is not configured", at, items: [] };
-  const kv = env.ETI_EXECUTION_LOG as unknown as KVWithList, engine = await PaperEngine.create(new KVPaperStore(kv), paperConfigFrom(env), now);
-  const open = engine.state.positions.map(p => p.symbol);
-  let rotating: string[] = [], universeSize = 0, rotation: Record<string, number> = {}, universeSymbols: string[] = [];
-  if (cfg.allPairs) {
-    try {
-      const u = await loadUniverse(kv as any);
-      if (u) {
-        universeSize = u.symbols.length; universeSymbols = u.symbols.map(s => s.symbol);
-        try { rotation = JSON.parse((await kv.get(ROTATION_KEY)) || "{}") || {}; } catch { rotation = {}; }
-        const exclude = new Set([...open, ...cfg.symbols]);
-        rotating = pickRotation(u.symbols, rotation, exclude, limit - exclude.size);
-      }
-    } catch { /* an unreadable universe only means no rotation this run */ }
-  }
-  const evalSymbols = [...cfg.symbols, ...rotating];
-  if (!evalSymbols.length && !open.length) return { ran: false, reason: cfg.allPairs ? "ETI_PAPER_SYMBOLS=ALL but the market universe has not been built yet (the scheduled universe scan builds it; ETI_UNIVERSE_ENABLED must be true)" : "ETI_PAPER_SYMBOLS is not set and there are no open positions", at, items: [] };
-  const envKill = env.ETI_KILL_SWITCH === "true", killed = envKill || engine.state.killSwitch, items: CycleItem[] = [];
-  const targets = [...new Set([...open, ...evalSymbols])].slice(0, Math.max(limit, open.length)); // open positions always get managed
-  for (const symbol of targets) {
-    const holds = engine.state.positions.some(p => p.symbol === symbol);
-    try {
-      if (holds) {
-        const r = await tickSymbol(engine, env, symbol, now), b = r.body as any;
-        items.push(r.status === 200 ? { symbol, action: "tick", events: (b.events ?? []).map((e: any) => e.type) } : { symbol, action: "tick", error: String(b.error ?? `HTTP ${r.status}`) });
-      } else if (evalSymbols.includes(symbol)) {
-        const execute = cfg.autoExecute && !killed, r = await evaluateSymbol(engine, env, symbol, cfg.strategy, execute, now, envKill), b = r.body as any;
-        const skipped = cfg.autoExecute && killed && r.status === 200; // evaluated but deliberately not executed: say why
-        items.push(r.status === 200 || r.status === 423 ? { symbol, action: "evaluate", decision: b.plan?.decision, event: skipped ? "SKIPPED" : b.event?.type, reasons: skipped ? ["Kill switch active: new entries are disabled"] : b.event?.reasons } : { symbol, action: "evaluate", decision: b.decision, error: String(b.error ?? `HTTP ${r.status}`) });
-      }
-    } catch (e) { items.push({ symbol, action: holds ? "tick" : "evaluate", error: e instanceof Error ? e.message : "unknown" }); } // one symbol failing never stops the rest
-  }
-  const summary: CycleSummary = { ran: true, at, autoExecute: cfg.autoExecute, strategy: cfg.strategy, items, ignoredSymbols: cfg.ignored, killSwitch: killed, equity: engine.state.equity, openPositions: engine.state.positions.length, ...(cfg.allPairs ? { universe: { size: universeSize, rotatedIn: rotating.length } } : {}) };
-  if (cfg.allPairs && universeSymbols.length) { // remember when each pair was last looked at (including failures, so one bad pair cannot block the rotation); keep only pairs still in the universe
-    try {
-      for (const it of items) if (it.action === "evaluate") rotation[it.symbol] = now;
-      const keep = new Set(universeSymbols), pruned: Record<string, number> = {};
-      for (const [k, v] of Object.entries(rotation)) if (keep.has(k)) pruned[k] = v;
-      await kv.put(ROTATION_KEY, JSON.stringify(pruned));
-    } catch { /* rotation memory is best effort */ }
-  }
-  try {
-    const alerts = paperCycleAlerts(summary);
-    try { // Phase 11: restore the last approved configuration when recent results breach the degradation thresholds (ETI_AUTO_ROLLBACK=false makes it advisory)
-      const reg = await ParamRegistry.open(new KVParamStore(kv as any, PARAMS_KEY), () => now), d = await degradationStep(reg, engine.state.closed, engine.cfg.startingEquity, env.ETI_AUTO_ROLLBACK !== "false");
-      if (d.verdict.rollback) alerts.push({ type: d.applied ? "parameter_change" : "strategy_degradation", severity: d.applied ? "critical" : "warning", title: d.applied ? `Strategy degraded: automatically restored "${d.to}" (was "${d.from}")` : `Recent paper results are below the approved baseline ("${d.from}")`,
-        detail: `${d.verdict.reasons.join("; ")}. Judged on ${d.checked} trades since this configuration took over. ${d.applied ? "Only a previously human-approved version is ever restored." : d.autoEnabled ? "No earlier approved version exists to restore." : "Automatic rollback is disabled (ETI_AUTO_ROLLBACK=false); consider POST /api/paper/params/rollback."}`, dedupeKey: `degrade:${d.from}:${d.since}:${new Date(now).toISOString().slice(0, 10)}` });
-    } catch { /* the degradation check never breaks the cycle */ }
-    await raiseAlerts(env as any, alerts, { fetchImpl: deps.fetchImpl, now: () => now });
-  } catch { /* alerting never breaks the cycle */ }
-  try { await kv.put(LASTRUN_KEY, JSON.stringify(summary)); } catch { /* the summary is informational; trading state was already persisted */ }
-  return summary;
+  const now = (deps.now ?? Date.now)();
+  return { ran: false, reason: "legacy_generic_paper_cycle_retired", at: new Date(now).toISOString(), items: [] };
 }
 export async function readLastRun(env: PaperEnv): Promise<CycleSummary | null> {
   try { const v = await (env.ETI_EXECUTION_LOG as unknown as KVWithList | undefined)?.get(LASTRUN_KEY); return v ? JSON.parse(v) : null; } catch { return null; }
