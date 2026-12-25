@@ -163,16 +163,11 @@ class ExecuteRequest(BaseModel):
 
 @router.post("/execute")
 async def execute(req: ExecuteRequest, db: Session = Depends(get_db), s: Settings = Depends(get_settings), who: Access = Depends(require_alpha_role("trader"))):
+    audit(db, f"api:{who.role}", "execute_requested", {
+        "candidate_id": req.candidate_id, "environment": req.environment,
+        "key_id": who.key_id, "result": "retired", "execution_enabled": False,
+    })
     raise HTTPException(410, "Global Alpha execution is retired. Only the six registered Gold, GBP and EUR portfolio agents may open autonomous positions.")
-    if req.environment == "live" and who.role != "admin":
-        raise HTTPException(403, "live-environment attempts require the admin role")
-    audit(db, f"api:{who.role}", "execute_requested", {"candidate_id": req.candidate_id, "environment": req.environment, "key_id": who.key_id})
-    binance, alpaca = _providers(db, s)
-    res = await AlphaExecutor(db, s).execute(req.candidate_id, req.environment, make_bars_fn(binance, alpaca), req.confirm_live)
-    if res["status"] == "rejected" and any("live execution not authorized" in r for r in res["reasons"]):
-        raise HTTPException(403, res["reasons"][0])
-    return res
-
 
 @router.post("/monitor")
 async def monitor(db: Session = Depends(get_db), s: Settings = Depends(get_settings), who: Access = Depends(require_alpha_role("trader"))):
