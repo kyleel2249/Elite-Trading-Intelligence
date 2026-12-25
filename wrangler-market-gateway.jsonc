@@ -2,7 +2,7 @@
   "name": "sigmael-market-gateway",
   "main": "worker/market-gateway.ts",
   "compatibility_date": "2026-11-01",
-  "workers_dev": false,
+  "workers_dev": true,
   "placement": {
     "mode": "smart"
   },
