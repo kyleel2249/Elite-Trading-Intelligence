@@ -1,6 +1,7 @@
 package com.sigmael.bot.data
 
 import com.sigmael.bot.BuildConfig
+import com.sigmael.bot.domain.TradeRules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -101,10 +102,10 @@ class WorkerApiClient(
     }
 
     suspend fun loadDashboard(symbol: String = "XAUUSDT"): NativeDashboard = withContext(Dispatchers.IO) {
-        require(symbol.matches(Regex("[A-Z0-9]{5,20}"))) { "Invalid market symbol" }
+        require(TradeRules.isAllowedPortfolioSymbol(symbol)) { "Only Gold, GBP and EUR portfolios are enabled." }
         val warnings = mutableListOf<String>()
 
-        val tickerResponse = request("/api/market/ticker?venue=bybit&market=futures&symbol=" + enc(symbol))
+        val tickerResponse = request("/api/market/ticker?venue=bitget&market=futures&category=USDT-FUTURES&symbol=" + enc(symbol))
         val ticker = if (tickerResponse.code in 200..299) {
             runCatching {
                 val j = JSONObject(tickerResponse.body)
