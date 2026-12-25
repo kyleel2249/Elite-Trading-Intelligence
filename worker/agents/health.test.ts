@@ -34,7 +34,7 @@ test("runtime status identifies the Worker provider order and requested live fut
     ETI_AGENT_AUTOPILOT_EXECUTION_MODE: "bitget_live",
     ETI_EXECUTION_TOKEN: "configured",
     ETI_EXECUTION_LOG: {},
-    ETI_PORTFOLIO_DB: {},
+    ETI_AGENT_DB: {},
   });
   assert.deepEqual(status.marketData.workerProviderOrder, ["bybit", "bitget"]);
   assert.equal(status.marketData.bitgetServerSideScheduledAnalysis, true);
