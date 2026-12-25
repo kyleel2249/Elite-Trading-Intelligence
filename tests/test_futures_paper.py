@@ -50,7 +50,7 @@ def acct(db, balance="10000"):
 
 
 def open_(db, feed, **kw):
-    args = dict(symbol="BTCUSDT", direction="long", capital=D(1000), leverage=10)
+    args = dict(symbol="XAUUSDT", direction="long", capital=D(1000), leverage=10)
     args.update(kw)
     return run(paper.open_position(db, "a1", args.pop("symbol"), args.pop("direction"), args.pop("capital"),
                                    args.pop("leverage"), args.pop("stop_price", None), args.pop("take_profit_price", None),
@@ -84,14 +84,14 @@ def test_open_long_books_fee_margin_and_estimated_liquidation(db):
     assert r["liquidation"]["authoritative"] is False
     a = invariant(db)
     assert D(a.fees_paid) == D(p["entry_fee"]) and abs(D(a.fees_paid) - 5) < D("0.01")
-    s = paper.account_summary(db, a, {"BTCUSDT": D(100)})
+    s = paper.account_summary(db, a, {"XAUUSDT": D(100)})
     assert D(s["margin_in_use"]) == margin and D(s["available_balance"]) == D(a.wallet_balance) - margin
 
 
 def test_round_trip_profit_and_invariant(db):
     acct(db)
     open_(db, Feed("100"))
-    out = run(paper.close_position(db, "a1", "BTCUSDT", feed=Feed("110")))
+    out = run(paper.close_position(db, "a1", "XAUUSDT", feed=Feed("110")))
     assert out["status"] == "closed" and D(out["gross_pnl"]) > 900 and D(out["net_pnl"]) < D(out["gross_pnl"])
     a = invariant(db)
     assert D(a.wallet_balance) > 10000 and not paper._open_positions(db, "a1")
@@ -100,7 +100,7 @@ def test_round_trip_profit_and_invariant(db):
 def test_short_profits_when_price_falls(db):
     acct(db)
     open_(db, Feed("100"), direction="short")
-    out = run(paper.close_position(db, "a1", "BTCUSDT", feed=Feed("90")))
+    out = run(paper.close_position(db, "a1", "XAUUSDT", feed=Feed("90")))
     assert D(out["gross_pnl"]) > 900
     invariant(db)
 
@@ -271,18 +271,18 @@ def test_binance_feed_parses_mark_and_funding_and_reports_location_blocks():
     import httpx
 
     def ok(req):
-        assert req.url.path == "/fapi/v1/premiumIndex" and req.url.params["symbol"] == "BTCUSDT"
-        return httpx.Response(200, json={"symbol": "BTCUSDT", "markPrice": "65000.12", "lastFundingRate": "0.00010000"})
-    q = run(paper.binance_perp_feed("BTCUSDT", transport=httpx.MockTransport(ok)))
+        assert req.url.path == "/fapi/v1/premiumIndex" and req.url.params["symbol"] == "XAUUSDT"
+        return httpx.Response(200, json={"symbol": "XAUUSDT", "markPrice": "65000.12", "lastFundingRate": "0.00010000"})
+    q = run(paper.binance_perp_feed("XAUUSDT", transport=httpx.MockTransport(ok)))
     assert q.price == D("65000.12") and q.funding_rate == D("0.0001") and q.source == "binance_usdm_mark_price"
     with pytest.raises(paper.FeedError) as e:
-        run(paper.binance_perp_feed("BTCUSDT", transport=httpx.MockTransport(lambda r: httpx.Response(451))))
+        run(paper.binance_perp_feed("XAUUSDT", transport=httpx.MockTransport(lambda r: httpx.Response(451))))
     assert "location" in e.value.message
     with pytest.raises(paper.FeedError) as e:
         run(paper.binance_perp_feed("NOPE", transport=httpx.MockTransport(lambda r: httpx.Response(400))))
     assert e.value.status == 404
     with pytest.raises(paper.FeedError):
-        run(paper.binance_perp_feed("BTCUSDT", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"markPrice": "0"}))))
+        run(paper.binance_perp_feed("XAUUSDT", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"markPrice": "0"}))))
 
 
 @pytest.fixture()
@@ -311,19 +311,29 @@ def test_api_flow_create_order_mark_close(client):
     assert client.post("/api/futures-paper/accounts", json={"account_id": "demo", "starting_balance": "5000"}).status_code == 409
     o = client.post("/api/futures-paper/accounts/demo/orders",
                     json={"symbol": "btcusdt", "direction": "long", "capital_usdt": "500", "leverage": 5})
-    assert o.status_code == 200 and o.json()["position"]["symbol"] == "BTCUSDT"
+    assert o.status_code == 200 and o.json()["position"]["symbol"] == "XAUUSDT"
     s = client.get("/api/futures-paper/accounts/demo").json()
     assert len(s["open_positions"]) == 1 and s["unrealized_pnl"] is not None
     assert client.post("/api/futures-paper/accounts/demo/mark").json()["checked"] == 1
-    c = client.post("/api/futures-paper/accounts/demo/positions/BTCUSDT/close")
+    c = client.post("/api/futures-paper/accounts/demo/positions/XAUUSDT/close")
     assert c.status_code == 200 and c.json()["status"] == "closed"
     assert len(client.get("/api/futures-paper/accounts/demo/positions", params={"status": "closed"}).json()) == 1
     assert [e["event"] for e in client.get("/api/futures-paper/accounts/demo/events").json()][-1] == "account_created"
 
 
+def test_api_rejects_new_positions_outside_the_three_portfolios(client):
+    client.post("/api/futures-paper/accounts", json={"account_id": "scope", "starting_balance": "5000"})
+    for symbol in ("BTCUSDT", "ETHUSDT", "USDJPYUSDT"):
+        r = client.post("/api/futures-paper/accounts/scope/orders",
+                        json={"symbol": symbol, "direction": "long", "capital_usdt": "500", "leverage": 5,
+                              "stop_price": "90", "take_profit_price": "120"})
+        assert r.status_code == 403
+        assert "XAUUSDT" in r.text and "GBPUSDUSDT" in r.text and "EURUSDUSDT" in r.text
+
+
 def test_api_rejects_bad_orders_and_client_cannot_supply_a_price(client):
     client.post("/api/futures-paper/accounts", json={"account_id": "demo", "starting_balance": "5000"})
-    base = {"symbol": "BTCUSDT", "direction": "long", "capital_usdt": "500", "leverage": 5}
+    base = {"symbol": "XAUUSDT", "direction": "long", "capital_usdt": "500", "leverage": 5}
     assert client.post("/api/futures-paper/accounts/demo/orders", json={**base, "price": "1"}).status_code == 422
     assert client.post("/api/futures-paper/accounts/demo/orders", json={**base, "leverage": 151}).status_code == 422
     r = client.post("/api/futures-paper/accounts/demo/orders", json={**base, "leverage": 50})
@@ -339,5 +349,5 @@ def test_api_feed_outage_is_502_not_a_guess(client):
     paper.set_feed(f)
     client.post("/api/futures-paper/accounts", json={"account_id": "demo", "starting_balance": "5000"})
     r = client.post("/api/futures-paper/accounts/demo/orders",
-                    json={"symbol": "BTCUSDT", "direction": "long", "capital_usdt": "500", "leverage": 5})
+                    json={"symbol": "XAUUSDT", "direction": "long", "capital_usdt": "500", "leverage": 5})
     assert r.status_code == 502
