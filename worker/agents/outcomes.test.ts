@@ -19,7 +19,7 @@ function db() {
 }
 const event = {
   eventId: "fill-event-0001", decisionId: "decision-0001",
-  occurredAt: "2026-12-23T10:00:00.000Z", symbol: "BTCUSDT",
+  occurredAt: "2026-12-23T10:00:00.000Z", symbol: "XAUUSDT",
   venue: "bitget" as const, status: "partially_filled" as const,
   orderId: "bitget-order-1", quantity: 0.01, averageFillPrice: 90000,
   fees: 0.12, funding: -0.03, slippageBps: 1.8,
