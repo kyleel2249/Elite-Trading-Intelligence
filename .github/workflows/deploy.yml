@@ -329,7 +329,7 @@ jobs:
             printf '%s' "$bitget_probe_body" | node -e 'let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{try{const x=JSON.parse(s);if(x.error!=="market_data_unavailable"||x.submitsOrder!==false){console.error("Unexpected Bitget outage:",JSON.stringify(x));process.exit(1);}console.log("Bitget Omnisignal reports a classified upstream outage; execution remains disabled.");}catch(e){console.error(e.message);process.exit(1);}});' || failed=1
           else
             echo "::error::Bitget Omnisignal returned unexpected HTTP $bitget_probe_code"
-            printf '%s\\n' "$bitget_probe_body"
+            printf '%s\n' "$bitget_probe_body"
             failed=1
           fi
           forecast_response=''
