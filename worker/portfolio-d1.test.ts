@@ -8,6 +8,7 @@ import { sqliteD1 } from "./portfolio/testing.ts";
 import { handlePortfolio } from "./portfolio/routes.ts";
 import { placeInternal } from "./portfolio/engine.ts";
 import { D1KvAdapter } from "./storage/d1-kv.ts";
+import { buildInsertBatch, queryResults } from "../scripts/migrate-agent-kv.mjs";
 
 class MemKV { m = new Map<string, string>();
   async get(k: string) { return this.m.get(k) ?? null; } async put(k: string, v: string) { this.m.set(k, v); } async delete(k: string) { this.m.delete(k); }
@@ -66,6 +67,19 @@ test("[d1] end to end through the API: state says d1; migration from KV is maste
 });
 
 
+
+
+test("[d1] agent KV migration batches bounded, parameterized, idempotent inserts", () => {
+  const batch = buildInsertBatch([
+    { key: "agent:a", value: "{\\\"n\\\":1}", expires_at: null },
+    { key: "agent:b", value: "value", expires_at: 123 },
+  ]);
+  assert.ok(batch);
+  assert.match(batch.sql, /ON CONFLICT\\(key\\) DO NOTHING/);
+  assert.deepEqual(batch.params, ["agent:a", "{\\\"n\\\":1}", "", "agent:b", "value", "123"]);
+  assert.deepEqual(queryResults({ success: true, result: [{ success: true, results: [{ count: 2 }] }] }), [{ count: 2 }]);
+  assert.throws(() => queryResults({ success: false, errors: [{ message: "bad" }] }), /Cloudflare D1 query failed/);
+});
 
 test("[d1] expired portfolio KV values do not trigger read-time deletes and are pruned daily", async () => {
   const db = sqliteD1(), st = new PortfolioStore(db, "internal_paper");
