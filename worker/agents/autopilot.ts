@@ -158,7 +158,6 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   if (!env.ETI_EXECUTION_LOG) return skippedResult(env, disabled, "audit_log_missing", now);
   if (liveMode && !env.ETI_AGENT_DB) return skippedResult(env, disabled, "agent_audit_database_missing", now);
   if (liveMode && !mode.liveOrdersAllowed) return skippedResult(env, disabled, "bitget_live_gates_not_ready", now);
-  if (!liveMode && style === "scalping") return skippedResult(env, disabled, "short_agent_requires_live_futures", now);
   if (!liveMode && !env.ETI_PORTFOLIO_DB && !env.ETI_EXECUTION_LOG) return skippedResult(env, disabled, "portfolio_storage_missing", now);
 
   const config = readAutopilotConfig(env);
