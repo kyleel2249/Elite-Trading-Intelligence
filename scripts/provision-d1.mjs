@@ -34,7 +34,7 @@ export function parseDatabaseId(output) {
   // Wrangler/API JSON can wrap the UUID at the top level or under result.
   try {
     const value = JSON.parse(text);
-    const candidates = [value?.database_id, value?.uuid, value?.result?.uuid, value?.result?.database_id];
+    const candidates = [value?.database_id, value?.uuid, value?.result?.uuid, value?.result?.database_id, ...(Array.isArray(value?.d1_databases) ? value.d1_databases.map(db => db?.database_id) : [])];
     const id = candidates.find(v => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v));
     if (id) return id.toLowerCase();
   } catch {}
