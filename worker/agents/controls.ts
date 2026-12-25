@@ -142,9 +142,9 @@ export function riskReport(r: RiskDecision | null, now: number): AgentReport {
 
 // ------------------------------------------------------ 10. EXECUTION SPECIALIST
 export interface ExecutionSource { actorType: "manual_user" | "strategy" | "system" | "automation"; actorId: string; sourceName: string; strategyId?: string | null; signalId?: string | null; triggerReason?: string | null }
-export interface OrderTicket { broker: "alpaca" | "binance" | "eti_paper" | "bitget" | "oanda"; symbol: string; side: "buy" | "sell"; type: "limit"; quantity: number; limitPrice: number; timeInForce: "gtc"; clientOrderId: string; riskConfirmed: true; executionSource: ExecutionSource; bitgetMarket?: "spot" | "margin-crossed" | "margin-isolated" | "usdt-futures" | "usdc-futures" | "coin-futures"; leverage?: number; marginMode?: "crossed" | "isolated"; tradeSide?: "open" | "close"; reduceOnly?: boolean; plan?: { stop: number; tp1: number; tp2: number; tp3: number } }
+export interface OrderTicket { broker: "eti_paper" | "bitget"; symbol: string; side: "buy" | "sell"; type: "limit"; quantity: number; limitPrice: number; timeInForce: "gtc"; clientOrderId: string; riskConfirmed: true; executionSource: ExecutionSource; bitgetMarket?: "spot" | "margin-crossed" | "margin-isolated" | "usdt-futures" | "usdc-futures" | "coin-futures"; leverage?: number; marginMode?: "crossed" | "isolated"; tradeSide?: "open" | "close"; reduceOnly?: boolean; plan?: { stop: number; tp1: number; tp2: number; tp3: number } }
 export interface ExecutionRequest { broker?: string; clientOrderId?: string; riskConfirmed?: boolean; executionSource?: ExecutionSource; marketDataProvider?: string; bitgetMarket?: "spot" | "margin-crossed" | "margin-isolated" | "usdt-futures" | "usdc-futures" | "coin-futures"; leverage?: number; marginMode?: "crossed" | "isolated"; tradeSide?: "open" | "close"; reduceOnly?: boolean }
-export interface ExecutionReview { schema: "eti.execution.review/1"; requested: boolean; eligible: boolean; mode: "paper_testnet_only" | "internal_paper_only" | "bitget_live" | "oanda_live"; blockers: string[]; warnings: string[]; ticket: OrderTicket | null }
+export interface ExecutionReview { schema: "eti.execution.review/1"; requested: boolean; eligible: boolean; mode: "internal_paper_only" | "bitget_live"; blockers: string[]; warnings: string[]; ticket: OrderTicket | null }
 
 /** Builds a limit-order ticket only when every gate passes. Never submits; the route forwards to the existing /api/orders handler (token, kill switch, in-process paper safeguards, KV audit). */
 export function prepareTicket(a: {
@@ -152,27 +152,20 @@ export function prepareTicket(a: {
   account?: AccountState; integrity: Integrity; maxOrderQuantity?: number; decisionId: string;
 }): ExecutionReview {
   const q = a.request;
-  const base = { schema: "eti.execution.review/1" as const, mode: q?.broker === "eti_paper" ? "internal_paper_only" as const : q?.broker === "bitget" ? "bitget_live" as const : q?.broker === "oanda" ? "oanda_live" as const : "paper_testnet_only" as const };
+  const base = { schema: "eti.execution.review/1" as const, mode: q?.broker === "eti_paper" ? "internal_paper_only" as const : "bitget_live" as const };
   if (!q?.broker) return { ...base, requested: false, eligible: false, blockers: [], warnings: ["No broker specified: no ticket prepared. Live execution is not available through this system."], ticket: null };
-  const blockers: string[] = [], warnings: string[] = q.broker === "eti_paper" ? ["Simulated internal-paper order; no external exchange is contacted."] : q.broker === "oanda" ? ["OANDA account-specific instrument limits and final margin acceptance are checked by the live Worker adapter."] : q.broker === "bitget" ? ["Bitget contract precision, margin, leverage, notional and exchange limits are checked by the live Worker adapter."] : ["Exchange lot-size, tick-size and minimum-notional filters are not checked here; the broker may still reject the order."];
+  const blockers: string[] = [], warnings: string[] = q.broker === "eti_paper" ? ["Simulated internal-paper order; no external exchange is contacted."] : ["Bitget USDT-futures contract precision, margin, leverage, notional and exchange limits are checked by the live Worker adapter."];
   if (a.action === "NO_TRADE" || !a.proposal) blockers.push("no_trade_decision");
   if (!a.risk?.approved || !a.risk.sizing) blockers.push("risk_not_approved");
-  if (q.broker !== "alpaca" && q.broker !== "binance" && q.broker !== "eti_paper" && q.broker !== "bitget" && q.broker !== "oanda") blockers.push("unsupported_broker");
-  if (q.broker === "alpaca" && a.proposal?.symbol.endsWith("USDT")) blockers.push("alpaca_symbol_mismatch");
+  if (q.broker !== "eti_paper" && q.broker !== "bitget") blockers.push("unsupported_broker");
+  if (q.broker === "eti_paper" && a.proposal?.side !== "buy") blockers.push("internal_paper_long_only");
+  if (q.broker === "bitget" && q.bitgetMarket !== undefined && q.bitgetMarket !== "usdt-futures") blockers.push("portfolio_contract_type_not_enabled");
   if (typeof q.clientOrderId !== "string" || !/^[A-Za-z0-9_-]{8,36}$/.test(q.clientOrderId)) blockers.push("client_order_id_required");
   if (q.riskConfirmed !== true) blockers.push("risk_confirmation_required");
   if (a.integrity.killSwitch) blockers.push("kill_switch_active");
   if (!a.integrity.auditLogConfigured) blockers.push("audit_log_not_configured");
   let qty = a.risk?.sizing?.quantity ?? 0;
   if (q.broker === "bitget" && (q.bitgetMarket ?? "spot").endsWith("futures") && q.tradeSide !== "close" && Math.abs(a.account?.positionQuantity ?? 0) > 0) blockers.push("futures_position_already_open");
-  if (q.broker === "oanda" && q.tradeSide === "close") {
-    const held = a.account?.positionQuantity ?? 0;
-    const matching = a.proposal?.side === "sell" ? held > 0 : held < 0;
-    if (!matching) blockers.push("no_matching_oanda_position_to_close");
-    else qty = Math.min(qty, Math.abs(held));
-    if (q.reduceOnly !== true) blockers.push("oanda_close_requires_reduce_only");
-  }
-  if (q.broker === "oanda" && q.tradeSide !== "close" && Math.abs(a.account?.positionQuantity ?? 0) > 0) blockers.push("oanda_position_already_open");
   if (q.broker === "bitget" && (q.bitgetMarket ?? "spot").endsWith("futures") && q.tradeSide === "close") {
     const held = a.account?.positionQuantity ?? 0;
     const matching = a.proposal?.side === "buy" ? held < 0 : held > 0;
@@ -180,7 +173,7 @@ export function prepareTicket(a: {
     else qty = Math.min(qty, Math.abs(held));
     if (q.reduceOnly !== true) blockers.push("futures_close_requires_reduce_only");
   }
-  if (a.proposal?.side === "sell" && q.broker !== "oanda" && !(q.broker === "bitget" && (q.bitgetMarket ?? "spot").endsWith("futures"))) {
+  if (a.proposal?.side === "sell" && q.broker !== "bitget") {
     const held = a.account?.positionQuantity ?? 0;
     if (!(held > 0)) blockers.push("spot_short_not_supported"); else qty = Math.min(qty, held);
   }
@@ -188,11 +181,11 @@ export function prepareTicket(a: {
   if (!(qty > 0)) blockers.push("zero_quantity");
   if (blockers.length || !a.proposal) return { ...base, requested: true, eligible: false, blockers, warnings, ticket: null };
   const src = q.executionSource ?? { actorType: "strategy" as const, actorId: "eti-commander", sourceName: "ETI Multi-Agent Commander", strategyId: null, signalId: a.decisionId, triggerReason: "Commander consensus approved by Risk Manager" };
-  return { ...base, requested: true, eligible: true, blockers: [], warnings, ticket: { broker: q.broker as "alpaca" | "binance" | "eti_paper" | "bitget" | "oanda", symbol: a.proposal.symbol, side: a.proposal.side, type: "limit", quantity: qty, limitPrice: a.proposal.entry, timeInForce: "gtc", clientOrderId: q.clientOrderId as string, riskConfirmed: true, executionSource: src, ...(q.broker === "bitget" ? { bitgetMarket: q.bitgetMarket ?? "spot", ...(q.bitgetMarket?.endsWith("futures") ? { leverage: q.leverage ?? 1, marginMode: q.marginMode ?? "isolated", tradeSide: q.tradeSide ?? "open", reduceOnly: q.reduceOnly === true, plan: { stop: a.proposal.stop, tp1: a.proposal.targets[0], tp2: a.proposal.targets[1], tp3: a.proposal.targets[2] } } : {}) } : {}), ...(q.broker === "oanda" ? { tradeSide: q.tradeSide ?? "open", reduceOnly: q.reduceOnly === true, ...((q.tradeSide ?? "open") === "open" ? { plan: { stop: a.proposal.stop, tp1: a.proposal.targets[0], tp2: a.proposal.targets[1], tp3: a.proposal.targets[2] } } : {}) } : (q.broker === "eti_paper" && a.proposal.side === "buy") ? { plan: { stop: a.proposal.stop, tp1: a.proposal.targets[0], tp2: a.proposal.targets[1], tp3: a.proposal.targets[2] } } : {}) } };
+  return { ...base, requested: true, eligible: true, blockers: [], warnings, ticket: { broker: q.broker as "eti_paper" | "bitget", symbol: a.proposal.symbol, side: a.proposal.side, type: "limit", quantity: qty, limitPrice: a.proposal.entry, timeInForce: "gtc", clientOrderId: q.clientOrderId as string, riskConfirmed: true, executionSource: src, ...(q.broker === "bitget" ? { bitgetMarket: q.bitgetMarket ?? "spot", ...(q.bitgetMarket?.endsWith("futures") ? { leverage: q.leverage ?? 1, marginMode: q.marginMode ?? "isolated", tradeSide: q.tradeSide ?? "open", reduceOnly: q.reduceOnly === true, plan: { stop: a.proposal.stop, tp1: a.proposal.targets[0], tp2: a.proposal.targets[1], tp3: a.proposal.targets[2] } } : {}) } : {}),  } };
 }
 
 export function executionReport(e: ExecutionReview, now: number): AgentReport {
-  return makeReport("execution", { stance: "neutral", confidence: e.eligible ? 1 : 0, status: e.requested ? "ok" : "insufficient_data", summary: !e.requested ? "No execution requested; no order ticket prepared." : e.eligible ? (e.mode === "internal_paper_only" ? "Internal-paper order ticket prepared; no exchange is contacted." : e.mode === "bitget_live" ? "Bitget live order ticket prepared; the authenticated Worker gateway must still validate account, exchange and live-execution gates." : e.mode === "oanda_live" ? "OANDA live order ticket prepared; account-listed FX/CFD instrument, quote freshness, account margin and live-execution gates are checked by the Worker." : "Order ticket prepared (paper/testnet); not yet submitted.") : "Execution blocked: " + e.blockers.join(", "), evidence: e.blockers.map((b) => ({ label: "blocker", value: b })), warnings: e.warnings, missingInputs: e.requested ? [] : ["broker"] }, now);
+  return makeReport("execution", { stance: "neutral", confidence: e.eligible ? 1 : 0, status: e.requested ? "ok" : "insufficient_data", summary: !e.requested ? "No execution requested; no order ticket prepared." : e.eligible ? (e.mode === "internal_paper_only" ? "Internal-paper order ticket prepared; no exchange is contacted." : e.mode === "bitget_live" ? "Bitget live order ticket prepared; the authenticated Worker gateway must still validate account, exchange and live-execution gates." : "Order ticket prepared (paper/testnet); not yet submitted.") : "Execution blocked: " + e.blockers.join(", "), evidence: e.blockers.map((b) => ({ label: "blocker", value: b })), warnings: e.warnings, missingInputs: e.requested ? [] : ["broker"] }, now);
 }
 
 // ------------------------------------------------------- 11. PERFORMANCE AUDITOR
