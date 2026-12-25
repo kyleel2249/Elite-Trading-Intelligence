@@ -1,4 +1,4 @@
-/** Runs all twelve agents over one market snapshot and records every structured exchange on a message bus. */
+/** Runs shared deterministic evidence-analysis modules for the assigned portfolio trader and records their structured exchanges. These modules have no independent trading identity or order-submission authority. */
 import { AGENT_IDS, MessageBus, errorReport, validateReport } from "./types.ts";
 import type { AccountState, AgentId, AgentMessage, AgentReport, Integrity, MarketInput, SuppliedData } from "./types.ts";
 import { cryptoIntelligence, buildProposal, eliteTraderResearcher, eventHazard, macroIntelligence, newsIntelligence, quantitativeAnalyst, technicalAnalyst } from "./analysts.ts";
