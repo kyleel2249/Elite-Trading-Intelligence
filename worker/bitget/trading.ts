@@ -7,6 +7,7 @@ import { unresolvedUnknown, unknownMessage } from "../trade-desk/unknown.ts";
 import { bitgetCreds, bitgetSign, bitgetGetSigned, signedNow, hintFor } from "./api.ts";
 import { bitgetLimits, clampLeverage } from "./limits.ts";
 import { readOperationalConfig, isMarketDataFresh } from "../operational-config.ts";
+import { isAllowedPortfolioSymbol } from "../agents/portfolio-config.ts";
 
 type BitgetMarket = "spot" | "margin-crossed" | "margin-isolated" | "usdt-futures" | "usdc-futures" | "coin-futures";
 const MARKETS: BitgetMarket[] = ["spot","margin-crossed","margin-isolated","usdt-futures","usdc-futures","coin-futures"];
@@ -50,6 +51,7 @@ export async function placeBitgetLiveOrder(env:BitgetLiveEnv,body:any,deps:Bitge
 
   const market=String(body?.bitgetMarket??body?.market??"spot") as BitgetMarket;
   const symbol=typeof body?.symbol==="string"?body.symbol.trim().toUpperCase():"";
+  if(!isAllowedPortfolioSymbol(symbol)) return response({ok:false,error:"portfolio_not_enabled",allowedSymbols:["XAUUSDT","GBPUSDUSDT","EURUSDUSDT"],broker_contacted:false},403);
   const side=String(body?.side??"").toLowerCase(),type=String(body?.type??"market").toLowerCase();
   const qty=num(body?.quantity),price=num(body?.limitPrice),clientOid=String(body?.clientOrderId??"");
   const source=body?.executionSource;
