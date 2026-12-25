@@ -25,7 +25,7 @@ Market-data quality, liquidity/FVG confirmation, strategy validation, risk veto,
 
 ## Retired trading paths
 
-Generic scheduled paper trading, Global Alpha execution loops, AOTI, broad-universe scanners, precision auto-trading and legacy autonomous actors are not scheduled. The Worker execution gateway, futures endpoints, Bitget adapter and legacy Python execution engine reject new exposure outside the three enabled contracts. Existing off-scope positions are retained for close-only management and reconciliation.
+Generic scheduled paper trading, Global Alpha execution loops, AOTI, broad-universe scanners, precision auto-trading, the separate Binance testnet Futures agent and other legacy autonomous actors are retired. The Binance testnet gateway is close-only for existing positions. The Worker execution gateway, futures endpoints, Bitget adapter and legacy Python execution engine reject new exposure outside the three enabled contracts. Existing off-scope positions are retained for close-only management and reconciliation.
 
 ## D1 boundaries
 
