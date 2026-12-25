@@ -7,6 +7,7 @@ import { PortfolioStore, importKvToD1, openStore, SCHEMA, storageConfigured } fr
 import { sqliteD1 } from "./portfolio/testing.ts";
 import { handlePortfolio } from "./portfolio/routes.ts";
 import { placeInternal } from "./portfolio/engine.ts";
+import { D1KvAdapter } from "./storage/d1-kv.ts";
 
 class MemKV { m = new Map<string, string>();
   async get(k: string) { return this.m.get(k) ?? null; } async put(k: string, v: string) { this.m.set(k, v); } async delete(k: string) { this.m.delete(k); }
@@ -58,6 +59,27 @@ test("[d1] end to end through the API: state says d1; migration from KV is maste
   const st = (await call("/api/portfolio/state?environment=internal_paper", env.ETI_EXECUTION_TOKEN)).b;
   assert.equal(st.storage, "d1"); assert.equal(st.positions.length, 1); assert.equal(st.positions[0].qty, 1); assert.match(st.sync.consistency, /strongly consistent/);
   const direct = await importKvToD1(kv as any, env.ETI_PORTFOLIO_DB, "internal_paper"); assert.equal(direct.written, 0);
+});
+
+
+test("[d1] agent KV uses migrated schema and bounded keyset pagination without runtime DDL", async () => {
+  const db = sqliteD1();
+  await db.prepare("CREATE TABLE eti_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, expires_at INTEGER)").run();
+  db.queries.length = 0;
+  const kv = new D1KvAdapter(db);
+  await kv.put("agent:a", "A");
+  await kv.put("agent:b", "B");
+  await kv.put("agent:c", "C");
+  await kv.put("other:a", "X");
+  const first = await kv.list({ prefix: "agent:", limit: 2 });
+  assert.deepEqual(first.keys.map(x => x.name), ["agent:a", "agent:b"]);
+  assert.equal(first.list_complete, false);
+  const second = await kv.list({ prefix: "agent:", limit: 2, cursor: first.cursor });
+  assert.deepEqual(second.keys.map(x => x.name), ["agent:c"]);
+  assert.equal(second.list_complete, true);
+  assert.equal(await kv.get("agent:a"), "A");
+  assert.ok(db.queries.every(sql => !/^CREATE TABLE/i.test(sql)), "request path must not issue DDL");
+  assert.ok(db.queries.some(sql => sql.includes("key >= ? AND key < ?") && sql.includes("key > ?")), "list must use bounded keyset range");
 });
 
 import { readFileSync } from "node:fs";
