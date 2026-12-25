@@ -22,11 +22,7 @@ type RuntimeEnv = {
   BITGET_API_KEY?: string;
   BITGET_API_SECRET?: string;
   BITGET_API_PASSPHRASE?: string;
-  BITGET_DEMO_API_KEY?: string;
-  BITGET_DEMO_API_SECRET?: string;
-  BITGET_DEMO_API_PASSPHRASE?: string;
-  ETI_BITGET_DEMO_ENABLED?: string;
-  ETI_BITGET_DEMO_EGRESS_VERIFIED?: string;
+
   MARKET_PROVIDER_ORDER?: string;
 };
 
@@ -41,8 +37,7 @@ export function agentRuntimeStatus(env: RuntimeEnv) {
   const autopilotEnabled = env.ETI_AGENT_AUTOPILOT_ENABLED === "true";
   const autopilotLiveRequested = env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live";
   const autopilotDemoRequested = env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_demo";
-  const bitgetDemoCredentialsConfigured = !!(env.BITGET_DEMO_API_KEY && env.BITGET_DEMO_API_SECRET && env.BITGET_DEMO_API_PASSPHRASE);
-  const bitgetDemoReady = autopilotEnabled && autopilotDemoRequested && env.ETI_BITGET_DEMO_ENABLED === "true" && env.ETI_BITGET_DEMO_EGRESS_VERIFIED === "true" && bitgetDemoCredentialsConfigured && !!env.ETI_AGENT_DB && !!env.ETI_EXECUTION_LOG && !killSwitch;
+  const bitgetDemoReady = autopilotEnabled && autopilotDemoRequested && !!env.ETI_AGENT_DB && !!env.ETI_EXECUTION_LOG && !killSwitch;
   const autopilotLiveReady = autopilotEnabled && autopilotLiveRequested && bitgetGatewayConfigured && !!env.ETI_AGENT_DB && !!env.ETI_EXECUTION_LOG && !killSwitch;
   const oandaCredentialsConfigured = !!(env.OANDA_API_TOKEN && env.OANDA_ACCOUNT_ID);
   const oandaLiveAvailable = env.OANDA_LIVE_ENABLED === "true" && env.OANDA_EGRESS_VERIFIED === "true" && env.OANDA_ENVIRONMENT !== "practice" && oandaCredentialsConfigured && !!env.ETI_EXECUTION_LOG && !killSwitch;
@@ -97,9 +92,8 @@ export function agentRuntimeStatus(env: RuntimeEnv) {
     },
     bitget: {
       credentialsConfigured: bitgetCredentialsConfigured,
-      demoCredentialsConfigured: bitgetDemoCredentialsConfigured,
-      demoEnabled: env.ETI_BITGET_DEMO_ENABLED === "true",
-      demoEgressVerified: env.ETI_BITGET_DEMO_EGRESS_VERIFIED === "true",
+      demoVenue: "credential_free_internal_futures_simulator",
+      demoCredentialsRequired: false,
       demoAutopilotReady: bitgetDemoReady,
       liveEnabled: env.ETI_BITGET_LIVE_ENABLED === "true",
       workerEgressVerified: env.ETI_BITGET_EGRESS_VERIFIED === "true",
