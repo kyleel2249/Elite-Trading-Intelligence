@@ -304,11 +304,11 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     assignment.side === String(side ?? "").toUpperCase() &&
     requestedStrategy === assignment.strategy &&
     requestedInterval === assignment.interval;
-  if (!closeOnlyRequest && (!assignmentMatches || (!auth.agent && !isOperator(auth) && !auth.open)))
-    return refuse("agent_scope", 403, "trading_agent_assignment_mismatch", ["Every new entry must match one of the six assigned portfolio agents, including its exact symbol, direction, strategy and timeframe."]);
   if (!["alpaca", "binance", "eti_paper"].includes(broker) || !/^[A-Z0-9._-]{2,24}$/.test(symbol) || !["buy", "sell"].includes(side) || !(broker === "eti_paper" ? ["market", "limit", "stop"] : ["market", "limit"]).includes(type) ||
     !Number.isFinite(quantity) || quantity <= 0 || !safeOrderId(clientOrderId) || body?.riskConfirmed !== true)
     return refuse("validation", 400, "invalid_order", ["Provide broker, symbol, buy/sell, market/limit, positive quantity, unique clientOrderId (8–36 safe characters), and riskConfirmed:true after user review."]);
+  if (!closeOnlyRequest && (!assignmentMatches || (!auth.agent && !isOperator(auth) && !auth.open)))
+    return refuse("agent_scope", 403, "trading_agent_assignment_mismatch", ["Every new entry must match one of the six assigned portfolio agents, including its exact symbol, direction, strategy and timeframe."]);
   // Optional protective levels for a buy: {stop, tp1, tp2, tp3}. Validated against the entry inside the engine (internal) or stored as alert-only levels (testnet).
   let plan: { stop: number | null; tp: (number | null)[] } | null = null;
   if (body?.plan && typeof body.plan === "object") {
