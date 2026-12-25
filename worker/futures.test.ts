@@ -167,20 +167,24 @@ function lcg(seed: number) { let s = seed >>> 0; return () => (s = (Math.imul(s,
 function candles(n: number): Kline[] { const rnd = lcg(7), out: Kline[] = []; let prev = 100; for (let i = 0; i < n; i++) { const c = prev * (1 + 0.002 + 0.004 * (rnd() - 0.5)); out.push([NOW - 600_000 - (n - 1 - i) * 3_600_000, prev, Math.max(prev, c) * 1.001, Math.min(prev, c) * 0.999, c, 1000 + rnd() * 200]); prev = c; } return out; }
 const depthAround = (p: number): Depth => ({ bids: Array.from({ length: 30 }, (_, i) => [p * (1 - 0.0004 - i * 0.0004), 50] as [number, number]), asks: Array.from({ length: 30 }, (_, i) => [p * (1 + 0.0004 + i * 0.0004), 50] as [number, number]) });
 
-test("agent futures routes: bearer required, preview returns a plan, execute is blocked without confirmation", async () => {
-  const cs = candles(300), market: MarketInput = { symbol: "XAUUSDT", interval: "15m", candles: cs, depth: depthAround(cs[cs.length - 1][4]), provider: "test", fetchedAt: NOW, crossCheck: null, benchmark: null, failures: {} };
+test("separate Futures agent page and endpoints are retired", async () => {
   let baseCalls = 0, handlerCalls = 0;
-  const app = withFutures({ fetch: () => { baseCalls++; return new Response("base"); } } as any, { loadMarket: async () => market, loadProviders: async () => ({ supplied: {}, status: [] }), loadState: async () => st({ markPrice: cs[cs.length - 1][4] }), loadFilters: async () => ({ stepSize: 0.001, tickSize: 0.01, minNotional: 5 }), now: () => NOW });
+  const app = withFutures({ fetch: () => { baseCalls++; return new Response("base"); } } as any, {
+    loadMarket: async () => { handlerCalls++; throw new Error("retired route must not load market data"); },
+    loadProviders: async () => ({ supplied: {}, status: [] }),
+    loadState: async () => st(),
+    loadFilters: async () => ({ stepSize: 0.001, tickSize: 0.01, minNotional: 5 }),
+    now: () => NOW,
+  });
   const env: any = { ETI_EXECUTION_TOKEN: "x".repeat(32), ETI_FUTURES_ENABLED: "true", ETI_FUTURES_MAX_NOTIONAL_USD: "1000" };
-  const real = globalThis.fetch; globalThis.fetch = (async () => { handlerCalls++; return new Response("{}", { status: 404 }); }) as any;
-  try {
-    assert.equal(await (await app.fetch(new Request("https://e.test/other"), env)).text(), "base");
-    assert.equal((await app.fetch(new Request("https://e.test/api/agents/futures/analyze"), env)).status, 401);
-    const auth = { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN };
-    const a: any = await (await app.fetch(new Request("https://e.test/api/agents/futures/analyze?symbol=XAUUSDT&interval=15m", { headers: auth }), env)).json();
-    assert.equal(a.futuresPlan.schema, "eti.futures.plan/1"); assert.equal(a.futuresPlan.venue, "binance_futures_testnet"); assert.equal(a.analysis.reports.length, 12);
-    assert.ok(["BUY", "SHORT", "SELL", "COVER", "NO_TRADE"].includes(a.futuresPlan.action));
-    const r = await app.fetch(new Request("https://e.test/api/agents/futures/execute", { method: "POST", headers: auth, body: JSON.stringify({ symbol: "XAUUSDT" }) }), env), j: any = await r.json();
-    assert.equal(r.status, 410); assert.equal(j.error, "legacy_futures_agent_retired"); assert.equal(handlerCalls, 0, "the retired agent cannot reach the gateway");
-  } finally { globalThis.fetch = real; }
+  assert.equal(await (await app.fetch(new Request("https://e.test/other"), env)).text(), "base");
+  const page = await app.fetch(new Request("https://e.test/agents/futures"), env);
+  const analyze = await app.fetch(new Request("https://e.test/api/agents/futures/analyze?symbol=XAUUSDT"), env);
+  const execute = await app.fetch(new Request("https://e.test/api/agents/futures/execute", { method: "POST", body: JSON.stringify({ symbol: "XAUUSDT" }) }), env);
+  for (const response of [page, analyze, execute]) {
+    assert.equal(response.status, 410);
+    assert.equal(((await response.json()) as any).error, "legacy_futures_agent_retired");
+  }
+  assert.equal(handlerCalls, 0);
+  assert.equal(baseCalls, 1);
 });
