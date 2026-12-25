@@ -77,7 +77,7 @@ export async function handlePaper(req: Request, env: PaperEnv, deps: PaperDeps =
     const s = engine.state;
     return reply({ mode: "paper", simulated: true, equity: s.equity, startingEquity: engine.cfg.startingEquity, openPositions: s.positions, closedTrades: s.closed.length, killSwitch: s.killSwitch || envKill, envKillSwitch: envKill,
       safeguards: { engine: "in_process", externalRiskGateway: false }, config: engine.cfg, withdrawalPermissions: false, liveTradingAvailable: false, stateVersion: s.version,
-      scheduler: { ...(({ symbols, strategy, autoExecute, ignored, allPairs }) => ({ symbols, strategy, autoExecute, ignoredSymbols: ignored, ...(allPairs ? { allPairs: true } : {}) }))(cycleConfig(env)), maxSymbolsPerRun: cycleLimit(env), lastRun: await readLastRun(env) },
+      scheduler: { enabled: false, reason: "legacy_generic_paper_cycle_retired", lastRun: await readLastRun(env) },
       note: "Simulated fills against live public prices; no broker is contacted. State is stored in KV without transactions, so issue paper requests one at a time." });
   }
   if (path === "/api/paper/performance") {
@@ -127,7 +127,7 @@ export async function tickSymbol(engine: PaperEngine, env: PaperEnv, symbol: str
   const pending = bars.filter(b => b.ts > (p.lastBarTs ?? p.openedAt)).length, events = await engine.processBars(symbol, bars);
   return { status: 200, body: { symbol, barsPending: pending, events, position: engine.state.positions.find(x => x.symbol === symbol) ?? null, equity: engine.state.equity, granularity: "closed 1-minute bars; stop-first when a bar touches both stop and target" } };
 }
-/** Analyse a symbol and, when `execute` is true, open a paper position if the plan is BUY/SELL and the in-process safeguards pass. */
+/** Read-only legacy signal analysis. The generic strategy runner has no trading authority. */
 export async function evaluateSymbol(engine: PaperEngine, env: PaperEnv, symbol: string, strategy: Strategy, execute: boolean, now: number, envKill: boolean): Promise<OpResult> {
   if (execute) return { status: 403, body: { error: "legacy_autonomous_trader_retired", allowedSymbols: TRADING_SYMBOLS, submitsOrder: false } };
   let active; try { active = await activeOptions(env.ETI_EXECUTION_LOG as any, () => now); } catch { return { status: 503, body: { error: "params_unavailable", message: "The parameter registry could not be read, so no new analysis or entry is made.", submitsOrder: false } }; }
@@ -136,39 +136,11 @@ export async function evaluateSymbol(engine: PaperEngine, env: PaperEnv, symbol:
   const { version, name, ...opts } = active;
   const plan = runOmnisignal({ symbol, strategy, candles: inputs.candles, depth: inputs.depth, now }, { roundTripCostBps: costBpsFrom(env), ...opts, ...expectancyOptions(await expectancyFor(env, strategy, symbol, now)) });
   const out: Record<string, unknown> = { symbol, strategy, parameters: { version, name }, plan, executed: false, event: null, submitsOrder: false };
-  if (!execute) return { status: 200, body: out };
-  if (envKill) { out.event = { type: "REJECTED", reasons: ["Emergency kill switch (ETI_KILL_SWITCH) is active"] }; return { status: 423, body: out }; }
-  if (plan.decision === "BUY" || plan.decision === "SELL") {
-    let m; try { m = await loadMinuteBars(env, symbol, null, now); } catch { m = { bars: [], price: null, provider: "unknown" }; }
-    out.event = m.price === null ? { type: "REJECTED", reasons: ["No fresh live price available for a paper fill"] } : await engine.open(plan, m.price, now);
-    out.executed = (out.event as { type: string }).type === "OPENED";
-  } else out.event = { type: "REJECTED", reasons: [`Decision is ${plan.decision}; nothing to execute`] };
   return { status: 200, body: out };
 }
 
-// ---------- scheduled cycle ----------
-/** Free-plan Workers allow ~50 subrequests per invocation and one symbol costs ~10, so a run is capped. */
-export const MAX_CYCLE_SYMBOLS = 3;
-/** Paid-plan Workers allow far more subrequests per invocation, so a paid deployment (ETI_ANALYSIS_PLAN=paid) evaluates more symbols per run. */
-export const PAID_CYCLE_SYMBOLS = 20;
-export const cycleLimit = (env: PaperEnv): number => ((env as any).ETI_ANALYSIS_PLAN === "paid" ? PAID_CYCLE_SYMBOLS : MAX_CYCLE_SYMBOLS);
-/** ETI_PAPER_SYMBOLS may contain ALL (or *): every pair in the scanned market universe is evaluated, a few per run in rotation. */
-const WILDCARDS = new Set(["ALL", "*"]);
-export interface CycleConfig { symbols: string[]; strategy: Strategy; autoExecute: boolean; ignored: string[]; allPairs?: boolean }
-export function cycleConfig(env: PaperEnv): CycleConfig {
-  const tokens = (env.ETI_PAPER_SYMBOLS || "").split(",").map(x => x.trim().toUpperCase()).filter(Boolean);
-  const allPairs = tokens.some(t => WILDCARDS.has(t)), raw = tokens.filter(t => !WILDCARDS.has(t)), limit = cycleLimit(env);
-  const good = [...new Set(raw.filter(x => /^[A-Z0-9]{5,20}$/.test(x)))];
-  const strategy = STRATEGIES.includes(env.ETI_PAPER_STRATEGY as Strategy) ? (env.ETI_PAPER_STRATEGY as Strategy) : "intraday";
-  return { symbols: good.slice(0, limit), strategy, autoExecute: env.ETI_PAPER_AUTOEXECUTE === "true", ignored: [...raw.filter(x => !good.includes(x)), ...good.slice(limit)], ...(allPairs ? { allPairs: true } : {}) };
-}
-/** Pure: the next symbols to evaluate in an all-pairs rotation. Never-evaluated first, then the least recently evaluated; ties go to the more liquid pair. */
-export function pickRotation(universe: { symbol: string; quoteVolume: number }[], lastEvaluated: Record<string, number>, exclude: Set<string>, slots: number): string[] {
-  if (slots <= 0) return [];
-  return universe.filter(u => !exclude.has(u.symbol)).sort((a, b) => (lastEvaluated[a.symbol] ?? 0) - (lastEvaluated[b.symbol] ?? 0) || b.quoteVolume - a.quoteVolume || a.symbol.localeCompare(b.symbol)).slice(0, slots).map(u => u.symbol);
-}
 export interface CycleItem { symbol: string; action: "tick" | "evaluate"; decision?: string; event?: string; reasons?: string[]; events?: string[]; error?: string }
-export interface CycleSummary { ran: boolean; reason?: string; at: string; autoExecute?: boolean; strategy?: Strategy; items: CycleItem[]; ignoredSymbols?: string[]; killSwitch?: boolean; equity?: number; openPositions?: number; universe?: { size: number; rotatedIn: number } }
+export interface CycleSummary { ran: boolean; reason?: string; at: string; items: CycleItem[] }
 const LASTRUN_KEY = "eti:paper:lastrun";
 
 /** One scheduled pass: manage every open position, then evaluate configured symbols. Disabled unless ETI_PAPER_SYMBOLS is set.
