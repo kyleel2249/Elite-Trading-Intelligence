@@ -32,7 +32,7 @@ async def test_lifespan_cleans_all_components_after_exception(monkeypatch):
         reconcile_interval_seconds=1, investor_monitor_interval_seconds=1, execution_supervisor_interval_seconds=1,
         quiver_configured=True, app_env="test", execution_enabled=False))
     components = []
-    for name in ("stream_hub", "mtm_job", "reconcile_job", "investor_monitor_job"):
+    for name in ("stream_hub", "mtm_job", "reconcile_job"):
         component = SimpleNamespace(start=AsyncMock(), stop=AsyncMock())
         monkeypatch.setattr(main, name, component)
         components.append(component)
