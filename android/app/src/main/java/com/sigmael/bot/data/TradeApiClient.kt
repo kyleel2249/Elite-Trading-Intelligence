@@ -30,7 +30,7 @@ data class LeverageRange(val min: Int, val max: Int)
 
 /**
  * Orders and agent control sent from the phone. Exchange keys stay on the Worker.
- * No sign-in or token is needed; the demo session cookie lives in memory only.
+ * No sign-in or token is needed; the paper session cookie lives in memory only.
  */
 class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
     private val base = baseUrl.trimEnd('/')
@@ -166,7 +166,7 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
         paperCookie?.let { return it }
         val reply = request("/api/auth/session", JSONObject().put("environment", "paper"))
         val cookie = reply.cookies.joinToString("; ") { it.substringBefore(';') }
-        if (!reply.ok || cookie.isEmpty()) throw TradeException("Demo session refused: " + reply.error())
+        if (!reply.ok || cookie.isEmpty()) throw TradeException("Paper session refused: " + reply.error())
         paperCookie = cookie
         return cookie
     }
@@ -212,7 +212,7 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
     }
 
     private suspend fun placeDemo(ticket: OrderTicket): String =
-        io("No reply from the server. Check demo history before retrying.") {
+        io("No reply from the server. Check paper history before retrying.") {
             val body = orderBody(ticket).put("broker", "eti_paper")
             if (ticket.buy && (ticket.stopLoss != null || ticket.takeProfit != null)) {
                 val plan = JSONObject()
@@ -227,8 +227,8 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
             }
             if (!reply.ok) throw TradeException(reply.error())
             val fill = reply.json.optJSONObject("fill")
-            if (fill != null) "Demo order filled at " + fill.optDouble("price")
-            else "Demo order " + (reply.json.optJSONObject("order")?.optString("status") ?: "resting")
+            if (fill != null) "Paper order filled at " + fill.optDouble("price")
+            else "Paper order " + (reply.json.optJSONObject("order")?.optString("status") ?: "resting")
         }
 
     private suspend fun placeLive(ticket: OrderTicket): String {
@@ -266,12 +266,12 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
         val control = json.optJSONObject("control")
         val blockers = json.optJSONArray("liveBlockers") ?: JSONArray()
         val text = buildString {
-            append("Agents ").append(if (enabled) "ON" else "OFF").append(" · ").append(if (live) "LIVE" else "DEMO")
+            append("Agents ").append(if (enabled) "ON" else "OFF").append(" · ").append(if (live) "LIVE" else "PAPER")
             if (control != null) {
                 val symbols = control.optJSONArray("symbols") ?: JSONArray()
-                append("\nPairs: ").append((0 until symbols.length()).joinToString(", ") { symbols.optString(it) })
+                append("\nPortfolios: ").append((0 until symbols.length()).joinToString(", ") { symbols.optString(it) })
                 append("\n").append(control.optInt("leverage", 1)).append("x ").append(control.optString("marginMode", "isolated"))
-            } else append("\nNo pairs sent yet; press Start.")
+            } else append("\nFixed portfolios: Gold, GBP and EUR. Press Start to enable their six agents.")
             if (blockers.length() > 0) append("\nLive blocked: ").append((0 until blockers.length()).joinToString(", ") { blockers.optString(it) })
             json.optJSONObject("last")?.let { append("\nLast ").append(describe(it)) }
         }
@@ -285,7 +285,7 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
         .put("leverage", leverage)
         .put("marginMode", marginMode)
 
-    /** Sends the current selection to running agents. Never starts them or changes demo/live. */
+    /** Sends the current selection to running agents. Never starts them or changes paper/live. */
     suspend fun sync(symbols: List<String>, styles: Collection<DeskStyle>) = io("Agents were not updated: network unavailable.") {
         val reply = request("/api/autotrade", agentBody("sync", symbols, styles))
         if (!reply.ok) throw TradeException("Agents were not updated: " + reply.error())
