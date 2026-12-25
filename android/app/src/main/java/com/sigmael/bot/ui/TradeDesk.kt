@@ -448,7 +448,7 @@ fun TradeDesk(state: TradeDeskState) {
             )
             Text(state.agents?.text ?: state.agentError ?: "Loading agent status…", fontSize = 12.sp, color = Muted)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Action(if (state.agents?.enabled == true) "AUTO TRADE · ON" else "AUTO TRADE", Positive, !state.busy, Modifier.weight(1f)) { state.agentsAction("start") }
+                Action(if (state.agents?.enabled == true) "STOP AUTO TRADE" else "AUTO TRADE", if (state.agents?.enabled == true) Negative else Positive, !state.busy, Modifier.weight(1f)) { state.agentsAction(if (state.agents?.enabled == true) "stop" else "start") }
                 Action("Stop", Negative, !state.busy, Modifier.weight(1f)) { state.agentsAction("stop") }
             }
             Action("RUN NOW · trigger agents", Accent, !state.busy, Modifier.fillMaxWidth()) { state.agentsAction("run") }
