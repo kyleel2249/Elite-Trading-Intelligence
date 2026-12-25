@@ -310,7 +310,7 @@ def test_api_flow_create_order_mark_close(client):
     assert r.status_code == 201 and r.json()["simulated"] is True
     assert client.post("/api/futures-paper/accounts", json={"account_id": "demo", "starting_balance": "5000"}).status_code == 409
     o = client.post("/api/futures-paper/accounts/demo/orders",
-                    json={"symbol": "btcusdt", "direction": "long", "capital_usdt": "500", "leverage": 5})
+                    json={"symbol": "xauusdt", "direction": "long", "capital_usdt": "500", "leverage": 5})
     assert o.status_code == 200 and o.json()["position"]["symbol"] == "XAUUSDT"
     s = client.get("/api/futures-paper/accounts/demo").json()
     assert len(s["open_positions"]) == 1 and s["unrealized_pnl"] is not None
