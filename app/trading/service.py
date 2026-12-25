@@ -14,6 +14,7 @@ from typing import Any, Optional
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
+from app.trading_scope import is_enabled_trading_symbol, trading_scope_error
 from app.integrations.alpaca import AlpacaClient
 from app.integrations.binance import BinanceClient
 from app.integrations.oanda import OandaClient, OandaError
@@ -172,6 +173,9 @@ class TradingService:
         """
         provider, environment = provider.strip().lower(), environment.strip().lower()
         side, order_type, symbol = side.strip().lower(), order_type.strip().lower(), symbol.strip().upper()
+        if not is_enabled_trading_symbol(symbol) and not system_exit:
+            reason = trading_scope_error(symbol)
+            return {"status": "rejected", "reason": reason, "reasons": [reason], "risk": {"decision": "REJECTED", "approved": False, "reasons": [reason]}}
         client_order_id = self._client_order_id()
         protection = CapitalProtectionService(self.db, self.settings)
         price_for_risk = limit_price or reference_price or fill_price_hint
