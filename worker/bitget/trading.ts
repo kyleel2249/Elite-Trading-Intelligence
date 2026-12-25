@@ -51,7 +51,8 @@ export async function placeBitgetLiveOrder(env:BitgetLiveEnv,body:any,deps:Bitge
 
   const market=String(body?.bitgetMarket??body?.market??"spot") as BitgetMarket;
   const symbol=typeof body?.symbol==="string"?body.symbol.trim().toUpperCase():"";
-  if(!isAllowedPortfolioSymbol(symbol)) return response({ok:false,error:"portfolio_not_enabled",allowedSymbols:["XAUUSDT","GBPUSDUSDT","EURUSDUSDT"],broker_contacted:false},403);
+  const closeOnly=body?.tradeSide==="close"||body?.reduceOnly===true;
+  if(!isAllowedPortfolioSymbol(symbol)&&!closeOnly) return response({ok:false,error:"portfolio_not_enabled",allowedSymbols:["XAUUSDT","GBPUSDUSDT","EURUSDUSDT"],broker_contacted:false},403);
   const side=String(body?.side??"").toLowerCase(),type=String(body?.type??"market").toLowerCase();
   const qty=num(body?.quantity),price=num(body?.limitPrice),clientOid=String(body?.clientOrderId??"");
   const source=body?.executionSource;
