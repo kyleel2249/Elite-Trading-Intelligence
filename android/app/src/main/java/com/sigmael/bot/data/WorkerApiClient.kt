@@ -12,6 +12,8 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.io.IOException
+import kotlin.math.abs
 
 data class ApiConnectivity(
     val connected: Boolean,
@@ -96,6 +98,68 @@ data class NativeDashboard(
 class WorkerApiClient(
     private val baseUrl: String = BuildConfig.WEB_APP_URL
 ) {
+    /** Public, read-only device-side fallback when Cloudflare's Worker egress is blocked by Bitget. */
+    private fun directBitgetData(path: String): JSONArray {
+        val connection = URL("https://api.bitget.com/api/v2/mix/market/$path").openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 15_000
+            connection.instanceFollowRedirects = false
+            connection.setRequestProperty("Accept", "application/json")
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val root = runCatching { JSONObject(stream?.bufferedReader()?.use { it.readText().take(4_000_000) }.orEmpty()) }.getOrNull()
+                ?: throw IOException("Bitget returned an unreadable market response.")
+            if (code !in 200..299 || root.optString("code") != "00000") throw IOException("Bitget market feed returned HTTP $code.")
+            return root.optJSONArray("data") ?: JSONArray()
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun directBitgetTicker(symbol: String): NativeMarketTicker? {
+        val row = directBitgetData("ticker?productType=usdt-futures&symbol=$symbol").optJSONObject(0) ?: return null
+        val last = row.optString("lastPr").toDoubleOrNull() ?: row.optDouble("lastPr", Double.NaN)
+        if (!last.isFinite() || last <= 0.0) return null
+        val change = row.optString("change24h").toDoubleOrNull() ?: row.optDouble("change24h", 0.0)
+        return NativeMarketTicker(
+            symbol = row.optString("symbol", symbol),
+            provider = "bitget_direct_mobile",
+            lastPrice = last,
+            priceChangePercent = if (abs(change) <= 1.0) change * 100.0 else change,
+            highPrice = row.optString("high24h").toDoubleOrNull() ?: last,
+            lowPrice = row.optString("low24h").toDoubleOrNull() ?: last,
+            volume = row.optString("baseVolume").toDoubleOrNull() ?: 0.0,
+            timestamp = row.optString("ts").toLongOrNull() ?: System.currentTimeMillis()
+        )
+    }
+
+    private fun parseCandleRows(rows: JSONArray): List<NativeCandle> = buildList {
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONArray(i) ?: continue
+            if (row.length() < 6) continue
+            val candle = NativeCandle(
+                row.optLong(0), row.optDouble(1, Double.NaN), row.optDouble(2, Double.NaN),
+                row.optDouble(3, Double.NaN), row.optDouble(4, Double.NaN), row.optDouble(5, Double.NaN)
+            )
+            if (listOf(candle.open, candle.high, candle.low, candle.close, candle.volume).all { it.isFinite() } &&
+                candle.open > 0 && candle.high >= maxOf(candle.open, candle.close, candle.low) &&
+                candle.low <= minOf(candle.open, candle.close, candle.high) && candle.volume >= 0
+            ) add(candle)
+        }
+    }.sortedBy { it.openedAt }.distinctBy { it.openedAt }
+
+    private fun directBitgetCandles(symbol: String, interval: String, limit: Int): List<NativeCandle> {
+        val granularity = when (interval.lowercase()) {
+            "1h" -> "1H"
+            "4h" -> "4H"
+            "1d" -> "1D"
+            else -> interval
+        }
+        return parseCandleRows(directBitgetData("candles?productType=usdt-futures&symbol=$symbol&granularity=$granularity&limit=$limit"))
+    }
+
     suspend fun checkProviders(): ApiConnectivity = withContext(Dispatchers.IO) {
         val response = request("/api/market/providers")
         if (response.code in 200..299) {
@@ -110,22 +174,21 @@ class WorkerApiClient(
         val warnings = mutableListOf<String>()
 
         val tickerResponse = request("/api/market/ticker?venue=bitget&market=futures&category=USDT-FUTURES&symbol=" + enc(symbol))
-        val ticker = if (tickerResponse.code in 200..299) {
-            runCatching {
-                val j = JSONObject(tickerResponse.body)
-                NativeMarketTicker(
-                    symbol = j.optString("symbol", symbol),
-                    provider = tickerResponse.provider ?: "unknown",
-                    lastPrice = j.optDouble("lastPrice", Double.NaN),
-                    priceChangePercent = j.optDouble("priceChangePercent", Double.NaN),
-                    highPrice = j.optDouble("highPrice", Double.NaN),
-                    lowPrice = j.optDouble("lowPrice", Double.NaN),
-                    volume = j.optDouble("volume", Double.NaN)
-                ).takeIf { it.lastPrice.isFinite() && it.lastPrice > 0.0 }
-            }.getOrNull().also { if (it == null) warnings += "Ticker response was invalid." }
-        } else {
-            warnings += "Ticker unavailable (HTTP ${tickerResponse.code})."
-            null
+        val workerTicker = if (tickerResponse.code in 200..299) runCatching {
+            val j = JSONObject(tickerResponse.body)
+            NativeMarketTicker(
+                symbol = j.optString("symbol", symbol),
+                provider = tickerResponse.provider ?: "worker",
+                lastPrice = j.optDouble("lastPrice", Double.NaN),
+                priceChangePercent = j.optDouble("priceChangePercent", Double.NaN),
+                highPrice = j.optDouble("highPrice", Double.NaN),
+                lowPrice = j.optDouble("lowPrice", Double.NaN),
+                volume = j.optDouble("volume", Double.NaN)
+            ).takeIf { it.lastPrice.isFinite() && it.lastPrice > 0.0 }
+        }.getOrNull() else null
+        val ticker = workerTicker ?: runCatching { directBitgetTicker(symbol) }.getOrNull().also {
+            if (it != null) warnings += "$symbol quote sourced directly from Bitget on this device; Worker market egress is unavailable."
+            else warnings += "Ticker unavailable from both Worker and direct Bitget mobile feed (HTTP ${tickerResponse.code})."
         }
 
         // Keep all three portfolio quotes visible while the selected portfolio drives candles and council analysis.
@@ -133,11 +196,11 @@ class WorkerApiClient(
             listOf("GBPUSDUSDT", "EURUSDUSDT").map { portfolioSymbol ->
                 async {
                     val response = request("/api/market/ticker?venue=bitget&market=futures&category=USDT-FUTURES&symbol=" + enc(portfolioSymbol))
-                    val quote = if (response.code in 200..299) runCatching {
+                    val workerQuote = if (response.code in 200..299) runCatching {
                         val j = JSONObject(response.body)
                         NativeMarketTicker(
                             symbol = j.optString("symbol", portfolioSymbol),
-                            provider = response.provider ?: "unknown",
+                            provider = response.provider ?: "worker",
                             lastPrice = j.optDouble("lastPrice", Double.NaN),
                             priceChangePercent = j.optDouble("priceChangePercent", Double.NaN),
                             highPrice = j.optDouble("highPrice", Double.NaN),
@@ -145,14 +208,18 @@ class WorkerApiClient(
                             volume = j.optDouble("volume", Double.NaN)
                         ).takeIf { it.lastPrice.isFinite() && it.lastPrice > 0.0 }
                     }.getOrNull() else null
-                    portfolioSymbol to quote
+                    val quote = workerQuote ?: runCatching { directBitgetTicker(portfolioSymbol) }.getOrNull()
+                    Triple(portfolioSymbol, quote, workerQuote == null && quote != null)
                 }
             }.awaitAll()
         }
         val portfolioTickers = buildList {
             ticker?.let { add(it) }
-            additionalTickers.forEach { (portfolioSymbol, quote) ->
-                if (quote != null) add(quote) else warnings += "$portfolioSymbol portfolio quote unavailable."
+            additionalTickers.forEach { (portfolioSymbol, quote, directFallback) ->
+                if (quote != null) {
+                    add(quote)
+                    if (directFallback) warnings += "$portfolioSymbol quote sourced directly from Bitget on this device."
+                } else warnings += "$portfolioSymbol quote unavailable from Worker and direct Bitget mobile feed."
             }
         }.distinctBy { it.symbol }.sortedBy { quote ->
             val index = listOf("XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT").indexOf(quote.symbol)
@@ -161,25 +228,17 @@ class WorkerApiClient(
 
         fun loadCandles(interval: String, limit: Int): List<NativeCandle> {
             val response = request("/api/market/klines?venue=bitget&market=futures&category=USDT-FUTURES&symbol=" + enc(symbol) + "&interval=" + interval + "&limit=" + limit)
-            if (response.code !in 200..299) {
-                warnings += "${interval} candles unavailable (HTTP ${response.code})."
-                return emptyList()
+            val workerCandles = if (response.code in 200..299) runCatching {
+                parseCandleRows(JSONArray(response.body))
+            }.getOrDefault(emptyList()) else emptyList()
+            if (workerCandles.isNotEmpty()) return workerCandles
+            val directCandles = runCatching { directBitgetCandles(symbol, interval, limit) }.getOrDefault(emptyList())
+            if (directCandles.isNotEmpty()) {
+                warnings += "$interval candles sourced directly from Bitget on this device."
+                return directCandles
             }
-            return runCatching {
-                val array = JSONArray(response.body)
-                buildList {
-                    for (i in 0 until array.length()) {
-                        val row = array.optJSONArray(i) ?: continue
-                        if (row.length() < 6) continue
-                        val candle = NativeCandle(row.optLong(0), row.optDouble(1, Double.NaN),
-                            row.optDouble(2, Double.NaN), row.optDouble(3, Double.NaN),
-                            row.optDouble(4, Double.NaN), row.optDouble(5, Double.NaN))
-                        if (listOf(candle.open, candle.high, candle.low, candle.close, candle.volume).all { it.isFinite() } &&
-                            candle.open > 0 && candle.high >= maxOf(candle.open, candle.close, candle.low) &&
-                            candle.low <= minOf(candle.open, candle.close, candle.high) && candle.volume >= 0) add(candle)
-                    }
-                }.sortedBy { it.openedAt }.distinctBy { it.openedAt }
-            }.getOrElse { warnings += "${interval} candle payload could not be parsed."; emptyList() }
+            warnings += "$interval candles unavailable from Worker and direct Bitget mobile feed (HTTP ${response.code})."
+            return emptyList()
         }
         val candles = loadCandles("15m", 240)
         val timeframeCandles = mapOf(
