@@ -109,6 +109,7 @@ test("[d1] agent KV uses migrated schema and bounded keyset pagination without r
   assert.deepEqual(first.keys.map(x => x.name), ["agent:a", "agent:b"]);
   assert.equal(first.list_complete, false);
   const second = await kv.list({ prefix: "agent:", limit: 2, cursor: first.cursor });
+  const listQueries = db.queries.slice();
   assert.deepEqual(second.keys.map(x => x.name), ["agent:c"]);
   assert.equal(second.list_complete, true);
   assert.equal(await kv.get("agent:a"), "A");
@@ -120,7 +121,7 @@ test("[d1] agent KV uses migrated schema and bounded keyset pagination without r
   assert.equal(await kv.pruneExpired(2), 1, "daily maintenance removes expired rows");
   assert.equal(db.queries.filter(sql => /^DELETE FROM eti_kv/.test(sql)).length, 1);
   assert.ok(db.queries.every(sql => !/^CREATE TABLE/i.test(sql)), "request path must not issue DDL");
-  assert.ok(db.queries.some(sql => sql.includes("key >= ? AND key < ?") && sql.includes("key > ?")), "list must use bounded keyset range");
+  assert.ok(listQueries.some(sql => sql.includes("key >= ? AND key < ?") && sql.includes("key > ?")), "list must use bounded keyset range");
 });
 
 import { readFileSync } from "node:fs";
@@ -134,7 +135,7 @@ test("[d1] migration file mirrors the runtime schema; provisioning helpers patch
   const patched = patchWrangler(cfg, "eti-portfolio-db", id); assert.ok(patched.includes('"ETI_PORTFOLIO_DB"') && patched.includes(id)); assert.equal(patchWrangler(patched, "eti-portfolio-db", id), patched, "idempotent");
   assert.doesNotThrow(() => JSON.parse(patched.replace(/^\s*\/\/.*$/gm, "")), "patched wrangler.jsonc is still valid JSON");
   assert.equal(parseDatabaseId('[[d1_databases]]\nbinding = "DB"\ndatabase_name = "x"\ndatabase_id = "' + id + '"'), id);
-  assert.equal(parseDatabaseId('[[d1_databases]]\\r\\nbinding = "DB"\\r\\ndatabase_id = "' + id + '" # provisioned'), id);
+  assert.equal(parseDatabaseId('[[d1_databases]]\r\nbinding = "DB"\r\ndatabase_id = "' + id + '" # provisioned'), id);
   assert.equal(parseDatabaseId('{ "d1_databases": [ { "database_id": "' + id + '" } ] }'), id);
   assert.equal(parseDatabaseId('{ "result": { "uuid": "' + id + '" } }'), id);
   assert.throws(() => parseDatabaseId("nothing here"));
