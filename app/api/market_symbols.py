@@ -14,8 +14,6 @@ from app.integrations.bybit import BybitClient
 from app.integrations.oanda import OandaClient
 from app.market import binance_hosts as bh
 from app.market import history_extra as hx
-from app.market import symbols as sym_mod
-from app.market import symbols_extra as extra
 from app.market.data_quality import assess_kline
 from app.market.normalization import normalize_binance_kline
 from app.market.service import MarketService
@@ -26,55 +24,46 @@ router = APIRouter(tags=["market-symbols"])
 Provider = Literal["bybit", "binance", "bitget", "alpaca", "oanda", "twelvedata"]
 
 
-async def _source(provider: str, settings: Settings, refresh: bool):
-    if provider in extra.EXTRA_PROVIDERS:
-        return await extra.get_source(provider, settings, refresh=refresh)
-    return await sym_mod.get_source(provider, settings, refresh=refresh)
-
-
 @router.get("/api/market/symbols")
 async def list_symbols(
     provider: Literal["bybit", "binance", "bitget", "alpaca", "oanda", "twelvedata", "all"] = "all",
     q: str = Query("", max_length=32),
     quote: str = Query("", max_length=12),
-    exchange: str = Query("", max_length=12, description="Filter by exchange / MIC, e.g. XETR or FOREX"),
-    market: Literal["", "spot", "futures", "linear", "inverse"] = Query("", description="Filter by market: spot or futures (Bitget), spot, linear or inverse (Bybit)"),
-    product_type: Literal["", "USDT-FUTURES", "USDC-FUTURES", "COIN-FUTURES"] = Query("", description="Bitget futures product type"),
+    exchange: str = Query("", max_length=12),
+    market: Literal["", "spot", "futures", "linear", "inverse"] = "",
+    product_type: Literal["", "USDT-FUTURES", "USDC-FUTURES", "COIN-FUTURES"] = "",
     new_only: bool = False,
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0, le=100000),
     refresh: bool = False,
-    settings: Settings = Depends(get_settings),
 ):
-    """Tradable pairs/instruments: Bybit spot and perpetuals (public), US stocks (Alpaca keys), forex/CFDs (OANDA keys),
-    non-US stocks and forex pairs (Twelve Data key). Each source reports ok / stale / unavailable / not_configured.
-    Bybit, Bitget (spot and all futures) and other enabled lists re-sync every minute in the background (started at boot) and expire after 60 s on
-    read, so newly listed pairs appear within about a minute. `refresh=true` forces a re-read (rate limited);
-    `new_only=true` shows only pairs this server first saw after its first load of that exchange."""
-    sym_mod.ensure_sync_started(settings)
-    wanted = ["bybit", "alpaca", "oanda", "twelvedata"] if provider == "all" else [provider]
-    items, sources = [], {}
-    for p in wanted:
-        rows, meta = await _source(p, settings, refresh)
-        items.extend(rows)
-        sources[p] = meta
-    ex = (exchange or "").strip().upper()
-    if ex:
-        items = [i for i in items if (i.get("exchange") or "").upper() == ex]
+    """Return the fixed three-contract production trading universe. No exchange discovery or background sync is performed."""
+    rows = [
+        {"symbol": "XAUUSDT", "base": "XAU", "quote": "USDT", "name": "Gold", "portfolio": "gold", "strategy": "intraday", "side": "long", "market": "futures", "product_type": "USDT-FUTURES", "exchange": "BITGET", "provider": "bitget", "tradable": True},
+        {"symbol": "GBPUSDUSDT", "base": "GBPUSD", "quote": "USDT", "name": "GBP", "portfolio": "gbp", "strategy": "swing", "side": "long", "market": "futures", "product_type": "USDT-FUTURES", "exchange": "BITGET", "provider": "bitget", "tradable": True},
+        {"symbol": "EURUSDUSDT", "base": "EURUSD", "quote": "USDT", "name": "EUR", "portfolio": "eur", "strategy": "position", "side": "long", "market": "futures", "product_type": "USDT-FUTURES", "exchange": "BITGET", "provider": "bitget", "tradable": True},
+    ]
+    if provider not in ("all", "bitget"):
+        rows = []
+    if quote:
+        rows = [row for row in rows if row["quote"].upper() == quote.upper()]
+    if exchange:
+        rows = [row for row in rows if row["exchange"] == exchange.upper()]
     if market:
-        items = [i for i in items if i.get("market") == market]
+        rows = [row for row in rows if row["market"] == market]
     if product_type:
-        items = [i for i in items if i.get("product_type") == product_type]
-    matched = sym_mod.search(items, q, quote, new_only)
-    return {"total": len(matched), "limit": limit, "offset": offset, "items": matched[offset:offset + limit],
-            "sources": sources, "sync": sym_mod.sync_status()}
+        rows = [row for row in rows if row["product_type"] == product_type]
+    if q:
+        needle = q.casefold()
+        rows = [row for row in rows if needle in row["symbol"].casefold() or needle in row["name"].casefold() or needle in row["portfolio"]]
+    return {"total": len(rows), "limit": limit, "offset": offset, "items": rows[offset:offset + limit],
+            "sources": {"bitget": {"status": "fixed", "reason": "three_portfolio_universe"}}, "sync": {"enabled": False, "reason": "retired"}}
 
 
 @router.get("/api/market/symbols/sync-status")
-async def symbols_sync_status(settings: Settings = Depends(get_settings)):
-    """State of the one-minute pair sync (runs, last run and per-source result, last error, baseline providers, recent delistings)."""
-    sym_mod.ensure_sync_started(settings)
-    return sym_mod.sync_status()
+async def symbols_sync_status():
+    """Broad exchange symbol discovery is retired; production uses a fixed three-contract universe."""
+    return {"enabled": False, "reason": "fixed_portfolio_universe", "symbols": ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"]}
 
 
 @router.get("/api/market/bybit/region")
