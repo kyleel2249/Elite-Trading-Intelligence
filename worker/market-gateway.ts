@@ -10,9 +10,14 @@ const ALLOWED_PATHS = new Set([
   "/api/v3/market/orderbook",
   "/api/v3/market/fills",
   "/api/v2/mix/market/candles",
+  "/api/v2/mix/market/history-candles",
   "/api/v2/mix/market/ticker",
   "/api/v2/mix/market/merge-depth",
   "/api/v2/mix/market/fills",
+  "/api/v2/spot/market/candles",
+  "/api/v2/spot/market/tickers",
+  "/api/v2/spot/market/orderbook",
+  "/api/v2/spot/market/fills",
 ]);
 const UA = "Mozilla/5.0 (compatible; Sigmael-Market-Gateway/1.0)";
 
@@ -35,10 +40,11 @@ export async function handleMarketGatewayRequest(request: Request, fetchImpl: ty
   if (upstreamKey !== "api" && upstreamKey !== "capi") return reject("invalid_upstream");
   const symbol = (incoming.searchParams.get("symbol") || "").toUpperCase();
   if (!TRADING_SYMBOLS.includes(symbol as (typeof TRADING_SYMBOLS)[number])) return reject("portfolio_symbol_not_allowed");
+  const isSpotV2 = path.startsWith("/api/v2/spot/");
   const product = path.startsWith("/api/v3/")
     ? incoming.searchParams.get("category")
     : incoming.searchParams.get("productType");
-  if (product !== "USDT-FUTURES") return reject("market_category_not_allowed");
+  if (isSpotV2 ? product !== null : product !== "USDT-FUTURES") return reject("market_category_not_allowed");
 
   const target = new URL(path + incoming.search, UPSTREAMS[upstreamKey]);
   const headers = new Headers(request.headers);
