@@ -1,6 +1,6 @@
 /** Saved auto-trade switch set from the trade page. It overrides the autopilot variables; every existing risk gate still applies. */
 import { bitgetCreds } from "../bitget/api.ts";
-import { normalizePair } from "./instruments.ts";
+import { TRADING_SYMBOLS } from "../agents/portfolio-config.ts";
 
 export const CONTROL_KEY = "autotrade:control";
 export type Style = "scalping" | "day_trading";
@@ -8,9 +8,8 @@ export interface Control { enabled: boolean; mode: "demo" | "live"; symbols: str
 
 export function parseControl(v: any): Control | null {
   if (!v || (v.mode !== "demo" && v.mode !== "live")) return null;
-  const symbols = [...new Set((Array.isArray(v.symbols) ? v.symbols : []).map((s: unknown) => normalizePair(String(s))))].filter((s): s is string => s !== null).slice(0, 30);
-  const styles = (["scalping", "day_trading"] as const).filter((s) => Array.isArray(v.styles) && v.styles.includes(s));
-  if (!symbols.length || !styles.length) return null;
+  const symbols = [...TRADING_SYMBOLS];
+  const styles: Style[] = ["scalping", "day_trading"];
   const leverage = Math.max(1, Math.floor(Number(v.leverage) || 1));
   return { enabled: v.enabled === true, mode: v.mode, symbols, styles, leverage, marginMode: v.marginMode === "crossed" ? "crossed" : "isolated", updatedAt: String(v.updatedAt ?? "") };
 }
@@ -31,7 +30,6 @@ export const overrides = (c: Control): Record<string, string> => ({
   ETI_AGENT_AUTOPILOT_SYMBOLS: c.symbols.join(","),
   ETI_AGENT_AUTOPILOT_LEVERAGE: String(c.leverage),
   ETI_AGENT_AUTOPILOT_MARGIN_MODE: c.marginMode,
-  ...(c.enabled ? { ETI_PAPER_SYMBOLS: c.symbols.join(",") } : {}),
 });
 
 export function liveBlockers(env: any): string[] {
