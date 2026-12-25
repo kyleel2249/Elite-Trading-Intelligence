@@ -1,107 +1,61 @@
 /**
- * Futures agent routes (bearer-authenticated: they read the futures account):
- *   GET  /agents/futures                    read-only Futures Control page
- *   GET|POST /api/agents/futures/analyze    Commander analysis + FuturesPlan preview
- *   POST     /api/agents/futures/execute    retired; only the six assigned portfolio agents may open positions
- *   GET  /api/futures/monitor               last protective-stop monitor result
- *   POST /api/futures/monitor/run           run the monitor now
- *   /api/futures/*                          gateway (see worker/futures.ts)
+ * Legacy Binance USD-M testnet maintenance routes.
+ * The separate Futures agent and its dashboard/analyze/execute endpoints are retired.
+ * The remaining gateway is close-only for existing positions; new portfolio entries use the six Bitget agents.
  */
 import { authenticate, isOperator } from "../auth/session.ts";
-import { AllProvidersFailed, INTERVAL_SECONDS } from "../market.ts";
-import type { MarketInput, SuppliedData } from "./types.ts";
-import { analyze } from "./orchestrator.ts";
-import { integrityFromEnv, loadMarket, mergeSupplied } from "./route.ts";
-import type { AgentsEnv, MarketLoader, ProviderLoader } from "./route.ts";
-import { fetchProviderData } from "./providers.ts";
-import type { ProviderStatus } from "./providers.ts";
-import type { SymbolFilters } from "./filters.ts";
-import { planFutures } from "./futures-plan.ts";
-import { FUTURES_BASE, HARD_MAX_LEVERAGE, handleFutures, loadFuturesState } from "../futures.ts";
-import type { FuturesEnv, FuturesState } from "../futures.ts";
+import { handleFutures } from "../futures.ts";
+import type { FuturesEnv } from "../futures.ts";
 import { runFuturesMonitor } from "../futures-monitor.ts";
-import { FUTURES_PAGE_HTML } from "./futures-dashboard.ts";
-import { isAllowedPortfolioSymbol, TRADING_SYMBOLS } from "./portfolio-config.ts";
+import type { SymbolFilters } from "./filters.ts";
+import type { AgentsEnv } from "./route.ts";
 
 export type FuturesAgentsEnv = AgentsEnv & FuturesEnv;
 interface App<E> { fetch(request: Request, env: E): Promise<Response> | Response }
-export interface FuturesAgentsDeps { loadMarket?: MarketLoader; loadProviders?: ProviderLoader; loadState?: (env: FuturesAgentsEnv, symbol: string) => Promise<FuturesState | null>; loadFilters?: (symbol: string) => Promise<SymbolFilters | null>; now?: () => number }
 
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
-const reply = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: HEADERS });
+const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: HEADERS });
 
 async function bearerOk(req: Request, env: FuturesEnv): Promise<boolean> {
   if ((env as any).ETI_OPEN_TRADING === "true") return true;
   const token = env.ETI_EXECUTION_TOKEN, supplied = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   if (!token || !supplied || supplied.length !== token.length) return false;
   const [a, b] = await Promise.all([token, supplied].map((v) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(v))));
-  const x = new Uint8Array(a), y = new Uint8Array(b); let d = 0;
-  for (let i = 0; i < x.length; i++) d |= x[i] ^ y[i];
-  return d === 0;
+  const x = new Uint8Array(a), y = new Uint8Array(b); let difference = 0;
+  for (let i = 0; i < x.length; i++) difference |= x[i] ^ y[i];
+  return difference === 0;
 }
 
-/** USD-M futures filters: LOT_SIZE, PRICE_FILTER and MIN_NOTIONAL (whose field is `notional`, not `minNotional`). */
+/** Read-only parser retained for diagnostics of historical Binance testnet contracts. */
 export function parseFuturesFilters(info: any, symbol: string): SymbolFilters | null {
-  const s = Array.isArray(info?.symbols) ? info.symbols.find((x: any) => x.symbol === symbol) : null;
-  if (!s || !Array.isArray(s.filters)) return null;
-  const f: SymbolFilters = {};
-  for (const x of s.filters) {
-    if (x.filterType === "LOT_SIZE") { f.stepSize = Number(x.stepSize); f.minQty = Number(x.minQty); f.maxQty = Number(x.maxQty); }
-    else if (x.filterType === "PRICE_FILTER") { f.tickSize = Number(x.tickSize); f.minPrice = Number(x.minPrice); f.maxPrice = Number(x.maxPrice); }
-    else if (x.filterType === "MIN_NOTIONAL") f.minNotional = Number(x.notional ?? x.minNotional);
+  const item = Array.isArray(info?.symbols) ? info.symbols.find((x: any) => x.symbol === symbol) : null;
+  if (!item || !Array.isArray(item.filters)) return null;
+  const filters: SymbolFilters = {};
+  for (const filter of item.filters) {
+    if (filter.filterType === "LOT_SIZE") { filters.stepSize = Number(filter.stepSize); filters.minQty = Number(filter.minQty); filters.maxQty = Number(filter.maxQty); }
+    else if (filter.filterType === "PRICE_FILTER") { filters.tickSize = Number(filter.tickSize); filters.minPrice = Number(filter.minPrice); filters.maxPrice = Number(filter.maxPrice); }
+    else if (filter.filterType === "MIN_NOTIONAL") filters.minNotional = Number(filter.notional ?? filter.minNotional);
   }
-  return f.stepSize || f.tickSize || f.minNotional ? f : null;
-}
-export async function loadFuturesFilters(symbol: string): Promise<SymbolFilters | null> {
-  try { const r = await fetch(FUTURES_BASE + "/fapi/v1/exchangeInfo", { signal: AbortSignal.timeout(8000) }); return r.ok ? parseFuturesFilters(await r.json(), symbol) : null; } catch { return null; }
+  return filters.stepSize || filters.tickSize || filters.minNotional ? filters : null;
 }
 
-export function withFutures<E extends FuturesAgentsEnv>(base: App<E>, deps: FuturesAgentsDeps = {}): App<E> {
-  const load = deps.loadMarket ?? loadMarket, clock = deps.now ?? Date.now, loadState = deps.loadState ?? loadFuturesState;
-  const loadProv: ProviderLoader = deps.loadProviders ?? ((env, symbol, now) => fetchProviderData(env, symbol, now));
+export function withFutures<E extends FuturesAgentsEnv>(base: App<E>): App<E> {
   return {
     async fetch(request, env) {
-      const url = new URL(request.url), path = url.pathname;
-      if (path === "/agents/futures" || path === "/agents/futures/" || path === "/api/agents/futures/analyze" || path === "/api/agents/futures/execute") return reply({ error: "legacy_futures_agent_retired", message: "The separate Binance testnet futures agent has been retired. The only active traders are the six Gold, GBP and EUR portfolio agents." }, 410);
-      if ((path === "/agents/futures" || path === "/agents/futures/") && request.method === "GET")
-        return new Response(FUTURES_PAGE_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'" } });
+      const path = new URL(request.url).pathname;
+      if (path === "/agents/futures" || path === "/agents/futures/" || path === "/api/agents/futures/analyze" || path === "/api/agents/futures/execute") {
+        return reply({ error: "legacy_futures_agent_retired", message: "The separate Binance testnet futures agent is retired. Only the six Gold, GBP and EUR portfolio agents may open positions." }, 410);
+      }
       if (path === "/api/futures/monitor" || path === "/api/futures/monitor/run") {
         const run = path.endsWith("/run");
         if (request.method !== (run ? "POST" : "GET")) return reply({ error: "method_not_allowed" }, 405);
         if (!(await bearerOk(request, env))) return reply({ error: "unauthorized" }, 401);
-        if (run) return reply(await runFuturesMonitor(env, clock()));
+        if (run) return reply(await runFuturesMonitor(env, Date.now()));
         const last = env.ETI_EXECUTION_LOG ? await env.ETI_EXECUTION_LOG.get("futures:monitor") : null;
         return last ? reply(JSON.parse(last)) : reply({ error: "monitor_has_not_run" }, 404);
       }
       if (path.startsWith("/api/futures")) return handleFutures(request, env);
-      if (path !== "/api/agents/futures/analyze" && path !== "/api/agents/futures/execute") return base.fetch(request, env);
-      const isExec = path.endsWith("/execute");
-      if (isExec ? request.method !== "POST" : request.method !== "GET" && request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
-      const auth = await authenticate(request, env as any, clock());
-      if (!auth.agent && !isOperator(auth) && !auth.scopes.has("testnet")) return reply({ error: "unauthorized" }, 401);
-      let body: Record<string, unknown> = {};
-      if (request.method === "POST") { try { const t = await request.text(); if (t.length > 200_000) return reply({ error: "body_too_large" }, 413); body = t.trim() ? JSON.parse(t) : {}; } catch { return reply({ error: "invalid_json" }, 400); } }
-      const get = (k: string) => (request.method === "GET" ? url.searchParams.get(k) : body[k]);
-      const symbol = typeof get("symbol") === "string" ? (get("symbol") as string).toUpperCase() : "XAUUSDT", interval = typeof get("interval") === "string" && get("interval") ? (get("interval") as string) : "15m";
-      if (!/^[A-Z0-9]{5,20}$/.test(symbol)) return reply({ error: "invalid_symbol" }, 400);
-      if (!isAllowedPortfolioSymbol(symbol)) return reply({ error: "portfolio_not_enabled", allowedSymbols: TRADING_SYMBOLS }, 403);
-      if (interval !== "1m" && interval !== "15m") return reply({ error: "trading_interval_not_assigned", allowedIntervals: ["1m", "15m"] }, 400);
-      if (isExec) return reply({ error: "legacy_futures_agent_retired", message: "Only the six assigned portfolio agents may open new positions. The legacy Binance testnet agent cannot execute." }, 410);
-      let market: MarketInput;
-      try { market = await load(env, symbol, interval, { provider: null, benchmark: null }); }
-      catch (e) { return reply({ error: "market_data_unavailable", detail: e instanceof AllProvidersFailed ? e.attempts.map((a) => `${a.provider}:${a.errorClass}`) : "loader_error", submitsOrder: false }, 503); }
-      const st = await loadState(env, symbol).catch(() => null);
-      let pSup: SuppliedData = {}, pStat: ProviderStatus[] = [];
-      if (get("providers") !== false && get("providers") !== "0") { try { const p = await loadProv(env, symbol, clock()); pSup = p.supplied; pStat = p.status; } catch { pStat = [{ provider: "providers", ok: false, latencyMs: 0, fetchedAt: new Date(clock()).toISOString(), detail: "loader_error" }]; } }
-      const supplied: SuppliedData = mergeSupplied(pSup, { fundamentals: body.fundamentals, macro: body.macro, news: body.news, onchain: body.onchain });
-      const integrity = integrityFromEnv(env), now = clock();
-      const analysis = analyze({ market, supplied, account: st ? { equityUsd: st.walletBalance, availableUsd: st.availableBalance, positionQuantity: Math.abs(st.positionAmt) } : undefined, integrity, now });
-      const lev = Math.min(Number(env.ETI_FUTURES_MAX_LEVERAGE ?? "3"), HARD_MAX_LEVERAGE), notional = Number(env.ETI_FUTURES_MAX_NOTIONAL_USD ?? "");
-      const caps = Number.isFinite(lev) && lev >= 1 && Number.isFinite(notional) && notional > 0 ? { maxLeverage: Math.floor(lev), maxNotionalUsd: notional } : null;
-      const age = now - market.candles[market.candles.length - 1][0];
-      const plan = planFutures({ analysis, state: st, caps, marketFresh: age <= 2.5 * (INTERVAL_SECONDS[interval] ?? 3600) * 1000, flags: { enabled: false, killSwitch: integrity.killSwitch } });
-      const readOnlyPlan = { ...plan, eligible: false, blockers: [...plan.blockers, "legacy_futures_agent_retired"], ticket: null };
-      return reply({ analysis, futuresPlan: readOnlyPlan, providers: pStat, executionAvailable: false, reason: "legacy_futures_agent_retired" });
+      return base.fetch(request, env);
     },
   };
 }
