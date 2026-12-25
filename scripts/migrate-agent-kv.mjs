@@ -58,7 +58,7 @@ async function migrate() {
     return queryResults(body);
   };
 
-  const marker = await query(target.uuid, "SELECT value FROM eti_kv WHERE key = ?", [MIGRATION_MARKER]);
+  const marker = await query(target.uuid, "SELECT value FROM eti_migration_state WHERE key = ?", [MIGRATION_MARKER]);
   if (marker.length) {
     console.log("Agent KV migration already verified; no D1 copy is needed.");
     return;
@@ -99,8 +99,8 @@ async function migrate() {
   const available = Number(targetCount[0]?.count ?? 0);
   if (available < required) throw new Error("Agent KV migration verification failed: destination active row count is below source count");
   await query(target.uuid,
-    "INSERT INTO eti_kv (key, value, expires_at) VALUES (?, ?, NULL) ON CONFLICT(key) DO UPDATE SET value = excluded.value, expires_at = NULL",
-    [MIGRATION_MARKER, String(now)]);
+    "INSERT INTO eti_migration_state (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+    [MIGRATION_MARKER, String(now), String(now)]);
   console.log(JSON.stringify({ migration: "agent-kv-to-d1", copied, sourceActiveRows: required, destinationActiveRows: available, verified: true }));
 }
 
