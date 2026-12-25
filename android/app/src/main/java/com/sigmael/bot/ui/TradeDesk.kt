@@ -178,7 +178,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
         if (next == mode) return
         mode = next
         orderEntry = false
-        message = if (next == DeskMode.LIVE) "LIVE uses real money on Bitget USDT futures." else "Bitget Demo uses virtual funds and exchange-side demo orders. No live funds are used."
+        message = if (next == DeskMode.LIVE) "LIVE uses real money on Bitget USDT futures." else "Demo uses simulated futures orders, fills, fees and positions. No exchange API keys or live funds are used."
     }
 
     private fun clearMarket() {
@@ -314,11 +314,11 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
             null -> Unit
             is Pending.Order -> AlertDialog(
                 onDismissRequest = { pending = null },
-                title = { Text(if (current.ticket.mode == DeskMode.LIVE) "Send REAL order?" else "Place Bitget Demo order?") },
+                title = { Text(if (current.ticket.mode == DeskMode.LIVE) "Send REAL order?" else "Place simulated Demo order?") },
                 text = { Text(current.ticket.summary() + if (current.ticket.mode == DeskMode.LIVE) "\n${leverage}x $marginMode" else "") },
                 confirmButton = {
                     TextButton(onClick = { pending = null; perform { api.placeOrder(current.ticket) } }) {
-                        Text(if (current.ticket.mode == DeskMode.LIVE) "Send to Bitget Live" else "Send to Bitget Demo")
+                        Text(if (current.ticket.mode == DeskMode.LIVE) "Send to Bitget Live" else "Simulate Demo order")
                     }
                 },
                 dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } }
