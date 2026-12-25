@@ -181,7 +181,18 @@ export function prepareTicket(a: {
   if (!(qty > 0)) blockers.push("zero_quantity");
   if (blockers.length || !a.proposal) return { ...base, requested: true, eligible: false, blockers, warnings, ticket: null };
   const src = q.executionSource ?? { actorType: "strategy" as const, actorId: "eti-commander", sourceName: "ETI Multi-Agent Commander", strategyId: null, signalId: a.decisionId, triggerReason: "Commander consensus approved by Risk Manager" };
-  return { ...base, requested: true, eligible: true, blockers: [], warnings, ticket: { broker: q.broker as "eti_paper" | "bitget", symbol: a.proposal.symbol, side: a.proposal.side, type: "limit", quantity: qty, limitPrice: a.proposal.entry, timeInForce: "gtc", clientOrderId: q.clientOrderId as string, riskConfirmed: true, executionSource: src, ...(q.broker === "bitget" ? { bitgetMarket: q.bitgetMarket ?? "usdt-futures", ...(q.bitgetMarket?.endsWith("futures") ? { leverage: q.leverage ?? 1, marginMode: q.marginMode ?? "isolated", tradeSide: q.tradeSide ?? "open", reduceOnly: q.reduceOnly === true, plan: { stop: a.proposal.stop, tp1: a.proposal.targets[0], tp2: a.proposal.targets[1], tp3: a.proposal.targets[2] } } : {}) } : {}), ...(q.broker === "eti_paper" ? { plan: { stop: a.proposal.stop, tp1: a.proposal.targets[0], tp2: a.proposal.targets[1], tp3: a.proposal.targets[2] } } : {}), } };
+  const plan = { stop: a.proposal.stop, tp1: a.proposal.targets[0], tp2: a.proposal.targets[1], tp3: a.proposal.targets[2] };
+  const ticket: OrderTicket = {
+    broker: q.broker as "eti_paper" | "bitget", symbol: a.proposal.symbol, side: a.proposal.side,
+    type: "limit", quantity: qty, limitPrice: a.proposal.entry, timeInForce: "gtc",
+    clientOrderId: q.clientOrderId as string, riskConfirmed: true, executionSource: src,
+    ...(q.broker === "bitget" ? {
+      bitgetMarket: "usdt-futures", leverage: q.leverage ?? 1,
+      marginMode: q.marginMode ?? "isolated", tradeSide: q.tradeSide ?? "open",
+      reduceOnly: q.reduceOnly === true, plan,
+    } : { plan }),
+  };
+  return { ...base, requested: true, eligible: true, blockers: [], warnings, ticket };
 }
 
 export function executionReport(e: ExecutionReview, now: number): AgentReport {
