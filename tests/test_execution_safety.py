@@ -65,6 +65,17 @@ async def test_alpaca_routing_cannot_bypass_live_gate(env, paper, url):
     svc.alpaca.submit_order.assert_not_awaited()
 
 @pytest.mark.asyncio
+async def test_shared_trading_service_rejects_symbols_outside_the_three_portfolios_before_broker_call():
+    svc = TradingService(settings())
+    svc.alpaca.submit_order = AsyncMock()
+    result = await svc.place_order(provider="alpaca", environment="paper", symbol="BTCUSDT", side="buy",
+                                   qty=1, equity=10000, reference_price=100)
+    assert result["status"] == "rejected"
+    assert "portfolio universe" in result["reason"]
+    svc.alpaca.submit_order.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_broker_new_order_not_filled_from_hint(db):
     svc = TradingService(settings(), db)
     svc._paper_resolution = lambda *a, **k: None   # exercise the exchange path, not the internal paper engine
