@@ -22,7 +22,7 @@ The only permitted trading symbols are `XAUUSDT`, `GBPUSDUSDT` and `EURUSDUSDT`.
 - the scheduled agent autopilot;
 - agent analysis and provider routes;
 - the general order execution gateway;
-- the Bitget and OANDA live adapters;
+- the Bitget live adapter;
 - the internal paper portfolio engine;
 - the Android Trade Desk and Android order client.
 
