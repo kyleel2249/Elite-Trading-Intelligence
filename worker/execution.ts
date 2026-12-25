@@ -253,10 +253,11 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     const liveManual = !auth.agent && (liveBody?.executionSource?.actorType === "manual_user" || (!liveBody?.executionSource && isOperator(auth)));
     const liveStrategy = liveBody?.strategyId ?? liveBody?.executionSource?.strategyId;
     const liveInterval = liveBody?.interval ?? liveBody?.timeframe;
-    const liveAssignmentMatches = !!liveAssignment && liveAssignment.symbol === liveSymbol &&
+    const liveAssignmentMatches = !!liveAssignment && liveBroker === "bitget" &&
+      liveAssignment.symbol === liveSymbol &&
       liveAssignment.side === String(liveBody?.side ?? "").toUpperCase() &&
       liveStrategy === liveAssignment.strategy &&
-      (liveInterval === undefined || liveInterval === liveAssignment.interval);
+      liveInterval === liveAssignment.interval;
     if (!liveCloseOnly && !liveManual && (!auth.agent || !liveAssignmentMatches)) return reply({ error: "trading_agent_assignment_mismatch", broker_contacted: false }, 403);
     if (!auth.agent && !isOperator(auth) && (liveBody?.broker === "bitget" || liveBody?.broker === "oanda")) {
       const checked = await checkPublicLiveOrder(env as any, liveBody, now, deps.priceOf);
@@ -300,7 +301,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
   const assignmentMatches = !!assignment && assignment.symbol === symbol &&
     assignment.side === String(side ?? "").toUpperCase() &&
     requestedStrategy === assignment.strategy &&
-    (requestedInterval === undefined || requestedInterval === assignment.interval);
+    requestedInterval === assignment.interval;
   if (source.actorType !== "manual_user" && !closeOnlyRequest && (!auth.agent || !assignmentMatches))
     return refuse("agent_scope", 403, "trading_agent_assignment_mismatch", ["Automated entries must match one registered agent's exact portfolio, side, strategy and assigned timeframe."]);
   if (!["alpaca", "binance", "eti_paper"].includes(broker) || !/^[A-Z0-9._-]{2,24}$/.test(symbol) || !["buy", "sell"].includes(side) || !(broker === "eti_paper" ? ["market", "limit", "stop"] : ["market", "limit"]).includes(type) ||
