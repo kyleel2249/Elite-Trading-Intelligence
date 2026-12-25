@@ -222,7 +222,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         drawdownPct: account.drawdownPct, openRiskPct: account.openRiskPct,
       };
       const headers = { "content-type": "application/json" };
-      const paperExpectedAction = "BUY";
+      const paperExpectedAction = assignment.side;
       const accountPayload = body.account as Record<string, number> | undefined;
       if (accountPayload && paperExpectedAction === "SELL" && account) accountPayload.availableUsd = account.equityUsd;
       // Run the deterministic evidence-analysis and independent risk/security controls first for every scheduled symbol.
@@ -234,7 +234,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       const seen: { analysis?: any; liquidity?: any; execution?: any } = { analysis };
       evidence.set(symbol, seen);
       const decision = analysis.decision, confidence = Number(decision?.confidence || 0), agreement = Number(decision?.consensus?.agreement || 0);
-      const tradeAction = liveMode ? assignment.side : paperExpectedAction;
+      const tradeAction = assignment.side;
       const actionAllowed = decision?.action === tradeAction;
       const councilApproved = preflight.ok && actionAllowed
         && confidence >= minConfidence && agreementMagnitudeMeetsThreshold(agreement, minAgreement)
@@ -325,6 +325,13 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         if (liveOrderSymbols.has(symbol)) { recordOutcome({ symbol, status: "skipped", reason: "live_order_already_open", council: councilSummary, strategies: strategyResults }); continue; }
         if (liveActiveSymbols.size + submitted >= maxPositions) { recordOutcome({ symbol, status: "skipped", reason: "max_live_positions", council: councilSummary, strategies: strategyResults }); continue; }
       } else {
+        // The internal-paper ledger is spot/long-only. Never translate a SELL-only futures scalper
+        // assignment into a paper BUY or a spot sell-to-close. Short scalping is enabled only on
+        // the explicitly configured Bitget USDT-futures live route.
+        if (assignment.side === "SELL") {
+          recordOutcome({ symbol, status: "blocked", reason: "short_scalping_requires_bitget_live_futures", assignedSide: assignment.side, council: councilSummary, strategies: strategyResults });
+          continue;
+        }
         if (!account) { recordOutcome({ symbol, status: "blocked", reason: "paper_account_unavailable", council: councilSummary, strategies: strategyResults }); continue; }
         if (activeOrders.some((o: any) => o.symbol === symbol)) { recordOutcome({ symbol, status: "skipped", reason: "active_order_already_exists", council: councilSummary, strategies: strategyResults }); continue; }
         if (account.positionQuantity > 0) { recordOutcome({ symbol, status: "skipped", reason: "portfolio_position_already_open" }); continue; }
