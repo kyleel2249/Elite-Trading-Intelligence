@@ -23,6 +23,8 @@ export interface AgentAutopilotEnv extends ExecutionEnv {
   ETI_AGENT_DB?: any;
   ETI_AGENT_AUTOPILOT_ENABLED?: string;
   ETI_AGENT_AUTOPILOT_CONFIG?: string;
+  ETI_BITGET_DEMO_ENABLED?: string;
+  ETI_BITGET_DEMO_EGRESS_VERIFIED?: string;
   ETI_AGENT_AUTOPILOT_EXECUTION_MODE?: string;
   ETI_AGENT_AUTOPILOT_LEVERAGE?: string;
   ETI_AGENT_AUTOPILOT_MARGIN_MODE?: string;
@@ -328,7 +330,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         recordOutcome({ symbol, status: "no_trade", action: tradeAction, reason: "omnisignal_strategy_consensus_not_met", council: councilSummary, alignedStrategies: alignedStrategies.length, required: minStrategyAgreement, strategies: strategyResults });
         continue;
       }
-      if (liveMode) {
+      if (exchangeMode) {
         const liveLock = "agent-autopilot:live-lock:" + symbol;
         if (await env.ETI_EXECUTION_LOG.get(liveLock)) { recordOutcome({ symbol, status: "skipped", reason: "live_symbol_lock_active" }); continue; }
         await env.ETI_EXECUTION_LOG.put(liveLock, clientOrderId, { expirationTtl: 55 });
