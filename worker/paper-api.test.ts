@@ -176,5 +176,5 @@ test("evaluate uses the champion parameters and reports their version; an unread
   await call(env, "/api/paper/params/promote", "POST", { id: p.proposed.id, approver: "Kyle" });
   b = await json(await call(env, "/api/paper/evaluate", "POST", { symbol: "XAUUSDT" })); assert.equal(b.parameters.name, "tight_rr2_5");
   const broken = mkEnv(); const kv = broken.ETI_EXECUTION_LOG as any, realGet = kv.get; kv.get = async (k: string) => { if (k === "algo:params:v1") throw new Error("kv down"); return realGet(k); };
-  const r = await call(broken, "/api/paper/evaluate", "POST", { symbol: "XAUUSDT", execute: true }); assert.equal(r.status, 503); assert.equal((await json(r)).error, "params_unavailable");
+  const r = await call(broken, "/api/paper/evaluate", "POST", { symbol: "XAUUSDT" }); assert.equal(r.status, 503); assert.equal((await json(r)).error, "params_unavailable");
 });
