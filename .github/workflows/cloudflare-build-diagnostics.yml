@@ -144,7 +144,7 @@ jobs:
                   provider: p.provider,
                   connectionStatus: p.connectionStatus,
                   hosts: p.hosts?.map(h => ({
-                    host: h.host, ok: h.ok, upstreamStatus: h.upstreamStatus, errorClass: h.errorClass,
+                    host: h.host, marketGateway: h.marketGateway, ok: h.ok, upstreamStatus: h.upstreamStatus, errorClass: h.errorClass,
                     candles: h.candles, fallbackAttempts: h.fallbackAttempts, bodySnippet: h.bodySnippet,
                     cfRay: h.cfRay, server: h.server,
                   })),
