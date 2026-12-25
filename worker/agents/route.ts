@@ -16,7 +16,7 @@ import type { MarketEnv, Ticker } from "../market.ts";
 import { handleExecution } from "../execution.ts";
 import type { ExecutionEnv } from "../execution.ts";
 import { AGENT_ROSTER } from "./types.ts";
-import { isAllowedPortfolioSymbol, TRADING_SYMBOLS } from "./portfolio-config.ts";
+import { isAllowedPortfolioSymbol, TRADING_PORTFOLIOS, TRADING_SYMBOLS } from "./portfolio-config.ts";
 import { agentRuntimeStatus } from "./health.ts";
 import type { AccountState, Integrity, MarketInput, SuppliedData } from "./types.ts";
 import { analyze, toDecisionRecord } from "./orchestrator.ts";
@@ -255,7 +255,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         return reply({ schema: "eti.agents.roster/1", agents: AGENT_ROSTER, runtime: agentRuntimeStatus(env), endpoints: ["GET /agents (dashboard)", "GET /api/agents/runtime (runtime and integration readiness)", "GET|POST /api/agents/analyze", "GET /api/agents/providers", "GET /api/agents/decisions (bearer, durable D1 audit)", "GET /api/agents/insights (public-safe aggregate memory)", "POST /api/agents/execute (bearer)", "GET /api/agents/audit (bearer)"], integrity, durableAuditConfigured: !!env.ETI_PORTFOLIO_DB, fredConfigured: !!env.FRED_API_KEY, liveExecutionAllowed: agentRuntimeStatus(env).bitget.gatewayPreflightReady || agentRuntimeStatus(env).oanda.liveAvailable, riskVeto: "binding", auditSummary: await stored() });
       }
 
-      const symbolOf = (v: unknown) => (typeof v === "string" ? v.toUpperCase() : "BTCUSDT");
+      const symbolOf = (v: unknown) => (typeof v === "string" ? v.toUpperCase() : "XAUUSDT");
       const intervalOf = (v: unknown) => (typeof v === "string" && v ? v : "1h");
 
       if (path === "/api/agents/providers") {
