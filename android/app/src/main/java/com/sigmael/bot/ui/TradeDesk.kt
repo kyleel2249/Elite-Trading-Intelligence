@@ -350,11 +350,11 @@ fun TradeDesk(state: TradeDeskState) {
                 }
             }
             Text("Only three portfolios are enabled: Gold (XAUUSDT), GBP (GBPUSDUSDT), EUR (EURUSDUSDT).", fontSize = 12.sp, color = Muted)
-            val portfolioName = when (state.active) { "XAUUSDT" -> "GOLD"; "GBPUSDUSDT" -> "GBP"; else -> "EUR" }
-            val assignedStrategy = when (state.active) { "XAUUSDT" -> "INTRADAY"; "GBPUSDUSDT" -> "SWING"; else -> "POSITION" }
-            Text("$portfolioName · $assignedStrategy strategy", fontSize = 12.sp, color = Accent, fontWeight = FontWeight.SemiBold)
-            Text("$portfolioName DAY TRADER · LONG · 15m", fontSize = 12.sp, color = Positive)
-            Text("$portfolioName SCALPER · SHORT · 1m", fontSize = 12.sp, color = Negative)
+            val assignment = TradeRules.portfolioFor(state.active)!!
+            val portfolioName = assignment.label.uppercase()
+            Text("$portfolioName · ${assignment.strategy.uppercase()} strategy", fontSize = 12.sp, color = Accent, fontWeight = FontWeight.SemiBold)
+            Text("$portfolioName DAY TRADER · LONG · 15m · ${assignment.dayTraderAgentId}", fontSize = 12.sp, color = Positive)
+            Text("$portfolioName SCALPER · SHORT · 1m · ${assignment.scalperAgentId}", fontSize = 12.sp, color = Negative)
             Text(state.active + " · " + (state.price?.let { it.toBigDecimal().toPlainString() } ?: "price unavailable"), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Text("Bitget USDT futures · " + state.chartStyle.interval + " candles", fontSize = 11.sp, color = Muted)
             if (state.candles.isNotEmpty()) MarketSparkline(state.candles)
