@@ -1,7 +1,7 @@
 import { pathToFileURL } from "node:url";
 
 const PAGE_SIZE = 500;
-const BATCH_SIZE = 25;
+const BATCH_SIZE = 15;
 const MAX_BATCH_CHARS = 200_000;
 const MARKER = "portfolio-catalogue-to-market-v1";
 
