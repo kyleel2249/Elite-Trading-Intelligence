@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { prepareTicket } from "./controls.ts";
 
-const proposal:any={symbol:"BTCUSDT",side:"buy",entry:100,stop:95,targets:[105,110,115]};
+const proposal:any={symbol:"XAUUSDT",side:"buy",entry:100,stop:95,targets:[105,110,115]};
 const risk:any={approved:true,sizing:{quantity:0.1,notionalUsd:10,riskUsd:0.5,riskPctOfEquity:0.5}};
 const integrity:any={killSwitch:false,liveFlagSet:true,auditLogConfigured:true};
 
@@ -47,9 +47,9 @@ test("Bitget spot sells still require existing inventory; futures sells can open
 
 import { normalizeBitgetAgentAccount } from "./route.ts";
 test("Bitget live account normalizer requires exchange equity and uses futures positions for direction",()=>{
- const account=normalizeBitgetAgentAccount("usdt-futures","BTCUSDT",[{marginCoin:"USDT",accountEquity:"1250",available:"900"}],[{symbol:"BTCUSDT",holdSide:"short",total:"0.02"}],50000);
+ const account=normalizeBitgetAgentAccount("usdt-futures","XAUUSDT",[{marginCoin:"USDT",accountEquity:"1250",available:"900"}],[{symbol:"XAUUSDT",holdSide:"short",total:"0.02"}],50000);
  assert.deepEqual(account,{equityUsd:1250,availableUsd:900,positionQuantity:-0.02});
- assert.equal(normalizeBitgetAgentAccount("usdt-futures","BTCUSDT",[{marginCoin:"USDT",available:"900"}],[]),undefined);
+ assert.equal(normalizeBitgetAgentAccount("usdt-futures","XAUUSDT",[{marginCoin:"USDT",available:"900"}],[]),undefined);
 });
 
 test("Bitget futures entries do not pyramid into an existing position",()=>{
