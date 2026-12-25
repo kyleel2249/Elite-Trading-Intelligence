@@ -93,7 +93,7 @@ test("danger zones around releases: blackout, high-risk and caution", () => {
   const at = (m: number, e = hi) => severityFor(e, T + m * MIN, T + m * MIN);
   assert.equal(at(-20), "avoid"); assert.equal(at(20), "avoid"); assert.equal(at(-90), "high_risk"); assert.equal(at(100), "high_risk"); assert.equal(at(-200), "caution"); assert.equal(at(230), "caution"); assert.equal(at(-300), "none"); assert.equal(at(300), "none");
   assert.equal(at(-10, med), "high_risk"); assert.equal(at(-30, med), "caution"); assert.equal(at(-60, med), "none");
-  const ctx = { market: "crypto", symbol: "BTCUSDT", currencies: ["USD", "BTC"] };
+  const ctx = { market: "crypto", symbol: "XAUUSDT", currencies: ["USD", "BTC"] };
   assert.equal(eventHits([ev({ time: T, currencies: ["EUR"] })], ctx, T, T).length, 0); // an EUR-only event does not hit a USD-quoted crypto pair
   assert.equal(eventHits([ev({ time: T })], ctx, T, T).length, 1);
 });
@@ -130,7 +130,7 @@ test("tomorrow and hour scopes use schedule and events only, and never pretend t
   const now = utc(2026, 11, 6, 10);
   const tomorrow = assess(base({ now, at: utc(2026, 11, 7), scope: "day", dayKey: "2026-11-07", market: "forex" })); // Saturday
   assert.equal(tomorrow.status, "AVOID_TRADING"); assert.equal(tomorrow.liveConditionsApplied, false);
-  const crypto = assess(base({ now, at: utc(2026, 11, 7), scope: "day", dayKey: "2026-11-07", market: "crypto", symbol: "BTCUSDT" }));
+  const crypto = assess(base({ now, at: utc(2026, 11, 7), scope: "day", dayKey: "2026-11-07", market: "crypto", symbol: "XAUUSDT" }));
   assert.ok(crypto.factors.find(f => f.id === 3)!.headline.length > 0); assert.equal(crypto.factors.find(f => f.id === 6)!.rating, "not_evaluated");
 });
 
@@ -165,13 +165,13 @@ test("correlation and slippage helpers behave on known inputs", () => {
 
 // ------------------------------------------------------------------ strategy evidence
 test("strategy evidence is withheld below the minimum sample and judged only on recorded trades", () => {
-  const mk = (n: number, winRate: number, win = 20): ClosedTrade[] => Array.from({ length: n }, (_, i) => ({ id: "t" + i, engine: "combined", symbol: "BTCUSDT", openedAt: utc(2026, 10, 5 + (i % 20), 9), closedAt: utc(2026, 10, 5 + (i % 20), 11), pnl: (i * 37) % 100 < winRate * 100 ? win : -10, riskAmount: 10, fees: 0, slippage: 0 }));
+  const mk = (n: number, winRate: number, win = 20): ClosedTrade[] => Array.from({ length: n }, (_, i) => ({ id: "t" + i, engine: "combined", symbol: "XAUUSDT", openedAt: utc(2026, 10, 5 + (i % 20), 9), closedAt: utc(2026, 10, 5 + (i % 20), 11), pnl: (i * 37) % 100 < winRate * 100 ? win : -10, riskAmount: 10, fees: 0, slippage: 0 }));
   assert.equal(summarizeEvidence(null, "crypto", "london", null).verdict, "no_data");
-  const small = summarizeEvidence({ symbol: "BTCUSDT", strategy: "intraday", generatedAt: 1, source: "replay", trades: mk(10, 0.9) }, "crypto", "london", null);
+  const small = summarizeEvidence({ symbol: "XAUUSDT", strategy: "intraday", generatedAt: 1, source: "replay", trades: mk(10, 0.9) }, "crypto", "london", null);
   assert.equal(small.verdict, "inconclusive"); assert.ok(small.buckets.every(b => b.winRate === null)); assert.match(small.note, /minimum 30/);
-  const t = mk(40, 0.65), good = summarizeEvidence({ symbol: "BTCUSDT", strategy: "intraday", generatedAt: 1, source: "replay", trades: t }, "crypto", "london", null);
+  const t = mk(40, 0.65), good = summarizeEvidence({ symbol: "XAUUSDT", strategy: "intraday", generatedAt: 1, source: "replay", trades: t }, "crypto", "london", null);
   assert.equal(good.verdict, "supportive");
-  const bad = summarizeEvidence({ symbol: "BTCUSDT", strategy: "intraday", generatedAt: 1, source: "replay", trades: mk(60, 0.3, 10) }, "crypto", null, null);
+  const bad = summarizeEvidence({ symbol: "XAUUSDT", strategy: "intraday", generatedAt: 1, source: "replay", trades: mk(60, 0.3, 10) }, "crypto", null, null);
   assert.equal(bad.verdict, "adverse");
   assert.equal(parseEvidence({ symbol: "X", trades: [{ pnl: "x" }] })!.trades.length, 0);
 });
@@ -206,7 +206,7 @@ test("API validates input and is read-only", async () => {
 });
 test("crypto report: 12 factors, 5 sessions, calendar unverified, text report in the required format", async () => {
   const calls = mockMarket(Date.now()); Date.now = () => utc(2026, 11, 9, 9, 30) as never; mockMarket(utc(2026, 11, 9, 9, 30));
-  const res = await get("/api/readiness?market=crypto&symbol=BTCUSDT&strategy=intraday"), d = await res.json() as any;
+  const res = await get("/api/readiness?market=crypto&symbol=XAUUSDT&strategy=intraday"), d = await res.json() as any;
   assert.equal(res.status, 200); assert.equal(d.overall.factors.length, 12); assert.equal(d.sessions.length, 5); assert.equal(d.submitsOrder, false); assert.equal(d.liveExecutionAllowed, false);
   assert.equal(d.overall.factors[0].rating, "not_evaluated"); assert.ok(["SELECTIVELY_FAVOURABLE", "UNCERTAIN", "HIGH_RISK", "AVOID_TRADING"].includes(d.overall.status)); assert.notEqual(d.overall.status, "FAVOURABLE");
   assert.equal(d.dataQuality.priceData, "ok"); assert.ok(d.dataQuality.history.bars > 900);
@@ -218,10 +218,10 @@ test("crypto report: 12 factors, 5 sessions, calendar unverified, text report in
 test("crypto report with a calm calendar can be favourable-leaning but a high-impact USD release 10 minutes away forces AVOID TRADING", async () => {
   const now = utc(2026, 11, 9, 9, 30); Date.now = () => now as never; mockMarket(now);
   const far = JSON.stringify([{ title: "Far event", time: new Date(now + 5 * DAY).toISOString(), impact: "high", currency: "USD" }]);
-  const calm = await (await get("/api/readiness?market=crypto&symbol=BTCUSDT", { ETI_EVENTS_JSON: far })).json() as any;
+  const calm = await (await get("/api/readiness?market=crypto&symbol=XAUUSDT", { ETI_EVENTS_JSON: far })).json() as any;
   assert.equal(calm.overall.factors[0].rating, "supportive"); assert.notEqual(calm.overall.status, "AVOID_TRADING");
   const soon = JSON.stringify([{ title: "US CPI", time: new Date(now + 10 * MIN).toISOString(), impact: "high", currency: "USD", category: "economic" }]);
-  const blocked = await (await get("/api/readiness?market=crypto&symbol=BTCUSDT", { ETI_EVENTS_JSON: soon })).json() as any;
+  const blocked = await (await get("/api/readiness?market=crypto&symbol=XAUUSDT", { ETI_EVENTS_JSON: soon })).json() as any;
   assert.equal(blocked.overall.status, "AVOID_TRADING"); assert.ok(blocked.overall.reasons.some((r: string) => /announcement/i.test(r))); assert.ok(blocked.overall.eventHits.some((e: any) => e.title === "US CPI"));
 });
 test("abnormal volatility and a thin order book each lower the verdict", async () => {
@@ -248,7 +248,7 @@ test("forex endpoints: weekend avoid, tomorrow, specific hour and session scopes
 });
 test("per-session asset ratings are measured for crypto and structural-only for forex", async () => {
   const now = utc(2026, 11, 9, 9); Date.now = () => now as never; mockMarket(now);
-  const c = await (await get("/api/readiness/sessions?market=crypto&symbols=BTCUSDT,ETHUSDT")).json() as any;
+  const c = await (await get("/api/readiness/sessions?market=crypto&symbols=XAUUSDT,ETHUSDT")).json() as any;
   assert.equal(c.sessions.length, 5); assert.equal(c.sessions[0].assets.length, 2); assert.ok(c.sessions[0].assets[0].condition); assert.match(c.disclaimer, /No session is assumed to be profitable/);
   const f = await (await get("/api/readiness/sessions?market=forex")).json() as any; assert.equal(f.sessions[0].assets[0].basis, "structural_schedule_not_measured"); assert.match(f.sessions[0].note, /not measured/);
   assert.equal((await get("/api/readiness/sessions?market=equities")).status, 400);
@@ -366,9 +366,9 @@ function orderHarness(now: number, gate: string | undefined, events: string, see
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
     const u = new URL(String((input as Request).url ?? input)), json = (b: unknown, st = 200) => new Response(JSON.stringify(b), { status: st });
     if (u.hostname === "testnet.binance.vision") {
-      if (u.pathname === "/api/v3/exchangeInfo") return json({ symbols: [{ symbol: "BTCUSDT", status: "TRADING", baseAsset: "BTC", quoteAsset: "USDT" }] });
+      if (u.pathname === "/api/v3/exchangeInfo") return json({ symbols: [{ symbol: "XAUUSDT", status: "TRADING", baseAsset: "BTC", quoteAsset: "USDT" }] });
       if (u.pathname === "/api/v3/account") return json({ canTrade: true, balances: [{ asset: "USDT", free: "100000", locked: "0" }, { asset: "BTC", free: "0", locked: "0" }] });
-      if (u.pathname === "/api/v3/ticker/price") return json({ symbol: "BTCUSDT", price: "60000" });
+      if (u.pathname === "/api/v3/ticker/price") return json({ symbol: "XAUUSDT", price: "60000" });
       if (u.pathname === "/api/v3/order") { brokerCalls.push(u.pathname); return json({ orderId: 42, status: "FILLED" }); }
     }
     return market(input as never, init);
@@ -376,7 +376,7 @@ function orderHarness(now: number, gate: string | undefined, events: string, see
   const env = { ETI_EXECUTION_TOKEN: "tok-12345678", BINANCE_API_KEY: "k", BINANCE_SECRET_KEY: "s", ETI_EVENTS_JSON: events, ...(gate ? { ETI_READINESS_GATE: gate } : {}),
     ETI_EXECUTION_LOG: { put: async (k: string, v: string) => { kv.set(k, v); }, get: async (k: string) => kv.get(k) ?? null, delete: async (k: string) => { kv.delete(k); }, list: async (o: { prefix: string }) => ({ keys: [...kv.keys()].filter((k) => k.startsWith(o.prefix)).map((name) => ({ name })) }) } };
   const order = () => handleExecution(new Request("https://eti.test/api/orders", { method: "POST", headers: { authorization: "Bearer tok-12345678", "content-type": "application/json" },
-    body: JSON.stringify({ broker: "binance", symbol: "BTCUSDT", side: "buy", type: "market", quantity: 0.01, clientOrderId: "order-12345678", riskConfirmed: true, executionSource: { actorType: "manual_user", actorId: "u1", sourceName: "test" } }) }), env as never);
+    body: JSON.stringify({ broker: "binance", symbol: "XAUUSDT", side: "buy", type: "market", quantity: 0.01, clientOrderId: "order-12345678", riskConfirmed: true, executionSource: { actorType: "manual_user", actorId: "u1", sourceName: "test" } }) }), env as never);
   const keys = (prefix: string) => [...kv.keys()].filter((k) => k.startsWith(prefix)), stored = { get orders() { return keys("order:").map((k) => kv.get(k)!); }, get rejects() { return keys("reject:").map((k) => JSON.parse(kv.get(k)!)); } };
   return { order, brokerCalls, stored, env };
 }
