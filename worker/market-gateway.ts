@@ -1,5 +1,7 @@
 import { TRADING_SYMBOLS } from "./agents/portfolio-config.ts";
 
+export interface MarketGatewayEnv { ETI_EXECUTION_TOKEN?: string; }
+
 const UPSTREAMS = {
   api: "https://api.bitget.com",
   capi: "https://capi.bitget.com",
@@ -29,7 +31,13 @@ function reject(error: string, status = 403): Response {
 }
 
 /** Private service-binding-only relay. It cannot proxy arbitrary hosts, paths, or instruments. */
-export async function handleMarketGatewayRequest(request: Request, fetchImpl: typeof fetch = fetch): Promise<Response> {
+export async function handleMarketGatewayRequest(request: Request, fetchImpl: typeof fetch = fetch, env: MarketGatewayEnv = {}): Promise<Response> {
+  const expected = env.ETI_EXECUTION_TOKEN ?? "";
+  const supplied = request.headers.get("x-eti-market-gateway-auth") ?? "";
+  if (!expected || !supplied || expected.length !== supplied.length) return reject("gateway_auth_required", 401);
+  let mismatch = 0;
+  for (let i = 0; i < expected.length; i++) mismatch |= expected.charCodeAt(i) ^ supplied.charCodeAt(i);
+  if (mismatch !== 0) return reject("gateway_auth_required", 401);
   if (request.method !== "GET") return reject("method_not_allowed", 405);
   const incoming = new URL(request.url);
   if (!incoming.pathname.startsWith("/proxy/")) return reject("not_found", 404);
@@ -49,6 +57,7 @@ export async function handleMarketGatewayRequest(request: Request, fetchImpl: ty
   const target = new URL(path + incoming.search, UPSTREAMS[upstreamKey]);
   const headers = new Headers(request.headers);
   headers.delete("x-eti-market-upstream");
+  headers.delete("x-eti-market-gateway-auth");
   headers.delete("origin");
   headers.delete("referer");
   headers.set("accept", "application/json");
@@ -78,7 +87,7 @@ export async function handleMarketGatewayRequest(request: Request, fetchImpl: ty
 }
 
 export default {
-  fetch(request: Request): Promise<Response> {
-    return handleMarketGatewayRequest(request, fetch);
+  fetch(request: Request, env: MarketGatewayEnv): Promise<Response> {
+    return handleMarketGatewayRequest(request, fetch, env);
   },
 };
