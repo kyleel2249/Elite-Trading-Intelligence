@@ -3,6 +3,7 @@
 import { authorized } from "../execution.ts";
 import { bitgetAwareFetch, listBitgetMarginSymbols } from "../market.ts";
 import { catalogueStatus } from "./catalogue.ts";
+import { TRADING_SYMBOLS } from "../agents/portfolio-config.ts";
 
 export type BitgetMarket = "spot" | "margin-crossed" | "margin-isolated" | "usdt-futures" | "usdc-futures" | "coin-futures";
 export const BITGET_MARKETS: BitgetMarket[] = ["spot", "margin-crossed", "margin-isolated", "usdt-futures", "usdc-futures", "coin-futures"];
@@ -238,8 +239,8 @@ export async function syncMarket(env: Record<string, any>, kv: KV, market: Bitge
   const now = (deps.now ?? Date.now)();
   const days = Math.min(90, Math.max(1, Number(env.ETI_BITGET_BACKFILL_DAYS) || 7));
   const cursor = Number(await kv.get(`bitget:cursor:${market}`)) || now - days * 86400_000;
-  const targets: (string | undefined)[] = isFut(market) || market === "spot" ? [undefined] : symbols;
-  if (!targets.length) return { market, fetched: 0, added: 0, skipped: "no symbols configured (set ETI_BITGET_MARGIN_SYMBOLS, e.g. BTCUSDT,ETHUSDT)" };
+  const targets: (string | undefined)[] = market === "usdt-futures" ? [...TRADING_SYMBOLS] : [];
+  if (!targets.length) return { market, fetched: 0, added: 0, skipped: "portfolio_scope_only_usdt_futures" };
   const have = await readStoredFills(kv, market), seen = new Set(have.map((f) => f.id));
   const fresh: Fill[] = [];
   let fetched = 0;
@@ -264,7 +265,8 @@ export async function syncAll(env: Record<string, any>, deps: Deps = {}, only?: 
   if (!kv) return { ok: false, error: "storage_not_configured", note: "bind the ETI_EXECUTION_LOG KV namespace" };
   if (!bitgetCreds(env).complete) return { ok: false, error: "credentials_missing", missing: bitgetCreds(env).missing };
   let crossedSymbols: string[] = [], isolatedSymbols: string[] = [], marginDiscoveryError: unknown = null;
-  const marketsToSync = only ?? BITGET_MARKETS;
+  const marketsToSync = only ?? ["usdt-futures" as BitgetMarket];
+  if (marketsToSync.some((m) => m !== "usdt-futures")) return { ok: false, error: "market_not_enabled", allowedMarkets: ["usdt-futures"] };
   if (marketsToSync.some((m) => m.startsWith("margin-"))) {
     try {
       [crossedSymbols, isolatedSymbols] = await Promise.all([
@@ -339,7 +341,7 @@ export async function handleBitget(req: Request, env: Record<string, any>, deps:
     return reply(result, result.ok ? 200 : 502);
   }
   if (!c.complete) return reply({ error: "credentials_missing", missing: c.missing, hint: "Set these Worker secrets; names only are reported." }, 503);
-  const market = mkt(url.searchParams.get("market") ?? "spot");
+  const market = mkt(url.searchParams.get("market") ?? (sub === "/sync" ? "usdt-futures" : "spot"));
   if (!market) return reply({ error: "invalid_market", allowed: BITGET_MARKETS }, 400);
   const symbol = (url.searchParams.get("symbol") || "").toUpperCase() || undefined;
   if (symbol && !/^[A-Z0-9]{5,20}$/.test(symbol)) return reply({ error: "invalid_symbol" }, 400);
@@ -359,8 +361,8 @@ export async function handleBitget(req: Request, env: Record<string, any>, deps:
       return reply({ market, total: fills.length, lastSyncedFillAt: cursor ? new Date(Number(cursor)).toISOString() : null, fills: fills.slice(0, limit) });
     }
     if (sub === "/sync" && req.method === "POST") {
-      const only = url.searchParams.get("market") ? [market] : undefined;
-      const r = await syncAll(env, deps, only);
+      if (market !== "usdt-futures") return reply({ error: "market_not_enabled", allowedMarkets: ["usdt-futures"], allowedSymbols: TRADING_SYMBOLS }, 403);
+      const r = await syncAll(env, deps, ["usdt-futures"]);
       return reply(r, r.ok ? 200 : (r as any).error === "storage_not_configured" ? 503 : 502);
     }
   } catch (e) { return fail(e); }
