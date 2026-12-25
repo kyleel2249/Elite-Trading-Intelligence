@@ -167,6 +167,7 @@ def _protection_refusal(verdict) -> dict:
 
 @router.post("/orders")
 async def submit(body: PaperOrderIn, request: Request, response: Response):
+    principal = await authorize(request, response, ENV_PAPER)
     if not is_enabled_trading_symbol(body.symbol):
         account = await get_exchange().account()
         existing = any(str(p.get("symbol", "")).upper() == body.symbol.upper() and p.get("open") for p in account.get("positions", []))
@@ -197,6 +198,7 @@ async def submit(body: PaperOrderIn, request: Request, response: Response):
 
 @router.post("/orders/oco")
 async def submit_oco(body: OcoIn, request: Request, response: Response):
+    principal = await authorize(request, response, ENV_PAPER)
     if not is_enabled_trading_symbol(body.symbol):
         account = await get_exchange().account()
         if not any(str(p.get("symbol", "")).upper() == body.symbol.upper() and p.get("open") for p in account.get("positions", [])):
