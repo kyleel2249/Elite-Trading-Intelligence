@@ -26,7 +26,7 @@ export async function placeDemoSimulatedOrder(env:{ETI_EXECUTION_LOG?:KV;ETI_KIL
  const direction=side==="buy"?"long":"short";
  const fill={id:"sim-"+oid,orderId:"sim-"+oid,symbol,side,quantity:qty,price:fillPrice,notional,fee,feeRate,slippageBps,filledAt:new Date(now).toISOString()};
  const position={symbol,direction,quantity:qty,entryPrice:fillPrice,markPrice:ref,unrealizedPnl:(direction==="long"?ref-fillPrice:fillPrice-ref)*qty,entryFee:fee,openedAt:fill.filledAt,agentId:String(body?.executionSource?.actorId??"manual"),strategyId:String(body?.executionSource?.strategyId??"demo")};
- const record={ok:true,outcome:"filled",broker:"eti_demo_simulator",mode:"demo",environment:"demo_simulator",simulated:true,exchangeOrderPlaced:false,brokerContacted:false,order:fill,fill,position,executionSource:body?.executionSource??null,executedAt:fill.filledAt};
+ const record={ok:true,outcome:"filled",broker:"eti_demo_simulator",mode:"demo",environment:"bitget_demo",simulated:true,exchangeOrderPlaced:false,brokerContacted:false,order:fill,fill,position,executionSource:body?.executionSource??null,executedAt:fill.filledAt};
  await kv.put(key,json(record),{expirationTtl:60*60*24*180});
  await kv.put("exec:demo:id:"+oid,"executed",{expirationTtl:60*60*24*180});
  await kv.put("order:demo:"+now+":"+oid,json(record),{expirationTtl:60*60*24*180});
