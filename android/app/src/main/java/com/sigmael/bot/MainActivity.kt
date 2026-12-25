@@ -117,6 +117,7 @@ private fun SigmaelApp() {
     var selected by remember { mutableStateOf(Destination.HOME) }
     var connection by remember { mutableStateOf(ApiConnectivity(false, "Checking Worker API…")) }
     var dashboard by remember { mutableStateOf<NativeDashboard?>(null) }
+    var selectedSymbol by rememberSaveable { mutableStateOf("XAUUSDT") }
     var checking by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -131,11 +132,11 @@ private fun SigmaelApp() {
         scope.launch { updateApp(context) { updateLabel = it } }
     }
 
-    fun refresh() {
+    fun refresh(symbol: String = selectedSymbol) {
         if (checking) return
         checking = true
         scope.launch {
-            val result = runCatching { workerApi.loadDashboard("XAUUSDT") }
+            val result = runCatching { workerApi.loadDashboard(symbol) }
             result.onSuccess { loaded ->
                 dashboard = loaded
                 val available = loaded.ticker != null || loaded.providers.isNotEmpty()
@@ -151,7 +152,7 @@ private fun SigmaelApp() {
         TradeAlerts.schedule(context.applicationContext)
     }
     val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(lifecycleOwner) {
+    LaunchedEffect(lifecycleOwner, selectedSymbol) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
                 refresh()
@@ -172,7 +173,7 @@ private fun SigmaelApp() {
     )) {
         Scaffold(
             containerColor = Ink,
-            topBar = { NativeTopBar(connection, onRefresh = { refresh() }, updateLabel = updateLabel, onUpdate = { startUpdate() }, unread = alerts.unread, onAlerts = { showAlerts = true }) },
+            topBar = { NativeTopBar(connection, onRefresh = { refresh(selectedSymbol) }, updateLabel = updateLabel, onUpdate = { startUpdate() }, unread = alerts.unread, onAlerts = { showAlerts = true }) },
             bottomBar = {
                 NavigationBar(containerColor = Panel, contentColor = Color.White) {
                     Destination.entries.forEach { destination ->
@@ -217,7 +218,7 @@ private fun SigmaelApp() {
                 }
             } else Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp)) {
                 when (selected) {
-                    Destination.HOME -> HomeScreen(connection, checking, dashboard) { refresh() }
+                    Destination.HOME -> HomeScreen(connection, checking, dashboard, selectedSymbol, onSelectPortfolio = { symbol -> selectedSymbol = symbol; refresh(symbol) })
                     Destination.TRADE -> Unit // drawn above with its own tabs
                     Destination.AGENTS -> AgentsScreen(connection, dashboard)
                     Destination.REPORTS -> { TextButton(onClick = { showIntelligence = true }) { Text("Trade intelligence and session PDF reports", color = Accent) }; ReportsScreen(dashboard) }
@@ -258,13 +259,15 @@ private fun NativeTopBar(connection: ApiConnectivity, onRefresh: () -> Unit, upd
 }
 
 @Composable
-private fun HomeScreen(connection: ApiConnectivity, checking: Boolean, dashboard: NativeDashboard?, onRefresh: () -> Unit) {
+private fun HomeScreen(connection: ApiConnectivity, checking: Boolean, dashboard: NativeDashboard?, selectedSymbol: String, onSelectPortfolio: (String) -> Unit) {
     Eyebrow("OVERVIEW")
     Text("Your trading command centre", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Color.White)
     Spacer(Modifier.height(6.dp))
     Text("Native Kotlin · live public market data · server-governed execution", fontSize = 13.sp, color = Muted)
     Spacer(Modifier.height(18.dp))
     MarketPanel(dashboard)
+    Spacer(Modifier.height(12.dp))
+    PortfolioQuotes(dashboard?.portfolioTickers.orEmpty(), selectedSymbol, onSelectPortfolio)
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         MetricCard("AGENT COUNCIL", dashboard?.agents?.size?.toString() ?: "—", "Server agent roster", Modifier.weight(1f))
@@ -275,6 +278,49 @@ private fun HomeScreen(connection: ApiConnectivity, checking: Boolean, dashboard
     Spacer(Modifier.height(12.dp))
     InfoCard("Execution authority", "New orders are assigned to one of the six portfolio roles. Every order and agent run passes the Worker's independent risk and execution gates; exchange keys never leave the server.")
     dashboard?.warnings?.takeIf { it.isNotEmpty() }?.let { InfoCard("Data quality notices", it.joinToString("\n")) }
+}
+
+@Composable
+private fun PortfolioQuotes(quotes: List<NativeMarketTicker>, selectedSymbol: String, onSelect: (String) -> Unit) {
+    val labels = listOf("XAUUSDT" to "GOLD", "GBPUSDUSDT" to "GBP", "EURUSDUSDT" to "EUR")
+    val bySymbol = quotes.associateBy { it.symbol }
+    Eyebrow("ACTIVE PORTFOLIOS · SELECT TO ANALYSE")
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = (maxWidth / 300.dp).toInt().coerceAtLeast(1)
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            labels.chunked(columns).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    row.forEach { (symbol, label) ->
+                        val quote = bySymbol[symbol]
+                        val selected = selectedSymbol == symbol
+                        Card(
+                            onClick = { onSelect(symbol) },
+                            modifier = Modifier.weight(1f),
+                            colors = CardDefaults.cardColors(containerColor = if (selected) PanelRaised else Panel),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(label, color = if (selected) Accent else Muted, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                                    Spacer(Modifier.weight(1f))
+                                    if (selected) Text("SELECTED", color = Accent, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Spacer(Modifier.height(7.dp))
+                                Text(quote?.let { formatPrice(it.lastPrice) } ?: "Feed unavailable", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    quote?.let { String.format(java.util.Locale.US, "%+.2f%%", it.priceChangePercent) } ?: symbol,
+                                    color = quote?.let { if (it.priceChangePercent >= 0) Positive else Color(0xFFF6465D) } ?: Muted,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
 }
 
 @Composable
