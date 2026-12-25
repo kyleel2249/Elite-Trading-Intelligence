@@ -15,7 +15,7 @@ test.afterEach(() => { globalThis.fetch = realFetch; console.error = realError; 
 /** Real SQLite behind a D1-shaped adapter so the actual migration SQL and constraints are exercised. Counts statements by verb. */
 function realDb(applyMigration = true) {
   const raw = new DatabaseSync(":memory:");
-  if (applyMigration) raw.exec(readFileSync(new URL("../../migrations/0019_bitget_catalogue.sql", import.meta.url), "utf8"));
+  if (applyMigration) raw.exec(readFileSync(new URL("../../migrations-market/0001_catalogue.sql", import.meta.url), "utf8"));
   const sql: string[] = [];
   const db = { prepare: (q: string) => { const mk = (v: unknown[]): any => ({
     bind: (...x: unknown[]) => mk(x),
