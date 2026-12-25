@@ -1,3 +1,4 @@
+import { agentSchedule, MONITOR_HEARTBEAT } from "../agents/schedule.ts";
 import { tpslConfig } from "./tpsl.ts";
 import { recentTpslActions } from "./tpsl-live.ts";
 /** Trade page command centre: one snapshot of agents, positions, orders, executions and PnL, plus position close / order cancel. */
@@ -45,7 +46,7 @@ export async function demoBook(env: any) {
   await ensureInit(env, now);
   const { ledger }: any = await store.ledgerFast(now);
   const held = (Object.values(ledger.positions ?? {}) as any[]).filter((p) => n(p.qty) !== 0);
-  const heartbeat = await parse(env.ETI_EXECUTION_LOG, "agent-autopilot:heartbeat"), monitorAlive = !!heartbeat && now - Date.parse(heartbeat.at) < 180_000;
+  const heartbeat = await parse(env.ETI_EXECUTION_LOG, MONITOR_HEARTBEAT), monitorAlive = !!heartbeat && now - Date.parse(heartbeat.at) < 180_000;
   const marks: Record<string, number | null> = {};
   await Promise.all(held.map(async (p) => { marks[p.symbol] = (await mark(p.symbol)) || null; }));
   const positions = await ledgerPositions(env, ledger, "internal_paper", monitorAlive, marks);
@@ -185,7 +186,7 @@ export async function tradeIntelligence(request: Request, env: any): Promise<Res
   const auth = await authenticate(request, env), q = new URL(request.url).searchParams, live = q.get("mode") === "live", kv = env.ETI_EXECUTION_LOG;
   if (!isOperator(auth) && (live || (!auth.open && !auth.scopes.has("paper")))) return reply({ error: "unauthorized", message: live ? "Sign in on the trade page to see live reports." : "Start a demo session to see demo reports." }, 401);
   if (!kv?.list) return reply({ error: "audit_log_not_configured", message: "The audit log is not configured." }, 503);
-  const [page, health] = await Promise.all([listReports(kv, live ? "live" : "demo", { symbol: q.get("symbol")?.toUpperCase() || undefined, verdict: q.get("verdict") || undefined, cursor: q.get("cursor") || undefined }), engineHealth(kv)]);
+  const [page, health] = await Promise.all([listReports(kv, live ? "live" : "demo", { symbol: q.get("symbol")?.toUpperCase() || undefined, verdict: q.get("verdict") || undefined, cursor: q.get("cursor") || undefined }), engineHealth(kv, Date.now(), agentSchedule(env) === "manual")]);
   return reply({ ...page, health });
 }
 
@@ -291,7 +292,7 @@ export async function commandCentre(request: Request, env: any): Promise<Respons
     let log: any[] | null = null;
     if (wantLive && operator) log = await recentTpslActions(env).catch(() => null);
     const tpsl = { config: tpslConfig(env), log };
-    return reply({ tpsl, timeline, team, at: Date.now(), mode: wantLive ? "live" : "demo", agents: { control, last, heartbeat, lastSuccess }, killSwitch: env.ETI_KILL_SWITCH === "true", liveBlockers: liveBlockers(env), book });
+    return reply({ tpsl, timeline, team, at: Date.now(), mode: wantLive ? "live" : "demo", agents: { schedule: agentSchedule(env), control, last, heartbeat, lastSuccess }, killSwitch: env.ETI_KILL_SWITCH === "true", liveBlockers: liveBlockers(env), book });
   }
   if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
   const body: any = await request.json().catch(() => null);

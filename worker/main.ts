@@ -1,3 +1,4 @@
+import { agentSchedule, MONITOR_HEARTBEAT } from "./agents/schedule.ts";
 /**
  * Worker entrypoint. Layers, outermost first:
  *  -4. security headers (nonce CSP, nosniff, HSTS, ...) on every response
@@ -155,8 +156,9 @@ export default {
           }
 
     // Run the six portfolio-bound agents on the one-minute and fifteen-minute schedules.
-    scheduleAgentAutopilot(event.cron, await scheduledAutopilotEnv(env), app, ctx);
+    if (agentSchedule(env) === "auto") scheduleAgentAutopilot(event.cron, await scheduledAutopilotEnv(env), app, ctx);
     if (event.cron === MONITOR_CRON) {
+      if (env.ETI_EXECUTION_LOG) ctx.waitUntil(env.ETI_EXECUTION_LOG.put(MONITOR_HEARTBEAT, JSON.stringify({ at: new Date().toISOString() }), { expirationTtl: 86400 }).catch(() => undefined));
       ctx.waitUntil(runFuturesMonitor(env).catch(() => undefined));
       ctx.waitUntil(runJournalCycle(env).then(() => undefined, () => undefined)); // journal backfill (throttled inside) and prediction evaluation
       ctx.waitUntil(runProfitCycle(env as any).then(() => undefined, e => console.error("profit cycle failed", e instanceof Error ? e.message : e))); // recognise confirmed simulated results and allocate (throttled inside)

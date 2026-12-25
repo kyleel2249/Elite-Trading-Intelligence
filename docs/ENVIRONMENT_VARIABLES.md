@@ -44,6 +44,7 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `ETI_ALERT_MAX_PER_HOUR` | config | Alert rate cap per hour. |
 | `ETI_OANDA_MAX_UNITS` | config | Hard maximum OANDA order units (default 100,000), further limited by the account instrument minimum, precision and maximum. |
 | `ETI_OPERATIONAL_CONFIG` | config | Optional JSON override for operational monitoring intervals, market-data age, live-order freshness and reporting timezone. AOTI scheduled trading has been disabled. |
+| `ETI_AGENT_SCHEDULE` | config | Unset (default): the agents run only when "Run agents now" is pressed. `auto`: the Cron Triggers run them again. TPSL, order matching and monitors always run on the triggers. |
 | `ETI_AGENT_AUTOPILOT_ENABLED` | config | Runtime switch for the six assigned portfolio agents. Defaults to `false`; scheduled cycles are enabled only by the saved in-app control. No saved control means no scheduled trading. |
 | `ETI_AGENT_AUTOPILOT_CONFIG` | config | Consolidated JSON configuration for confidence thresholds and the three-portfolio position cap. The trading universe and pair-to-strategy assignments are fixed in code and cannot be expanded through environment variables. |
 | `ETI_AGENT_AUTOPILOT_EXECUTION_MODE` | config | Defaults to `internal_paper`. The app switches to `bitget_live` only after explicit LIVE confirmation; Bitget flags, credentials, egress verification and risk checks are still required. Paper scalpers skip short entries because the internal paper ledger is long-only. |

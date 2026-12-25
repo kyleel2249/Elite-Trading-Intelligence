@@ -23,7 +23,7 @@ private const val BITGET = "https://api.bitget.com/api/v2/mix/market/"
 
 data class TradeNote(val id: String, val at: Long, val title: String, val body: String)
 
-data class AgentStatus(val text: String, val enabled: Boolean, val live: Boolean)
+data class AgentStatus(val text: String, val enabled: Boolean, val live: Boolean, val manual: Boolean = false)
 
 /** Bitget's own leverage range for one contract. */
 data class LeverageRange(val min: Int, val max: Int)
@@ -250,17 +250,19 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
         val live = json.optString("mode") == "live"
         val control = json.optJSONObject("control")
         val blockers = json.optJSONArray("liveBlockers") ?: JSONArray()
+        val manual = json.optString("schedule") == "manual"
         val text = buildString {
-            append("Agents ").append(if (enabled) "ON" else "OFF").append(" · ").append(if (live) "LIVE" else "PAPER")
+            append("Agents ").append(if (manual) "MANUAL" else if (enabled) "ON" else "OFF").append(" · ").append(if (live) "LIVE" else "PAPER")
             if (control != null) {
                 val symbols = control.optJSONArray("symbols") ?: JSONArray()
                 append("\nPortfolios: ").append((0 until symbols.length()).joinToString(", ") { symbols.optString(it) })
                 append("\n").append(control.optInt("leverage", 1)).append("x ").append(control.optString("marginMode", "isolated"))
-            } else append("\nFixed portfolios: Gold, GBP and EUR. Press Start to enable their six agents.")
+            } else append("\nFixed portfolios: Gold, GBP and EUR. Six agents trade these.")
+            if (manual) append("\nAgents trade only when you press Run agents now.")
             if (blockers.length() > 0) append("\nLive blocked: ").append((0 until blockers.length()).joinToString(", ") { blockers.optString(it) })
             json.optJSONObject("last")?.let { append("\nLast ").append(describe(it)) }
         }
-        AgentStatus(text, enabled, live)
+        AgentStatus(text, enabled, live, manual)
     }
 
     private fun agentBody(action: String, symbols: List<String>, styles: Collection<DeskStyle>) = JSONObject()

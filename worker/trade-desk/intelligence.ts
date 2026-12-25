@@ -98,10 +98,10 @@ export async function listReports(kv: any, mode: "demo" | "live", q: { symbol?: 
 }
 
 /** Says whether silence means "no opportunity" or "the engine is not running". */
-export async function engineHealth(kv: any, now = Date.now()) {
+export async function engineHealth(kv: any, now = Date.now(), manual = false) {
   const read = async (k: string) => JSON.parse((await kv.get(k)) || "null");
   const [beat, ok, last] = await Promise.all([read("agent-autopilot:heartbeat"), read("agent-autopilot:last-success"), read("agent-autopilot:last")]);
   const age = beat?.at ? now - Date.parse(beat.at) : Infinity;
-  const state = !beat ? "never_run" : !beat.enabled ? "stopped" : age > 20 * 60_000 ? "stalled" : beat.status === "failed" ? "failing" : last?.skipped ? "paused" : "running";
+  const state = manual ? "manual" : !beat ? "never_run" : !beat.enabled ? "stopped" : age > 20 * 60_000 ? "stalled" : beat.status === "failed" ? "failing" : last?.skipped ? "paused" : "running";
   return { state, lastRun: beat?.at ?? null, lastSuccessfulScan: ok?.at ?? null, note: beat?.error ?? last?.skipped ?? null };
 }
