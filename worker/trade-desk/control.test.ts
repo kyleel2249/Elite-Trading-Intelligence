@@ -10,6 +10,13 @@ test("saved trade-desk controls are normalized to the three fixed portfolios", (
   assert.deepEqual(control.styles, ["scalping", "day_trading"]);
 });
 
+test("Demo controls select Bitget Demo rather than the ETI paper ledger", () => {
+  const control = parseControl({ mode: "demo", enabled: true });
+  assert.ok(control);
+  const env = overrides(control);
+  assert.equal(env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE, "bitget_demo");
+});
+
 test("runtime overrides do not publish a stale dynamic symbol allowlist", () => {
   const control = parseControl({ mode: "live", enabled: true, symbols: ["BTCUSDT"], leverage: 2 });
   assert.ok(control);
