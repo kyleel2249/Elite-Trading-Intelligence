@@ -4,7 +4,7 @@
 // a paper broker (Alpaca Paper / Binance Testnet) go through POST /api/orders instead.
 //
 //   GET  /api/paper/status
-//   POST /api/paper/evaluate   {symbol, strategy, execute?}   analyse; with execute=true open a paper position if approved
+//   POST /api/paper/evaluate   {symbol, strategy}               read-only legacy signal analysis; execution is retired
 //   POST /api/paper/tick       {symbol}                        advance an open position with closed 1m bars
 //   POST /api/paper/kill       {on}                            engage/release the paper kill switch
 //   GET  /api/paper/performance
@@ -22,9 +22,9 @@ import { activeOptions, paramsOp, PARAMS_KEY } from "./params.ts";
 import { raiseAlerts } from "./alerts.ts";
 import { ParamRegistry, KVParamStore } from "./optimizer.ts";
 import { fitCalibration, loadCalibration, outcomesFrom, saveCalibration } from "./calibration.ts";
-import { DEFAULT_PAPER_CONFIG, KVPaperStore, PaperEngine, type KVLike, type PaperConfig } from "./paper.ts";
+import { KVPaperStore, PaperEngine, type KVLike, type PaperConfig } from "./paper.ts";
 import { calibration, reportsBy, reportsByEngine, windowedReports } from "./performance.ts";
-import { isAllowedPortfolioSymbol, TRADING_SYMBOLS } from "../agents/portfolio-config.ts";
+import { TRADING_SYMBOLS } from "../agents/portfolio-config.ts";
 
 export interface PaperEnv extends ExecutionEnv, MarketEnv { ETI_PAPER_SYMBOLS?: string; ETI_PAPER_STRATEGY?: string; ETI_PAPER_AUTOEXECUTE?: string; ETI_AUTO_ROLLBACK?: string; ETI_ROUND_TRIP_COST_BPS?: string; ETI_PAPER_RISK_FRACTION?: string; ETI_PAPER_MAX_NOTIONAL_FRACTION?: string; ETI_PAPER_MAX_OPEN_POSITIONS?: string; ETI_PAPER_MAX_DAILY_LOSS_PCT?: string; ETI_PAPER_MAX_CONSECUTIVE_LOSSES?: string; ETI_RISK_PER_TRADE?: string; ETI_RISK_MAX_NOTIONAL?: string; ETI_RISK_MAX_POSITIONS?: string; ETI_RISK_MAX_DAILY_LOSS?: string; ETI_RISK_MAX_CONSECUTIVE_LOSSES?: string }
 export interface PaperDeps { now?: () => number; fetchImpl?: typeof fetch }
@@ -112,7 +112,7 @@ export async function handlePaper(req: Request, env: PaperEnv, deps: PaperDeps =
   const strategy = String(body?.strategy ?? "intraday") as Strategy;
   if (!STRATEGIES.includes(strategy)) return reply({ error: "invalid_strategy", strategies: STRATEGIES }, 400);
   if (body?.execute !== undefined && typeof body.execute !== "boolean") return reply({ error: "invalid_request", message: "'execute' must be boolean" }, 400);
-  const r = await evaluateSymbol(engine, env, symbol, strategy, body?.execute === true, now, envKill);
+  const r = await evaluateSymbol(engine, env, symbol, strategy, body?.execute === true, now);
   return reply(r.body, r.status);
 }
 
@@ -128,7 +128,7 @@ export async function tickSymbol(engine: PaperEngine, env: PaperEnv, symbol: str
   return { status: 200, body: { symbol, barsPending: pending, events, position: engine.state.positions.find(x => x.symbol === symbol) ?? null, equity: engine.state.equity, granularity: "closed 1-minute bars; stop-first when a bar touches both stop and target" } };
 }
 /** Read-only legacy signal analysis. The generic strategy runner has no trading authority. */
-export async function evaluateSymbol(engine: PaperEngine, env: PaperEnv, symbol: string, strategy: Strategy, execute: boolean, now: number, envKill: boolean): Promise<OpResult> {
+export async function evaluateSymbol(engine: PaperEngine, env: PaperEnv, symbol: string, strategy: Strategy, execute: boolean, now: number): Promise<OpResult> {
   if (execute) return { status: 403, body: { error: "legacy_autonomous_trader_retired", allowedSymbols: TRADING_SYMBOLS, submitsOrder: false } };
   let active; try { active = await activeOptions(env.ETI_EXECUTION_LOG as any, () => now); } catch { return { status: 503, body: { error: "params_unavailable", message: "The parameter registry could not be read, so no new analysis or entry is made.", submitsOrder: false } }; }
   const inputs = await loadSignalInputs(env, symbol, strategy, null, now);
