@@ -61,10 +61,10 @@ function loop(t){raf=0;var dt=Math.min(.05,(t-last)/1000||0);last=t;spawn+=dt;if
 var minute=(Date.now()%60000)/60000;fill.style.transform='scaleX('+(active?minute:0)+')';draw(dt);if(!still()&&visible&&!document.hidden)raf=requestAnimationFrame(loop)}
 function run(){if(!raf&&!still()&&visible&&!document.hidden){last=performance.now();raf=requestAnimationFrame(loop)}else if(still())draw(0)}
 function apply(reports){(reports||[]).forEach(function(r){agents.forEach(function(a){if(a.id===r.agent){a.stance=r.stance;a.confidence=Number(r.confidence)||0;a.glow=1;if(a.voter)send(a,hubs().c,COLOR[r.stance]||COLOR.idle,.8,3.5)}})});if(still())draw(0)}
-var PLACED={paper_order_submitted:'Demo order',live_order_accepted:'Live order',live_order_filled:'Live fill'};
+var PLACED={paper_order_submitted:'Paper order',live_order_accepted:'Live order',live_order_filled:'Live fill'};
 function row(name,text,order){var li=el('li',(order?'af-order ':'')+'af-new');li.appendChild(el('b',null,name));li.appendChild(el('span',null,text));return li}
 function cycle(s){var latest=s.latest||null,live=s.mode==='bitget_live';active=s.enabled===true&&s.ready===true&&s.killSwitch!==true&&(!live||s.liveOrdersAllowed===true);
-status.textContent=s.killSwitch?'Kill switch is on. Agents are stopped.':!s.enabled?'Agents are off.':!active?'Agents are blocked: '+((s.blockedReasons||[]).concat(s.liveBlockers||[]).join(', ')||'live gates are not ready').replace(/_/g,' '):'Agents are '+(live?'trading live':'trading in demo')+' on '+(s.symbols||[]).join(', ');
+status.textContent=s.killSwitch?'Kill switch is on. Agents are stopped.':!s.enabled?'Agents are off.':!active?'Agents are blocked: '+((s.blockedReasons||[]).concat(s.liveBlockers||[]).join(', ')||'live gates are not ready').replace(/_/g,' '):'Agents are '+(live?'trading live':'trading in paper')+' on '+(s.symbols||[]).join(', ');
 if(!latest||latest.at===seen){run();return}var first=!seen;seen=latest.at;while(feed.firstChild)feed.removeChild(feed.firstChild);
 if(latest.skipped)feed.appendChild(row('Cycle',String(latest.skipped).replace(/_/g,' ')));
 (latest.outcomes||[]).forEach(function(o,i){var placed=PLACED[o.status],why=o.reason||o.error||o.status;feed.appendChild(row(o.symbol||'',placed?placed+': '+(o.action||''):String(why).replace(/_/g,' '),!!placed));
@@ -79,5 +79,5 @@ if(window.ResizeObserver)new ResizeObserver(resize).observe(canvas);else window.
 if(window.IntersectionObserver)new IntersectionObserver(function(x){visible=x[0].isIntersecting;run()}).observe(canvas);
 document.addEventListener('visibilitychange',function(){if(!document.hidden){poll();run()}});
 if(reduced&&reduced.addEventListener)reduced.addEventListener('change',run);
-setInterval(poll,5000);
+setInterval(poll,15000);
 })();`;
