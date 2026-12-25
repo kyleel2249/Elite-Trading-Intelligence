@@ -10,8 +10,8 @@ var DemoEngine = (function () {
     GBPUSDUSDT: { pricePlace: "5", sizeMultiplier: "1", minTradeNum: "1", maxLever: "100", minTradeUSDT: "5", takerFeeRate: "0.0006", makerFeeRate: "0.0002", tiers: [] },
     EURUSDUSDT: { pricePlace: "5", sizeMultiplier: "1", minTradeNum: "1", maxLever: "100", minTradeUSDT: "5", takerFeeRate: "0.0006", makerFeeRate: "0.0002", tiers: [] }
   };
-  /* Illustrative starting levels for simulated prices. They are not market quotes. */
-  var ANCHORS = { XAUUSDT: 4000, GBPUSDUSDT: 1.33, EURUSDUSDT: 1.16 };
+  /* Starting levels for simulated prices: Bitget futures last prices on 25 December 2026. Not current quotes. */
+  var ANCHORS = { XAUUSDT: 3645.57, GBPUSDUSDT: 1.2792, EURUSDUSDT: 1.0714 };
   var VOL = { XAUUSDT: 0.0007, GBPUSDUSDT: 0.00025, EURUSDUSDT: 0.0002 };
   var AGENTS = [];
   SYMS.forEach(function (s) {

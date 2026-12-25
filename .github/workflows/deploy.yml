@@ -274,6 +274,19 @@ jobs:
               console.log("Cloudflare Worker Cron Triggers verified:",JSON.stringify(crons));
             });'
 
+      - name: Verify the keyless demo is live
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://sigmael-auto-trade.cintexatechnologies.workers.dev/demo"
+          node -e 'process.stdout.write(require("fs").readFileSync("worker/demo-page.ts","utf8").match(/^export const DEMO_HTML = (.*);$/m)[1])' | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>process.stdout.write(JSON.parse(s)))' > /tmp/demo-expected.html
+          for attempt in 1 2 3 4 5 6; do
+            if curl --silent --show-error --fail --max-time 20 "$url" -o /tmp/demo-live.html && cmp -s /tmp/demo-expected.html /tmp/demo-live.html; then
+              echo "Live demo matches this commit: $url"; exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::The live /demo page does not match this commit."; exit 1
       - name: Verify unified multi-exchange gateway and ETI safeguards
         shell: bash
         run: |
