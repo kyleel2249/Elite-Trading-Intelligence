@@ -17,6 +17,7 @@ from app.paper import mode as M
 from app.paper.runtime import get_exchange, get_tick_job, shape_result
 from app.security.auth import require_api_key
 from app.security.execution_auth import INTERNAL_PAPER as ENV_PAPER, authorize, execution_gate
+from app.trading_scope import is_enabled_trading_symbol, trading_scope_error
 
 logger = logging.getLogger("eti.api.paper")
 router = APIRouter(prefix="/api/paper", tags=["internal-paper"])
@@ -125,6 +126,8 @@ async def audit(limit: int = Query(100, ge=1, le=1000)):
 
 @router.post("/orders/preview")
 async def preview(body: PaperOrderIn):
+    if not is_enabled_trading_symbol(body.symbol) and body.side != "sell":
+        raise HTTPException(403, trading_scope_error(body.symbol))
     kw = body.engine_kwargs(); kw.pop("client_order_id", None)
     return {"execution_mode": "INTERNAL_PAPER", "mode_label": _LABEL, **await get_exchange().preview(**kw)}
 
@@ -164,6 +167,8 @@ def _protection_refusal(verdict) -> dict:
 
 @router.post("/orders")
 async def submit(body: PaperOrderIn, request: Request, response: Response):
+    if not is_enabled_trading_symbol(body.symbol) and body.side != "sell":
+        raise HTTPException(403, trading_scope_error(body.symbol))
     principal = await authorize(request, response, ENV_PAPER)
     execution_gate(principal, ENV_PAPER, {**body.engine_kwargs(), "op": "submit"})
     ref = body.limit_price or body.trigger_price
@@ -189,6 +194,10 @@ async def submit(body: PaperOrderIn, request: Request, response: Response):
 
 @router.post("/orders/oco")
 async def submit_oco(body: OcoIn, request: Request, response: Response):
+    if not is_enabled_trading_symbol(body.symbol):
+        account = await get_exchange().account()
+        if not any(str(p.get("symbol", "")).upper() == body.symbol.upper() and p.get("open") for p in account.get("positions", [])):
+            raise HTTPException(403, trading_scope_error(body.symbol))
     principal = await authorize(request, response, ENV_PAPER)
     execution_gate(principal, ENV_PAPER, {**body.model_dump(), "op": "oco"})
     res = await get_exchange().submit_oco(symbol=body.symbol, qty=body.qty, stop_price=body.stop_price, take_profit_price=body.take_profit_price,
