@@ -28,4 +28,4 @@ async def test_intelligence_only_mode_records_analysis_without_creating_an_order
     engine = ExecutionEngine(store, lambda account: (_ for _ in ()).throw(AssertionError("no broker access expected")))
     result = await engine.submit_signal(OrderIntent(account_id="acc", symbol="XAUUSDT", side=Side.BUY, qty=1))
     assert result.status == "analysis_only"
-    assert store.list_positions("acc") == []
+    assert store.list_orders("acc") == []
