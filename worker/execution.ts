@@ -250,7 +250,6 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     if (!isAllowedPortfolioSymbol(liveSymbol) && !liveCloseOnly) return reply({ error: "portfolio_not_enabled", allowedSymbols: ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"], broker_contacted: false }, 403);
     const liveActorId = liveBody?.executionSource?.actorId;
     const liveAssignment = typeof liveActorId === "string" ? tradingAssignmentByAgentId(liveActorId) : null;
-    const liveManual = !auth.agent && (liveBody?.executionSource?.actorType === "manual_user" || (!liveBody?.executionSource && isOperator(auth)));
     const liveStrategy = liveBody?.strategyId ?? liveBody?.executionSource?.strategyId;
     const liveInterval = liveBody?.interval ?? liveBody?.timeframe;
     const liveAssignmentMatches = !!liveAssignment && liveBroker === "bitget" &&
@@ -258,7 +257,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
       liveAssignment.side === String(liveBody?.side ?? "").toUpperCase() &&
       liveStrategy === liveAssignment.strategy &&
       liveInterval === liveAssignment.interval;
-    if (!liveCloseOnly && !liveManual && (!auth.agent || !liveAssignmentMatches)) return reply({ error: "trading_agent_assignment_mismatch", broker_contacted: false }, 403);
+    if (!liveCloseOnly && (!liveAssignmentMatches || (!auth.agent && !isOperator(auth)))) return reply({ error: "trading_agent_assignment_mismatch", broker_contacted: false }, 403);
     if (!auth.agent && !isOperator(auth) && (liveBody?.broker === "bitget" || liveBody?.broker === "oanda")) {
       const checked = await checkPublicLiveOrder(env as any, liveBody, now, deps.priceOf);
       if (!checked.ok) return reply({ ok: false, error: checked.error, message: checked.message, broker_contacted: false }, checked.status);
@@ -305,8 +304,8 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     assignment.side === String(side ?? "").toUpperCase() &&
     requestedStrategy === assignment.strategy &&
     requestedInterval === assignment.interval;
-  if (source.actorType !== "manual_user" && !closeOnlyRequest && (!auth.agent || !assignmentMatches))
-    return refuse("agent_scope", 403, "trading_agent_assignment_mismatch", ["Automated entries must match one registered agent's exact portfolio, side, strategy and assigned timeframe."]);
+  if (!closeOnlyRequest && (!assignmentMatches || (!auth.agent && !isOperator(auth))))
+    return refuse("agent_scope", 403, "trading_agent_assignment_mismatch", ["Every new entry must match one of the six assigned portfolio agents, including its exact symbol, direction, strategy and timeframe."]);
   if (!["alpaca", "binance", "eti_paper"].includes(broker) || !/^[A-Z0-9._-]{2,24}$/.test(symbol) || !["buy", "sell"].includes(side) || !(broker === "eti_paper" ? ["market", "limit", "stop"] : ["market", "limit"]).includes(type) ||
     !Number.isFinite(quantity) || quantity <= 0 || !safeOrderId(clientOrderId) || body?.riskConfirmed !== true)
     return refuse("validation", 400, "invalid_order", ["Provide broker, symbol, buy/sell, market/limit, positive quantity, unique clientOrderId (8–36 safe characters), and riskConfirmed:true after user review."]);
