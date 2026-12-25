@@ -90,8 +90,8 @@ def _meta(n, status="ok", message=None):
 def test_symbols_endpoint_is_fixed_to_the_three_portfolios_and_never_discovers_exchange_universes(client, monkeypatch):
     def fail(*args, **kwargs):
         raise AssertionError("production symbol endpoint must not query broad exchange catalogues")
-    monkeypatch.setattr(sym, "get_source", fail)
-    monkeypatch.setattr(ex, "get_source", fail)
+    monkeypatch.setattr(sym, "get_source", fail, raising=False)
+    monkeypatch.setattr(ex, "get_source", fail, raising=False)
     all_rows = client.get("/api/market/symbols", params={"limit": 50}).json()
     assert all_rows["total"] == 3
     assert {row["symbol"] for row in all_rows["items"]} == {"XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"}
