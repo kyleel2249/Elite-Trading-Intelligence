@@ -23,7 +23,7 @@ The scheduler runs the scalping profile every minute and the day-trading profile
 
 ## Scope enforcement
 
-The same three-symbol allowlist is enforced by the Worker execution gateway, Bitget and OANDA adapters, internal paper ledger, agent analysis routes, shared instrument registry and Android client. Unsupported symbols are rejected before broker contact. Legacy history is preserved.
+The same three-symbol allowlist is enforced by the Worker execution gateway, Bitget adapter, internal paper ledger, agent analysis routes, shared instrument registry and Android client. Unsupported symbols are rejected before broker contact. Legacy history is preserved.
 
 ## API
 
