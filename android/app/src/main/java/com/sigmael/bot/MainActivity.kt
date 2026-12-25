@@ -314,6 +314,7 @@ private fun PortfolioQuotes(quotes: List<NativeMarketTicker>, selectedSymbol: St
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
                                 )
+                                Text(quote?.provider?.replace("_", " ")?.uppercase() ?: "FEED UNAVAILABLE", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Medium)
                             }
                         }
                     }
