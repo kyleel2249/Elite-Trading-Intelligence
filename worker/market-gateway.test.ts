@@ -59,3 +59,29 @@ test("private market gateway refuses non-USDT futures categories", async () => {
   assert.equal(response.status, 403);
   assert.equal((await response.json() as any).error, "market_category_not_allowed");
 });
+
+test("private market gateway allows documented futures history-candle fallback", async () => {
+  let upstreamUrl = "";
+  const response = await handleMarketGatewayRequest(new Request(
+    "https://market-gateway.internal/proxy/api/v2/mix/market/history-candles?productType=USDT-FUTURES&symbol=EURUSDUSDT&granularity=15m&limit=100",
+    { headers: { "x-eti-market-upstream": "capi" } },
+  ), (async (input: any) => {
+    upstreamUrl = String(input);
+    return new Response(JSON.stringify({ code: "00000", data: [] }), { status: 200 });
+  }) as typeof fetch);
+  assert.equal(response.status, 200);
+  assert.equal(new URL(upstreamUrl).pathname, "/api/v2/mix/market/history-candles");
+});
+
+test("private market gateway permits read-only spot fallbacks only for portfolio symbols", async () => {
+  let upstreamUrl = "";
+  const response = await handleMarketGatewayRequest(new Request(
+    "https://market-gateway.internal/proxy/api/v2/spot/market/candles?symbol=XAUUSDT&granularity=15min&limit=3",
+    { headers: { "x-eti-market-upstream": "api" } },
+  ), (async (input: any) => {
+    upstreamUrl = String(input);
+    return new Response(JSON.stringify({ code: "00000", data: [] }), { status: 200 });
+  }) as typeof fetch);
+  assert.equal(response.status, 200);
+  assert.equal(new URL(upstreamUrl).pathname, "/api/v2/spot/market/candles");
+});
