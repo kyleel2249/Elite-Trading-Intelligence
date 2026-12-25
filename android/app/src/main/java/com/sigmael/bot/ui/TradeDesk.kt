@@ -46,6 +46,7 @@ import com.sigmael.bot.AgentService
 import com.sigmael.bot.data.AgentStatus
 import com.sigmael.bot.data.LeverageRange
 import com.sigmael.bot.data.NativeCandle
+import com.sigmael.bot.data.PhoneDirect
 import com.sigmael.bot.data.TradeApiClient
 import com.sigmael.bot.domain.DeskMode
 import com.sigmael.bot.domain.DeskStyle
@@ -111,10 +112,16 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
     var agentError by mutableStateOf<String?>(null)
         private set
     private var pending by mutableStateOf<Pending?>(null)
+    val phone = PhoneDirect(app)
+    var phoneEnabled by mutableStateOf(phone.enabled)
+        private set
+    var phoneAgents by mutableStateOf(phone.agentsOn)
+        private set
 
     init {
         api.leverage = leverage
         api.marginMode = marginMode
+        api.direct = { ticket -> if (phone.enabled) phone.place(ticket, leverage, marginMode).also { AgentService.set(app, true) } else null }
         prefs.edit().putString("pairs", TradeRules.PORTFOLIO_SYMBOLS.joinToString(",")).apply()
     }
 
@@ -233,10 +240,40 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
         }
     }
 
+    fun refreshPhone() {
+        phoneEnabled = phone.enabled
+        phoneAgents = phone.agentsOn
+        if (phone.needsService) AgentService.set(app, true)
+    }
+
     private fun sendAgents(action: String, sendMode: DeskMode) = perform {
+        if (phone.enabled && (sendMode == DeskMode.LIVE || (action == "stop" && phone.agentsOn))) return@perform phoneAgentsAction(action)
         val result = api.autoTrade(action, sendMode, pairs.toList(), styles)
         refreshAgents()
         result
+    }
+
+    /** Live agents run on this phone. Server agents are stopped first so two never trade the same account. */
+    private suspend fun phoneAgentsAction(action: String): String {
+        val stopServer = suspend {
+            runCatching { api.autoTrade("stop", DeskMode.LIVE, pairs.toList(), styles) }.isSuccess
+        }
+        val result = when (action) {
+            "stop" -> {
+                phone.agentsOn = false
+                val server = if (stopServer()) "" else " Server agents could not be reached."
+                "Phone agents stopped. Open positions stay open and keep their trailing stop.$server"
+            }
+            else -> {
+                if (!stopServer()) throw com.sigmael.bot.data.TradeException("Server agents could not be stopped, so phone agents were not started.")
+                if (action == "start") {
+                    phone.agentsOn = true
+                    "Phone agents are ON. Keep this phone online: it trades until you press Stop."
+                } else DeskStyle.entries.map { phone.runCycle(api, it, leverage, marginMode, once = true) }.joinToString("\n")
+            }
+        }
+        refreshPhone()
+        return result
     }
 
     suspend fun refreshAgents() {
@@ -244,7 +281,8 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
             val next = api.agentStatus()
             agents = next
             agentError = null
-            AgentService.set(app, next.enabled)
+            phoneAgents = phone.agentsOn
+            AgentService.set(app, next.enabled || phone.needsService)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -401,7 +439,13 @@ fun TradeDesk(state: TradeDeskState) {
             }
         }
 
+        PhoneDirectSection(state)
+
         Section("Auto-trade agents") {
+            if (state.phoneEnabled) Text(
+                if (state.phoneAgents) "In LIVE mode the agents run on this phone: ON." else "In LIVE mode the agents run on this phone: OFF.",
+                fontSize = 12.sp, color = Accent, fontWeight = FontWeight.SemiBold
+            )
             Text(state.agents?.text ?: state.agentError ?: "Loading agent status…", fontSize = 12.sp, color = Muted)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Action("Start auto-trade", Positive, !state.busy, Modifier.weight(1f)) { state.agentsAction("start") }
@@ -416,7 +460,7 @@ fun TradeDesk(state: TradeDeskState) {
 }
 
 @Composable
-private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
@@ -434,7 +478,7 @@ private fun Toggle(label: String, selected: Boolean, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun Action(label: String, color: Color, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun Action(label: String, color: Color, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Button(
         onClick = onClick, enabled = enabled, modifier = modifier, shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = Ink)

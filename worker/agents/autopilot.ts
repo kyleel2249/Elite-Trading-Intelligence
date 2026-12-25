@@ -29,7 +29,11 @@ export interface AgentAutopilotEnv extends ExecutionEnv {
 }
 type App = { fetch(request: Request, env: any): Promise<Response> | Response };
 export interface AutopilotLiveState { positions: any[]; orders: any[] }
-export interface AutopilotDeps { loadBitgetState?: (env: AgentAutopilotEnv, market: BitgetMarket) => Promise<AutopilotLiveState> }
+export interface AutopilotDeps {
+  loadBitgetState?: (env: AgentAutopilotEnv, market: BitgetMarket) => Promise<AutopilotLiveState>;
+  /** Phone-direct: run every gate, but return order intents for the phone to sign and send. Nothing is sent from here. */
+  phone?: { accountFor: (symbol: string) => Record<string, number> | undefined };
+}
 function autopilotMode(env: AgentAutopilotEnv) {
   const requested = env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live";
   const creds = bitgetCreds(env as any);
@@ -152,14 +156,16 @@ export function scheduleAgentAutopilot(cron: string | undefined, env: AgentAutop
 /** Runs one bounded batch. A run is a no-op unless explicitly enabled in Worker configuration. */
 export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, now = Date.now(), style: "scalping" | "day_trading" = "day_trading", deps: AutopilotDeps = {}) {
   const mode = autopilotMode(env);
+  const phone = deps.phone;
+  if (phone) { mode.mode = "bitget_live"; mode.liveOrdersAllowed = false; }
   const liveMode = mode.mode === "bitget_live";
   const disabled = { enabled: env.ETI_AGENT_AUTOPILOT_ENABLED === "true", ...mode, tradingStyle: style };
   if (!disabled.enabled) return skippedResult(env, disabled, "autopilot_disabled", now);
   if (env.ETI_KILL_SWITCH === "true") return skippedResult(env, disabled, "kill_switch_active", now);
   if (style === "scalping" && now % 900_000 < 60_000) return skippedResult(env, disabled, "intraday_cycle_reserved_slot", now);
   if (!env.ETI_EXECUTION_LOG) return skippedResult(env, disabled, "audit_log_missing", now);
-  if (liveMode && !env.ETI_AGENT_DB) return skippedResult(env, disabled, "agent_audit_database_missing", now);
-  if (liveMode && !mode.liveOrdersAllowed) return skippedResult(env, disabled, "bitget_live_gates_not_ready", now);
+  if (liveMode && !phone && !env.ETI_AGENT_DB) return skippedResult(env, disabled, "agent_audit_database_missing", now);
+  if (liveMode && !phone && !mode.liveOrdersAllowed) return skippedResult(env, disabled, "bitget_live_gates_not_ready", now);
   if (!liveMode && !env.ETI_PORTFOLIO_DB && !env.ETI_EXECUTION_LOG) return skippedResult(env, disabled, "portfolio_storage_missing", now);
 
   const config = readAutopilotConfig(env);
@@ -215,7 +221,8 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
       const account = liveMode ? undefined : accountBySymbol(symbol);
       const clientOrderId = ("eti-" + symbol + "-" + slot).slice(0, 36);
       const body: Record<string, unknown> = { symbol, interval, strategy: pairStrategy, provider: "bitget", market: "futures" };
-      if (liveMode) body.execution = { broker: "bitget", marketDataProvider: "bitget", bitgetMarket, leverage: envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 20), marginMode: env.ETI_AGENT_AUTOPILOT_MARGIN_MODE === "crossed" ? "crossed" : "isolated", tradeSide: "open", reduceOnly: false };
+      if (phone) { const own = phone.accountFor(symbol); if (own) body.account = own; }
+      else if (liveMode) body.execution = { broker: "bitget", marketDataProvider: "bitget", bitgetMarket, leverage: envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 20), marginMode: env.ETI_AGENT_AUTOPILOT_MARGIN_MODE === "crossed" ? "crossed" : "isolated", tradeSide: "open", reduceOnly: false };
       if (account) body.account = {
         equityUsd: account.equityUsd, availableUsd: account.availableUsd,
         positionQuantity: account.positionQuantity, dailyPnlPct: account.dailyPnlPct,
@@ -335,6 +342,17 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         if (activeOrders.some((o: any) => o.symbol === symbol)) { recordOutcome({ symbol, status: "skipped", reason: "active_order_already_exists", council: councilSummary, strategies: strategyResults }); continue; }
         if (account.positionQuantity > 0) { recordOutcome({ symbol, status: "skipped", reason: "portfolio_position_already_open" }); continue; }
         if (paperExpectedAction === "BUY" && activePositions.length + pendingEntryCount + submitted >= maxPositions) { recordOutcome({ symbol, status: "skipped", reason: "max_open_positions", council: councilSummary, strategies: strategyResults }); continue; }
+      }
+      if (phone) {
+        const proposal = decision.proposal, quantity = Number(analysis.risk?.sizing?.quantity);
+        if (!proposal || !(quantity > 0) || !(Number(proposal.entry) > 0)) { recordOutcome({ symbol, status: "blocked", reason: "no_sized_entry", council: councilSummary }); continue; }
+        const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(clientOrderId));
+        submitted++;
+        recordOutcome({ symbol, status: "phone_intent", action: tradeAction, confidence, agreement, intent: {
+          symbol, side: tradeAction.toLowerCase(), type: "limit", quantity, price: Number(proposal.entry), takeProfit: Number(proposal.targets?.[0]) || null, agentId: assignment.agentId,
+          clientOrderId: "eti" + Array.from(new Uint8Array(digest).slice(0, 12)).map((v) => v.toString(16).padStart(2, "0")).join(""),
+        } });
+        continue;
       }
       const executeBody = { ...body, execution: liveMode ? {
         broker: "bitget", bitgetMarket, leverage: envNum(env.ETI_AGENT_AUTOPILOT_LEVERAGE, 1, 1, 20),

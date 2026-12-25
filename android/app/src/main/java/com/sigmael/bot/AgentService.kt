@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import com.sigmael.bot.data.PhoneDirect
 import com.sigmael.bot.data.TradeApiClient
 import com.sigmael.bot.domain.DeskStyle
 import kotlinx.coroutines.CancellationException
@@ -23,7 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** Keeps the app running while auto-trade is on and shows the agents' latest status. With manual agents this phone triggers each cycle; orders are sent by the server. */
+/** Keeps the app running while auto-trade is on and shows the agents' latest status. With manual agents this phone triggers each cycle; orders are sent by the server, or by this phone when phone-direct is on. */
 class AgentService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var poll: Job? = null
@@ -41,15 +42,26 @@ class AgentService : Service() {
         else startForeground(ID, first)
         if (poll?.isActive != true) poll = scope.launch {
             val api = TradeApiClient()
+            val phone = PhoneDirect(applicationContext)
             while (isActive) {
                 runCatching { TradeAlerts.check(applicationContext) }
+                val phoneNote = if (phone.needsService) { holdAwake(); phoneCycle(phone, api) } else null
+                phoneNote?.let { manager.notify(ID, notification(it)) }
+                if (phone.agentsOn && phone.enabled) {
+                    delay(65_000)
+                    continue
+                }
                 try {
                     val status = api.agentStatus()
+                    if (!status.enabled && phoneNote != null) {
+                        delay(65_000) // only guarding this phone's own trades
+                        continue
+                    }
                     if (!status.enabled) {
                         stopSelf()
                         break
                     }
-                    if (status.manual) {
+                    if (status.manual && !(phone.enabled && status.live)) {
                         holdAwake()
                         val slot = System.currentTimeMillis() / 900_000L
                         val due = if (slot == lastDaySlot) listOf(DeskStyle.SCALPING) else DeskStyle.entries.toList()
@@ -73,6 +85,26 @@ class AgentService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    /** Phone-direct: keep trailing stops in place, then run the styles that are due. */
+    private suspend fun phoneCycle(phone: PhoneDirect, api: TradeApiClient): String = try {
+        val notes = mutableListOf<String>()
+        phone.guard().takeIf { it.isNotBlank() }?.let { notes += it }
+        if (phone.agentsOn) {
+            val saved = getSharedPreferences("trade_desk", Context.MODE_PRIVATE)
+            val leverage = saved.getInt("leverage", 1).coerceAtLeast(1)
+            val margin = saved.getString("marginMode", null) ?: "isolated"
+            val slot = System.currentTimeMillis() / 900_000L
+            val due = if (slot == lastDaySlot) listOf(DeskStyle.SCALPING) else DeskStyle.entries.toList()
+            due.forEach { notes += phone.runCycle(api, it, leverage, margin) }
+            lastDaySlot = slot
+        }
+        "Phone-direct · " + (if (phone.agentsOn) "agents ON" else "guarding open trades") + "\n" + notes.joinToString("\n")
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        "Phone-direct · retrying: ${e.message}"
     }
 
     /** Keeps the CPU on between cycles; renewed each cycle and lapses by itself if the loop ends. */

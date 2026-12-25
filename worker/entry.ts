@@ -1,3 +1,4 @@
+import { phonePlan } from "./phone/plan.ts";
 import { agentSchedule } from "./agents/schedule.ts";
 /** Worker entrypoint: wraps main.ts with the trade desk (order entry + auto-trade control) without changing existing layers. */
 import main from "./main.ts";
@@ -101,6 +102,7 @@ export default {
   async fetch(request: Request, env: any): Promise<Response> {
     const url = new URL(request.url), path = url.pathname;
     if (path === "/api/autotrade") return autotrade(request, env);
+    if (path === "/api/agents/phone-plan") return phonePlan(request, full(env), env, (r, scoped) => main.fetch(r, scoped));
     if (path === "/api/trade-desk/notifications") return tradeNotifications(request, full(env));
     if (path === "/notifications.js") return asset(NOTIFY_JS, "application/javascript");
     if (path === "/api/trade-desk/report") return tradeReport(request, full(env));

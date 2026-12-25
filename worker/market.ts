@@ -1,3 +1,4 @@
+import { fromPhoneFeed } from "./phone/feed.ts";
 /**
  * ETI public market-data layer. Bybit REST runs from Cloudflare Workers; Bitget public REST
  * uses a private smart-placed service-binding gateway with CAPI/V2 recovery; live WebSocket streams remain browser-native.
@@ -691,6 +692,8 @@ function bitgetV2FallbackUrl(source: string): string | null {
 }
 export async function bitgetAwareFetch(input: RequestInfo | URL, init?: RequestInit, fetchImpl: typeof fetch = fetch): Promise<Response> {
   const source = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+  const supplied = fromPhoneFeed(source);
+  if (supplied) return supplied;
   // Browser requests are routed through this Worker, so an upstream network error
   // must trigger the same mirror/V2 recovery as an explicit 403. Previously only
   // HTTP 403 activated recovery; DNS/TLS/egress failures escaped immediately.

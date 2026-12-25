@@ -24,6 +24,7 @@ import { calibrateTechnical } from "./calibrate.ts";
 import { analyzeSmc } from "./smc-intel.ts";
 import { buildSignalIntel } from "./signal-intel.ts";
 import { fetchBybitDerivatives } from "./derivatives-intel.ts";
+import { phoneFeed } from "../phone/feed.ts";
 import { loadSignalInputs } from "../algo/market-inputs.ts";
 import { recordAndLoadDurable } from "./depth-store.ts";
 import type { AgentAuditDb } from "../agents/persistence.ts";
@@ -170,7 +171,7 @@ export async function handleAnalysis(req: Request, env: AnalysisApiEnv): Promise
   const limits0 = planOf(env);
   if (path === "/api/analysis") return reply({ service: "ETI analysis engine", endpoints: ["/api/analysis/technical", "/api/analysis/mtf", "/api/analysis/liquidity-fvg", "/api/analysis/fvg-precision", "/api/analysis/fundamental", "/api/analysis/news", "/api/analysis/intelligence", "/api/analysis/calibrate", "/api/analysis/institutional", "/api/analysis/fvg", "/api/analysis/smc", "/api/analysis/orderflow", "/api/analysis/volume-profile", "/api/analysis/confluence", "/api/analysis/signal-intel"], methods: "GET fetches data server-side (crypto candles via exchange providers); POST analyses data you supply", strategies: STRATEGIES, timeframes: MTF_TIMEFRAMES,
     plan: { plan: limits0.plan, defaultDetail: limits0.defaultDetail, fullDetailAllowed: limits0.allowFullDetail, maxCandlesPerTimeframe: limits0.maxCandles, calibrationAllowed: limits0.calibrateAllowed, maxNewsItems: limits0.maxNewsItems }, configured: { TOKENOMIST_API_KEY: !!env.TOKENOMIST_API_KEY, GITHUB_TOKEN: !!env.GITHUB_TOKEN, CRYPTO_PROFILES_JSON: !!env.CRYPTO_PROFILES_JSON, institutionalDb: !!env.ETI_PORTFOLIO_DB, FRED_API_KEY: !!env.FRED_API_KEY, SEC_USER_AGENT: !!env.SEC_USER_AGENT, COINGECKO_API_KEY: !!env.COINGECKO_API_KEY, NEWS_FEEDS_JSON: !!env.NEWS_FEEDS_JSON }, submitsOrder: false });
-  const ip = req.headers.get("cf-connecting-ip") ?? "unknown", cost = path.endsWith("/intelligence") ? 6 : path.endsWith("/calibrate") ? 8 : (path.endsWith("/confluence") || path.endsWith("/fvg-precision") || path.endsWith("/liquidity-fvg")) ? 6 : (path.endsWith("/orderflow") || path.endsWith("/signal-intel")) ? 5 : path.endsWith("/volume-profile") ? 4 : path.endsWith("/mtf") ? 4 : (path.endsWith("/fvg") || path.endsWith("/smc")) ? 3 : 2, wait = rateLimited(ip, cost, now);
+  const ip = req.headers.get("cf-connecting-ip") ?? "unknown", cost = path.endsWith("/intelligence") ? 6 : path.endsWith("/calibrate") ? 8 : (path.endsWith("/confluence") || path.endsWith("/fvg-precision") || path.endsWith("/liquidity-fvg")) ? 6 : (path.endsWith("/orderflow") || path.endsWith("/signal-intel")) ? 5 : path.endsWith("/volume-profile") ? 4 : path.endsWith("/mtf") ? 4 : (path.endsWith("/fvg") || path.endsWith("/smc")) ? 3 : 2, wait = phoneFeed.getStore() ? null : rateLimited(ip, cost, now); // a phone plan is limited once, at its own door
   if (wait !== null) return reply({ error: "rate_limited", retryAfterSeconds: wait }, 429, { "retry-after": String(wait) });
   const post = req.method === "POST", limits = planOf(env);
   let body: any = {};

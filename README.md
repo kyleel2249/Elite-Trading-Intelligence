@@ -43,7 +43,7 @@ See [D1 architecture](docs/D1_ARCHITECTURE.md), [environment variables](docs/ENV
 
 ## Android application
 
-The native Android client is under `android/`. The Trade screen exposes only Gold, GBP and EUR, with the two assigned agent roles and fixed strategy shown for the selected portfolio. Broker credentials remain server-side. The app uses the same Worker execution policy; the client is not trusted to enforce the trading universe by itself.
+The native Android client is under `android/`. The Trade screen exposes only Gold, GBP and EUR, with the two assigned agent roles and fixed strategy shown for the selected portfolio. Broker credentials remain server-side unless you turn on [phone-direct trading](docs/PHONE_DIRECT.md), which stores your own Bitget key encrypted on the phone. The app uses the same Worker execution policy; the client is not trusted to enforce the trading universe by itself.
 
 ## Local development
 

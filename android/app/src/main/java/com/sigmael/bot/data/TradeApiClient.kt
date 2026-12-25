@@ -39,6 +39,8 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
     @Volatile private var paperCookie: String? = null
     @Volatile var leverage = 1
     @Volatile var marginMode = "isolated"
+    /** Set when this phone holds its own Bitget keys; returns null while phone-direct is off. */
+    @Volatile var direct: (suspend (OrderTicket) -> String?)? = null
 
     init {
         require(base.startsWith("https://")) { "Trading requires HTTPS" }
@@ -216,7 +218,15 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
             else "Paper order " + (reply.json.optJSONObject("order")?.optString("status") ?: "resting")
         }
 
+    /** The agents' decisions for phone-direct trading. Never places an order. */
+    fun phonePlan(body: JSONObject): JSONObject {
+        val reply = request("/api/agents/phone-plan", body, readTimeoutMs = 90_000)
+        if (!reply.ok) throw TradeException("Agent plan failed: " + reply.error())
+        return reply.json
+    }
+
     private suspend fun placeLive(ticket: OrderTicket): String {
+        direct?.invoke(ticket)?.let { return it }
         return io("No reply from the server. The live order may or may not exist: check Bitget before retrying.") {
             val market = tickerNow(ticket.symbol)
             TradeRules.problem(ticket, market)?.let { throw TradeException(it) }
