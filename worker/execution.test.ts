@@ -69,7 +69,7 @@ test("legacy Binance and Alpaca new entries are retired; close-only handling rem
 
 test("automated entries must match the exact agent, portfolio, side and strategy assignment", async () => {
   const { env } = mkEnv();
-  const wrongSide = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday", side: "sell", interval: "15m" }));
+  const wrongSide = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_scalper_short", sourceName: "Gold scalper", strategyId: "intraday" }, strategyId: "intraday", side: "buy", interval: "1m" }));
   assert.equal(wrongSide.status, 403);
   assert.equal(((await wrongSide.json()) as any).error, "trading_agent_assignment_mismatch");
   const wrongPair = await postInternal(env, order({ executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, strategyId: "intraday", symbol: "GBPUSDUSDT", interval: "15m" }));
@@ -92,7 +92,7 @@ test("Bitget live entries fail closed until live flag, egress and credentials ar
   const { env } = mkEnv();
   const live = order({ broker: "bitget", liveConfirmed: true, strategyId: "intraday",
     executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, interval: "15m" });
-  const r = await postInternal(env, live, "/api/orders/live");
+  const r = await post(env, live, "/api/orders/live");
   assert.ok([423, 503].includes(r.status));
   assert.equal((await r.json() as any).broker_contacted, false);
 });
