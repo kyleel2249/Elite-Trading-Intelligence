@@ -173,7 +173,7 @@ test("environment isolation: internal paper and exchange-testnet sessions remain
 
 test("live trading requires the assigned agent and Bitget gates; legacy live switches do not enable it", async () => {
   reset(); const env = mkEnv({ ...SECRETS, ETI_LIVE_TRADING_ENABLED: "true" }); const paper = await session(env, "paper");
-  const live = order({ broker: "bitget", strategyId: "intraday", liveConfirmed: true,
+  const live = order({ broker: "bitget", bitgetMarket: "usdt-futures", clientOrderId: "eti0123456789abcdef", strategyId: "intraday", liveConfirmed: true,
     executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, interval: "15m" });
   const sessionAttempt = await exec(env, live, hdr(paper.cookies), "/api/orders/live");
   assert.equal(sessionAttempt.r.status, 403, "a normal session cannot impersonate a trusted agent or operator");
