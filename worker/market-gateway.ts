@@ -71,4 +71,8 @@ export async function handleMarketGatewayRequest(request: Request, fetchImpl: ty
   }
 }
 
-export default { fetch: handleMarketGatewayRequest };
+export default {
+  fetch(request: Request): Promise<Response> {
+    return handleMarketGatewayRequest(request, fetch);
+  },
+};
