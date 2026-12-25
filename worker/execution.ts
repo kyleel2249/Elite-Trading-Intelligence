@@ -15,7 +15,7 @@ import { checkPublicLiveOrder } from "./public-limits.ts";
 import { marketRiskReview } from "./markets.ts";
 import { placeBitgetLiveOrder } from "./bitget/trading.ts";
 import { placeOandaLiveOrder } from "./oanda.ts";
-import { ACTIVE_TRADING_AGENT_IDS, isAllowedPortfolioSymbol, tradingAssignmentByAgentId } from "./agents/portfolio-config.ts";
+import { isAllowedPortfolioSymbol, tradingAssignmentByAgentId } from "./agents/portfolio-config.ts";
 import { journalExecution, journalRejection } from "./journal/hooks.ts";
 import { readinessForOrder } from "./readiness/api.ts";
 import { authenticate, can, isOperator, rateLimit, type EnvScope } from "./auth/session.ts";
