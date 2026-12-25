@@ -124,7 +124,7 @@ test("Binance testnet BUY and SELL execute on the testnet host with signed reque
   const buy = await post(env, order({ broker: "binance", symbol: "XAUUSDT", quantity: 0.05 })); const b: any = await buy.json();
   assert.equal(buy.status, 201); assert.equal(b.mode, "testnet"); assert.equal(b.brokerOrderId, 1); assert.equal(b.brokerStatus, "FILLED"); assert.equal(world.binance.balances.XAU, 0.05);
   const sell = await post(env, order({ broker: "binance", symbol: "XAUUSDT", side: "sell", quantity: 0.02, type: "limit", limitPrice: 61_000, timeInForce: "ioc" })); const s: any = await sell.json();
-  assert.equal(sell.status, 201); assert.equal(s.brokerOrderId, 2); assert.ok(Math.abs(world.binance.balances.BTC - 0.03) < 1e-9);
+  assert.equal(sell.status, 201); assert.equal(s.brokerOrderId, 2); assert.ok(Math.abs(world.binance.balances.XAU - 0.03) < 1e-9);
   assert.ok(orderPosts().every((c) => c.host === "testnet.binance.vision")); assert.equal(new URLSearchParams(orderPosts()[1].body).get("timeInForce"), "IOC"); noForbidden();
 });
 
