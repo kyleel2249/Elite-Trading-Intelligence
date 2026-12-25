@@ -449,9 +449,9 @@ jobs:
           for symbol in XAUUSDT GBPUSDUSDT EURUSDUSDT; do
             diagnostic="$(curl --silent --show-error --fail --max-time 20 "$base/api/market/diag?symbol=$symbol&interval=15m")" || { echo "::error::Could not read $symbol market-data diagnostics"; exit 1; }
             printf '%s' "$diagnostic" | SYMBOL="$symbol" node -e '
-              let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const x=JSON.parse(s),p=(x.providers||[]).find(v=>v.provider==="bitget"),hosts=p?.hosts||[],ok=hosts.some(h=>h.ok===true&&Number(h.candles)>0);
-                if(!ok){console.error("Primary Bitget candle diagnostics for "+process.env.SYMBOL+":",JSON.stringify({connectionStatus:p?.connectionStatus,hosts,failover:x.failover}));process.exit(1);}
-                console.log("Primary Bitget 15m candles verified for "+process.env.SYMBOL+":",JSON.stringify(hosts.map(h=>({host:h.host,status:h.upstreamStatus,candles:h.candles,freshness:h.freshness}))));
+              let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const x=JSON.parse(s),p=(x.providers||[]).find(v=>v.provider==="bitget_mix"),hosts=p?.hosts||[],ok=hosts.some(h=>h.ok===true&&Number(h.candles)>0);
+                if(!ok){console.error("Primary Bitget USDT-futures candle diagnostics for "+process.env.SYMBOL+":",JSON.stringify({connectionStatus:p?.connectionStatus,hosts,failover:x.failover}));process.exit(1);}
+                console.log("Primary Bitget USDT-futures 15m candles verified for "+process.env.SYMBOL+":",JSON.stringify(hosts.map(h=>({host:h.host,status:h.upstreamStatus,candles:h.candles,freshness:h.freshness}))));
               });
             '
             if [ "$symbol" = "GBPUSDUSDT" ]; then sleep 11; fi
