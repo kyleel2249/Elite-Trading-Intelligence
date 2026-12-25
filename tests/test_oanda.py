@@ -336,63 +336,45 @@ def _adapter_path(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_trading_service_places_oanda_paper_orders(monkeypatch, isolated_oanda_db):
-    _adapter_path(monkeypatch)
+async def test_trading_service_rejects_oanda_entries_outside_the_fixed_portfolios(monkeypatch, isolated_oanda_db):
     import app.trading.service as ts
     fake = FakeOanda()
     monkeypatch.setattr(ts, "OandaClient", lambda settings, use_practice=True: OandaClient(settings, use_practice=use_practice, transport=fake.transport()))
     db = isolated_oanda_db
     try:
-        out = await TradingService(_risk_settings(), db=db).place_order(
-            provider="oanda", environment="paper", symbol="EURUSD", side="buy", qty=1000, equity=100000.0,
-            data_age_seconds=5, data_status="fresh", reference_price=1.08512, stop_loss=1.08)
-        assert out["status"] == "submitted", out
-        assert out["provider_response"]["fill_price"] == 1.08512
-        row = db.query(OrderRecord).filter_by(client_order_id=out["client_order_id"]).one()
-        assert row.status == "filled" and row.fill_price == 1.08512 and row.provider == "oanda"
-        assert fake.order_body()["clientExtensions"]["id"] == out["client_order_id"]
-        assert "warnings" in out["risk"]
+        out = await TradingService(_risk_settings(), db=db).place_order(provider="oanda", environment="paper", symbol="EURUSD", side="buy", qty=1000, equity=100000.0, data_age_seconds=5, data_status="fresh", reference_price=1.08512, stop_loss=1.08)
+        assert out["status"] == "rejected" and "portfolio universe" in out["reason"]
+        assert fake.requests == [] and db.query(OrderRecord).count() == 0
     finally:
         db.close()
 
-
 @pytest.mark.asyncio
-async def test_pending_oanda_limit_order_is_not_journaled_as_filled(monkeypatch, isolated_oanda_db):
-    _adapter_path(monkeypatch)
+async def test_pending_oanda_order_is_rejected_before_submission(monkeypatch, isolated_oanda_db):
     import app.trading.service as ts
     fake = FakeOanda(order_response={"orderCreateTransaction": {"id": "9001", "type": "LIMIT_ORDER"}})
     monkeypatch.setattr(ts, "OandaClient", lambda settings, use_practice=True: OandaClient(settings, use_practice=use_practice, transport=fake.transport()))
     db = isolated_oanda_db
     try:
-        out = await TradingService(_risk_settings(), db=db).place_order(
-            provider="oanda", environment="paper", symbol="EURUSD", side="buy", qty=1000, order_type="limit", limit_price=1.08,
-            equity=100000.0, data_age_seconds=5, data_status="fresh", fill_price_hint=1.0851, stop_loss=1.075)       # the hint must NOT become a fill
-        row = db.query(OrderRecord).filter_by(client_order_id=out["client_order_id"]).one()
-        assert out["status"] == "submitted", out
-        assert row.status == "submitted" and row.fill_price is None
+        out = await TradingService(_risk_settings(), db=db).place_order(provider="oanda", environment="paper", symbol="EURUSD", side="buy", qty=1000, order_type="limit", limit_price=1.08, equity=100000.0, data_age_seconds=5, data_status="fresh", fill_price_hint=1.0851, stop_loss=1.075)
+        assert out["status"] == "rejected" and fake.requests == []
+        assert db.query(OrderRecord).count() == 0
     finally:
         db.close()
 
-
 @pytest.mark.asyncio
-async def test_oanda_failure_is_reported_as_error_not_success(monkeypatch):
-    _adapter_path(monkeypatch)
+async def test_oanda_failure_path_is_not_reached_for_unassigned_instrument(monkeypatch):
     import app.trading.service as ts
     fake = FakeOanda(order_status=201, order_response={"orderCancelTransaction": {"reason": "INSUFFICIENT_LIQUIDITY"}})
     monkeypatch.setattr(ts, "OandaClient", lambda settings, use_practice=True: OandaClient(settings, use_practice=use_practice, transport=fake.transport()))
-    out = await TradingService(_risk_settings(), db=None).place_order(
-        provider="oanda", environment="paper", symbol="EURUSD", side="buy", qty=1000, equity=100000.0, data_age_seconds=5, data_status="fresh", reference_price=1.08512, stop_loss=1.08)
-    assert out["status"] == "error" and "INSUFFICIENT_LIQUIDITY" in out["error"]
-
+    out = await TradingService(_risk_settings(), db=None).place_order(provider="oanda", environment="paper", symbol="EURUSD", side="buy", qty=1000, equity=100000.0, data_age_seconds=5, data_status="fresh", reference_price=1.08512, stop_loss=1.08)
+    assert out["status"] == "rejected" and "portfolio universe" in out["reason"]
+    assert fake.requests == []
 
 @pytest.mark.asyncio
 async def test_live_oanda_order_is_rejected_before_any_network_call():
     called = []
-    Settings_live_off = _risk_settings(oanda_live_trading_enabled=False)
-    out = await TradingService(Settings_live_off, db=None).place_order(
-        provider="oanda", environment="live", symbol="EURUSD", side="buy", qty=1000, order_type="limit", limit_price=1.085,
-        equity=100000.0, data_age_seconds=5, data_status="fresh")
-    assert out["status"] == "rejected" and any("OANDA_LIVE_TRADING_ENABLED" in r for r in out["risk"]["reasons"]) and not called
+    out = await TradingService(_risk_settings(oanda_live_trading_enabled=False), db=None).place_order(provider="oanda", environment="live", symbol="EURUSD", side="buy", qty=1000, order_type="limit", limit_price=1.085, equity=100000.0, data_age_seconds=5, data_status="fresh")
+    assert out["status"] == "rejected" and "portfolio universe" in out["reason"] and not called
 
 
 def test_order_endpoint_accepts_oanda_provider():
