@@ -1,6 +1,12 @@
 # Environment variables (Cloudflare Worker)
 
 Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo or a client bundle). Non-secret defaults live in `worker/config/defaults.ts`, not in `wrangler.jsonc` `vars`, because Workers Free allows only 64 variables and secrets per Worker. A dashboard variable or secret with the same name overrides the default without a deploy. Bindings are KV/D1 resources.
+
+## GitHub Actions Cloudflare credentials
+
+- `CLOUDFLARE_API_TOKEN`: keep the existing deployment token. It is used for account/D1 provisioning, migrations and Wrangler deployment.
+- `CLOUDFLARE_BUILDS_API_TOKEN`: optional, separate **user-owned** Cloudflare API token used only to inspect Workers Builds settings and logs. Grant Account `Workers CI:Read` and `Workers Scripts:Read` for the account. Do not replace the deployment token with this diagnostics token. Add it as a GitHub Actions repository secret with this exact name.
+
 `worker/env-docs.test.ts` fails if the Worker reads a variable that is not listed here.
 
 | Variable | Kind | Purpose |
