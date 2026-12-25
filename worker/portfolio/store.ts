@@ -109,6 +109,12 @@ export class PortfolioStore {
     if (this.db) {  await this.db.prepare("INSERT INTO pf_kv (env, k, v, exp) VALUES (?, ?, ?, ?) ON CONFLICT (env, k) DO UPDATE SET v = excluded.v, exp = excluded.exp").bind(this.env, k, JSON.stringify(v), ttl ? Date.now() + Math.max(60, ttl) * 1000 : null).run(); return; }
     await this.kv!.put(this.p(k), JSON.stringify(v), ttl ? { expirationTtl: Math.max(60, ttl) } : undefined);
   }
+  /** Expired D1 KV rows are collected by the daily monitor, never during reads. */
+  async pruneExpiredKv(now = Date.now()): Promise<number> {
+    if (!this.db) return 0;
+    const result = await this.db.prepare("DELETE FROM pf_kv WHERE exp IS NOT NULL AND exp <= ?").bind(now).run();
+    return result.meta?.changes ?? 0;
+  }
 }
 
 /** Copy every event of one environment from KV into D1 (idempotent: existing ids are skipped). Returns how many were newly written. */
