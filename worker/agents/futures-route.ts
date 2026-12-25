@@ -7,16 +7,14 @@
  *   POST /api/futures/monitor/run           run the monitor now
  *   /api/futures/*                          gateway (see worker/futures.ts)
  */
-import { internalRequest, isInternal } from "../auth/internal.ts";
 import { authenticate, isOperator } from "../auth/session.ts";
-import { AllProvidersFailed, INTERVALS, INTERVAL_SECONDS } from "../market.ts";
+import { AllProvidersFailed, INTERVAL_SECONDS } from "../market.ts";
 import type { MarketInput, SuppliedData } from "./types.ts";
 import { analyze } from "./orchestrator.ts";
 import { integrityFromEnv, loadMarket, mergeSupplied } from "./route.ts";
 import type { AgentsEnv, MarketLoader, ProviderLoader } from "./route.ts";
 import { fetchProviderData } from "./providers.ts";
 import type { ProviderStatus } from "./providers.ts";
-import { applyFilters } from "./filters.ts";
 import type { SymbolFilters } from "./filters.ts";
 import { planFutures } from "./futures-plan.ts";
 import { FUTURES_BASE, HARD_MAX_LEVERAGE, handleFutures, loadFuturesState } from "../futures.ts";
@@ -59,7 +57,7 @@ export async function loadFuturesFilters(symbol: string): Promise<SymbolFilters 
 }
 
 export function withFutures<E extends FuturesAgentsEnv>(base: App<E>, deps: FuturesAgentsDeps = {}): App<E> {
-  const load = deps.loadMarket ?? loadMarket, clock = deps.now ?? Date.now, loadState = deps.loadState ?? loadFuturesState, loadFilt = deps.loadFilters ?? loadFuturesFilters;
+  const load = deps.loadMarket ?? loadMarket, clock = deps.now ?? Date.now, loadState = deps.loadState ?? loadFuturesState;
   const loadProv: ProviderLoader = deps.loadProviders ?? ((env, symbol, now) => fetchProviderData(env, symbol, now));
   return {
     async fetch(request, env) {
@@ -99,21 +97,10 @@ export function withFutures<E extends FuturesAgentsEnv>(base: App<E>, deps: Futu
       const analysis = analyze({ market, supplied, account: st ? { equityUsd: st.walletBalance, availableUsd: st.availableBalance, positionQuantity: Math.abs(st.positionAmt) } : undefined, integrity, now });
       const lev = Math.min(Number(env.ETI_FUTURES_MAX_LEVERAGE ?? "3"), HARD_MAX_LEVERAGE), notional = Number(env.ETI_FUTURES_MAX_NOTIONAL_USD ?? "");
       const caps = Number.isFinite(lev) && lev >= 1 && Number.isFinite(notional) && notional > 0 ? { maxLeverage: Math.floor(lev), maxNotionalUsd: notional } : null;
-      const ex = (body.execution && typeof body.execution === "object" ? body.execution : {}) as Record<string, any>;
       const age = now - market.candles[market.candles.length - 1][0];
-      const plan = planFutures({ analysis, state: st, caps, marketFresh: age <= 2.5 * (INTERVAL_SECONDS[interval] ?? 3600) * 1000, flags: { enabled: env.ETI_FUTURES_ENABLED === "true", killSwitch: integrity.killSwitch }, request: { clientOrderId: ex.clientOrderId, riskConfirmed: ex.riskConfirmed, executionSource: ex.executionSource } });
-      if (!isExec) return reply({ analysis, futuresPlan: plan, providers: pStat });
-      if (!plan.eligible || !plan.ticket) return reply({ error: "blocked_by_agents", action: plan.action, reasons: plan.blockers, futuresPlan: plan, decision: analysis.decision }, 409);
-      const f = await loadFilt(symbol).catch(() => null);
-      if (!f) return reply({ error: "blocked_by_agents", reasons: ["exchange_filters_unavailable"], futuresPlan: plan }, 409);
-      const a = applyFilters({ side: plan.ticket.side, quantity: plan.ticket.quantity, limitPrice: plan.ticket.limitPrice }, f);
-      if (!a.ok) return reply({ error: "blocked_by_agents", reasons: [a.reason], futuresPlan: plan }, 409);
-      const ticket = { ...plan.ticket, quantity: a.quantity, limitPrice: a.limitPrice };
-      const orderHeaders = new Headers({ "content-type": "application/json" });
-      for (const name of ["authorization", "cookie", "origin", "sec-fetch-site"]) { const value = request.headers.get(name); if (value) orderHeaders.set(name, value); }
-      const orderUrl = new URL("/api/futures/orders", request.url).toString(), orderInit = { method: "POST", headers: orderHeaders, body: JSON.stringify(ticket) };
-      const res = await handleFutures(isInternal(request) ? internalRequest(orderUrl, orderInit) : new Request(orderUrl, orderInit), env);
-      return reply({ ok: res.status === 201, status: res.status, gateway: await res.json().catch(() => ({})), action: plan.action, ticket, adjustments: a.adjustments, futuresPlan: plan, decision: analysis.decision }, res.status);
+      const plan = planFutures({ analysis, state: st, caps, marketFresh: age <= 2.5 * (INTERVAL_SECONDS[interval] ?? 3600) * 1000, flags: { enabled: false, killSwitch: integrity.killSwitch } });
+      const readOnlyPlan = { ...plan, eligible: false, blockers: [...plan.blockers, "legacy_futures_agent_retired"], ticket: null };
+      return reply({ analysis, futuresPlan: readOnlyPlan, providers: pStat, executionAvailable: false, reason: "legacy_futures_agent_retired" });
     },
   };
 }
