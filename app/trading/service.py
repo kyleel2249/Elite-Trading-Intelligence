@@ -310,7 +310,7 @@ class TradingService:
                         "simulated": True, "symbol": symbol, "side": side.upper(),
                         "executedQty": str(qty if crosses else 0),
                         "cummulativeQuoteQty": str(qty * fill_price_hint if crosses else 0),
-                        "status": "FILLED" if crosses else "NEW",
+                        "status": "FILLED" if crosses else "REJECTED",
                     }
                 else:
                     client = BinanceClient(self.settings, use_testnet=use_testnet)
