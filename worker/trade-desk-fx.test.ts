@@ -4,8 +4,8 @@ import entry from "./entry.ts";
 import { getMarketData, isFxPerp } from "./market.ts";
 
 test("forex perpetuals are recognised and priced from Bitget futures only", async () => {
-  for (const s of ["EURUSDUSDT", "GBPUSDUSDT", "USDJPYUSDT"]) assert.ok(isFxPerp(s), s);
-  for (const s of ["BTCUSDT", "EURUSDT", "USDUSDUSDT"]) assert.ok(!isFxPerp(s), s);
+  for (const s of ["EURUSDUSDT", "GBPUSDUSDT"]) assert.ok(isFxPerp(s), s);
+  for (const s of ["BTCUSDT", "USDJPYUSDT", "EURUSDT", "USDUSDUSDT"]) assert.ok(!isFxPerp(s), s);
   const urls: string[] = [];
   const fake = (async (u: RequestInfo | URL) => {
     urls.push(String(u));
