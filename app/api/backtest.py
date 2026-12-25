@@ -15,6 +15,7 @@ from app.config import get_settings, Settings
 from app.database import get_db
 from app.backtest.runner import StrategyRunner
 from app.security.auth import require_api_key
+from app.trading_scope import is_enabled_trading_symbol, trading_scope_error
 
 logger = logging.getLogger("eti.api.backtest")
 
@@ -122,7 +123,9 @@ async def strategy_signal(
     db: Session = Depends(get_db),
     _auth: None = Depends(require_api_key),
 ):
-    """Generate signal; set execute=true to send risk-gated paper/live order."""
+    """Generate signal; execution is restricted to the three active portfolios."""
+    if body.execute and not is_enabled_trading_symbol(body.symbol):
+        raise HTTPException(status_code=403, detail=trading_scope_error(body.symbol))
     if body.execute and body.environment.lower() == "live" and not settings.api_key:
         raise HTTPException(status_code=403, detail="Live execution requires API_KEY to be configured")
     runner = StrategyRunner(settings, db=db)
