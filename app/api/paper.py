@@ -167,8 +167,11 @@ def _protection_refusal(verdict) -> dict:
 
 @router.post("/orders")
 async def submit(body: PaperOrderIn, request: Request, response: Response):
-    if not is_enabled_trading_symbol(body.symbol) and body.side != "sell":
-        raise HTTPException(403, trading_scope_error(body.symbol))
+    if not is_enabled_trading_symbol(body.symbol):
+        account = await get_exchange().account()
+        existing = any(str(p.get("symbol", "")).upper() == body.symbol.upper() and p.get("open") for p in account.get("positions", []))
+        if body.side != "sell" or not existing:
+            raise HTTPException(403, trading_scope_error(body.symbol))
     principal = await authorize(request, response, ENV_PAPER)
     execution_gate(principal, ENV_PAPER, {**body.engine_kwargs(), "op": "submit"})
     ref = body.limit_price or body.trigger_price
