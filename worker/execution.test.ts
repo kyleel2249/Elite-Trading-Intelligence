@@ -90,7 +90,7 @@ test("automated entries must match the exact agent, portfolio, side and strategy
 
 test("Bitget live entries fail closed until live flag, egress and credentials are ready", async () => {
   const { env } = mkEnv();
-  const live = order({ broker: "bitget", liveConfirmed: true, strategyId: "intraday",
+  const live = order({ broker: "bitget", bitgetMarket: "usdt-futures", clientOrderId: "eti0123456789abcdef", liveConfirmed: true, strategyId: "intraday",
     executionSource: { actorType: "automation", actorId: "gold_day_long", sourceName: "Gold day trader", strategyId: "intraday" }, interval: "15m" });
   const r = await post(env, live, "/api/orders/live");
   const body: any = await r.json();
