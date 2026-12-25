@@ -131,9 +131,9 @@ export async function tickSymbol(engine: PaperEngine, env: PaperEnv, symbol: str
 export async function evaluateSymbol(engine: PaperEngine, env: PaperEnv, symbol: string, strategy: Strategy, execute: boolean, now: number): Promise<OpResult> {
   if (execute) return { status: 403, body: { error: "legacy_autonomous_trader_retired", allowedSymbols: TRADING_SYMBOLS, submitsOrder: false } };
   let active; try { active = await activeOptions(env.ETI_EXECUTION_LOG as any, () => now); } catch { return { status: 503, body: { error: "params_unavailable", message: "The parameter registry could not be read, so no new analysis or entry is made.", submitsOrder: false } }; }
+  const { version, name, ...opts } = active;
   const inputs = await loadSignalInputs(env, symbol, strategy, null, now);
   if ("error" in inputs) return { status: 503, body: { decision: "DATA_UNRELIABLE", ...inputs, parameters: { version, name }, executed: false, event: null, submitsOrder: false } };
-  const { version, name, ...opts } = active;
   const plan = runOmnisignal({ symbol, strategy, candles: inputs.candles, depth: inputs.depth, now }, { roundTripCostBps: costBpsFrom(env), ...opts, ...expectancyOptions(await expectancyFor(env, strategy, symbol, now)) });
   const out: Record<string, unknown> = { symbol, strategy, parameters: { version, name }, plan, executed: false, event: null, submitsOrder: false };
   return { status: 200, body: out };
