@@ -38,10 +38,10 @@ export function parseDatabaseId(output) {
     const id = candidates.find(v => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v));
     if (id) return id.toLowerCase();
   } catch {}
-  // Parse one TOML assignment per line. Avoid multiline \\s matching across
+  // Parse one TOML assignment per line. Avoid multiline \s matching across
   // unrelated configuration fields, and tolerate CRLF, log prefixes and comments.
-  for (const line of text.split(/\\r?\\n/)) {
-    const match = line.match(/(?:^|\\s)database_id\\s*=\\s*["']?([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})["']?\\s*(?:#.*)?$/i);
+  for (const line of text.split(/\r?\n/)) {
+    const match = line.match(/(?:^|\s)database_id\s*=\s*["']?([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})["']?\s*(?:#.*)?$/i);
     if (match) return match[1].toLowerCase();
   }
   throw new Error("Could not parse D1 database ID");
