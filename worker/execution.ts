@@ -282,7 +282,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
   /** Refuse before any broker is contacted: free any reservation, audit the refusal, answer. */
   const refuse = async (stage: string, status: number, error: string, reasons: string[], extra: Record<string, unknown> = {}) => {
     if (reservation) { await releaseReservation(kv, reservation).catch(() => undefined); reservation = null; }
-    const recorded = await recordRejection(kv, { stage, error, reasons, mode: broker === "binance" || broker === "alpaca" || internal ? mode : "unknown", ...(internal ? { environment: "internal_paper" as const } : broker === "binance" || broker === "alpaca" ? { environment: "exchange_testnet" as const } : {}), request: summariseRequest(body), executionSource: summariseSource(source) }, now, (k, r) => journalRejection(env, k, r));
+    const recorded = await recordRejection(kv, { stage, error, broker: typeof broker === "string" ? broker : "unknown", reasons, mode: broker === "binance" || broker === "alpaca" || internal ? mode : "unknown", ...(internal ? { environment: "internal_paper" as const } : broker === "binance" || broker === "alpaca" ? { environment: "exchange_testnet" as const } : {}), request: summariseRequest(body), executionSource: summariseSource(source) }, now, (k, r) => journalRejection(env, k, r));
     return reply({ ok: false, outcome: "rejected", error, stage, message: reasons[0], reasons, broker_contacted: false, exchangeOrderPlaced: false, audit_recorded: recorded, ...extra }, status);
   };
 
