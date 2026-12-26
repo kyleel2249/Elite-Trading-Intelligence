@@ -22,6 +22,7 @@ type RuntimeEnv = {
   BITGET_API_KEY?: string;
   BITGET_API_SECRET?: string;
   BITGET_API_PASSPHRASE?: string;
+
   MARKET_PROVIDER_ORDER?: string;
 };
 
@@ -35,6 +36,8 @@ export function agentRuntimeStatus(env: RuntimeEnv) {
     && !killSwitch;
   const autopilotEnabled = env.ETI_AGENT_AUTOPILOT_ENABLED === "true";
   const autopilotLiveRequested = env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_live";
+  const autopilotDemoRequested = env.ETI_AGENT_AUTOPILOT_EXECUTION_MODE === "bitget_demo";
+  const bitgetDemoReady = autopilotEnabled && autopilotDemoRequested && !!env.ETI_AGENT_DB && !!env.ETI_EXECUTION_LOG && !killSwitch;
   const autopilotLiveReady = autopilotEnabled && autopilotLiveRequested && bitgetGatewayConfigured && !!env.ETI_AGENT_DB && !!env.ETI_EXECUTION_LOG && !killSwitch;
   const oandaCredentialsConfigured = !!(env.OANDA_API_TOKEN && env.OANDA_ACCOUNT_ID);
   const oandaLiveAvailable = env.OANDA_LIVE_ENABLED === "true" && env.OANDA_EGRESS_VERIFIED === "true" && env.OANDA_ENVIRONMENT !== "practice" && oandaCredentialsConfigured && !!env.ETI_EXECUTION_LOG && !killSwitch;
@@ -74,20 +77,24 @@ export function agentRuntimeStatus(env: RuntimeEnv) {
     },
     autopilot: {
       enabled: autopilotEnabled,
-      executionModeRequested: autopilotLiveRequested ? "bitget_live" : "internal_paper",
-      mode: autopilotLiveRequested ? "bitget_live" : "internal_paper_only",
-      liveOrdersAllowed: autopilotLiveReady,
+      executionModeRequested: autopilotDemoRequested ? "bitget_demo" : autopilotLiveRequested ? "bitget_live" : "internal_paper",
+      mode: autopilotDemoRequested ? "bitget_demo" : autopilotLiveRequested ? "bitget_live" : "internal_paper_only",
+      liveOrdersAllowed: autopilotDemoRequested ? bitgetDemoReady : autopilotLiveReady,
       blockers: [
         ...(!autopilotEnabled ? ["autopilot_disabled"] : []),
         ...(killSwitch ? ["kill_switch_active"] : []),
         ...(!env.ETI_EXECUTION_LOG ? ["execution_audit_log_missing"] : []),
         ...(!env.ETI_AGENT_DB ? ["agent_audit_database_missing"] : []),
         ...(!env.ETI_PORTFOLIO_DB && !env.ETI_EXECUTION_LOG ? ["portfolio_storage_missing"] : []),
+        ...(autopilotDemoRequested && !bitgetDemoReady ? ["bitget_demo_gates_not_ready"] : []),
         ...(autopilotLiveRequested && !autopilotLiveReady ? ["bitget_live_gates_not_ready"] : []),
       ],
     },
     bitget: {
       credentialsConfigured: bitgetCredentialsConfigured,
+      demoVenue: "credential_free_internal_futures_simulator",
+      demoCredentialsRequired: false,
+      demoAutopilotReady: bitgetDemoReady,
       liveEnabled: env.ETI_BITGET_LIVE_ENABLED === "true",
       workerEgressVerified: env.ETI_BITGET_EGRESS_VERIFIED === "true",
       gatewayPreflightReady: bitgetGatewayConfigured,

@@ -26,7 +26,7 @@ test("auto-trade controls are token protected and always resolve to all three fi
   assert.equal((await entry.fetch(post(start), env)).status, 200);
   const state: any = await (await entry.fetch(new Request("https://x.test/api/autotrade"), env)).json();
   assert.deepEqual([state.enabled, state.mode, state.control.symbols, state.control.styles], [true, "demo", ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"], ["scalping", "day_trading"]]);
-  assert.equal(overrides(parseControl(start)!).ETI_AGENT_AUTOPILOT_EXECUTION_MODE, "internal_paper");
+  assert.equal(overrides(parseControl(start)!).ETI_AGENT_AUTOPILOT_EXECUTION_MODE, "bitget_demo");
   await entry.fetch(post({ action: "stop" }), env);
   assert.equal(JSON.parse(store.m.get("autotrade:control")!).enabled, false);
 });

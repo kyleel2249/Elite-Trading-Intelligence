@@ -76,7 +76,7 @@ test("scheduled trading is off until the app saves an explicit control and stop 
   const env: any = { ETI_EXECUTION_LOG: kv, ETI_AGENT_AUTOPILOT_ENABLED: "true", ETI_AGENT_AUTOPILOT_EXECUTION_MODE: "bitget_live" };
   const initial = await scheduledAutopilotEnv(env);
   assert.equal(initial.ETI_AGENT_AUTOPILOT_ENABLED, "false");
-  assert.equal(initial.ETI_AGENT_AUTOPILOT_EXECUTION_MODE, "internal_paper");
+  assert.equal(initial.ETI_AGENT_AUTOPILOT_EXECUTION_MODE, "bitget_demo");
   await kv.put(CONTROL_KEY, JSON.stringify({ enabled: true, mode: "live", symbols: ["BTCUSDT"], styles: ["other"], leverage: 2, marginMode: "crossed" }));
   const live = await scheduledAutopilotEnv(env);
   assert.equal(live.ETI_AGENT_AUTOPILOT_ENABLED, "true");

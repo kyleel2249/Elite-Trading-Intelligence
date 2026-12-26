@@ -38,6 +38,30 @@ test("a signed request carries the four ACCESS headers and a sorted, encoded que
   assert.equal(seen.init.headers["ACCESS-SIGN"], createHmac("sha256", "s3cret").update("1700000000000GET/api/v2/spot/trade/fills?limit=5&symbol=BTCUSDT").digest("base64"));
 });
 
+test("Demo verification uses dedicated credentials and paptrading header, then records verification", async () => {
+  const kv = kvStore();
+  const env = { ...ENV, BITGET_DEMO_API_KEY: "demo-k", BITGET_DEMO_API_SECRET: "demo-s", BITGET_DEMO_API_PASSPHRASE: "demo-pp", ETI_EXECUTION_LOG: kv };
+  const seen: any[] = [];
+  const response = await handleBitget(new Request("https://eti.test/api/bitget/verify?environment=demo", { headers: { authorization: "Bearer tok" } }), env, {
+    now: () => 1700000000000,
+    fetchImpl: (async (url: string, init: any) => { seen.push({ url, headers: init.headers }); return ok([]); }) as any,
+  });
+  assert.equal(response.status, 200);
+  const body: any = await response.json();
+  assert.equal(body.environment, "demo");
+  assert.equal(body.demoHeaderApplied, true);
+  assert.equal(body.ok, true);
+  assert.equal(seen.length, 3);
+  assert.ok(seen.every(x => x.headers["ACCESS-KEY"] === "demo-k" && x.headers.paptrading === "1"));
+  assert.ok(kv.m.has("bitget:demo:verified"));
+});
+
+test("Demo verification never falls back to configured live credentials", async () => {
+  const response = await handleBitget(new Request("https://eti.test/api/bitget/verify?environment=demo", { headers: { authorization: "Bearer tok" } }), ENV);
+  assert.equal(response.status, 503);
+  assert.equal((await response.json() as any).error, "credentials_missing");
+});
+
 test("Bitget error codes and non-JSON responses are surfaced, never turned into empty success", async () => {
   await assert.rejects(bitgetGetSigned(ENV, "/api/v2/spot/account/assets", {}, { fetchImpl: (async () => new Response(JSON.stringify({ code: "40018", msg: "Invalid IP" }))) as any }), (e: any) => e.code === "bitget_40018");
   await assert.rejects(bitgetGetSigned(ENV, "/api/v2/spot/account/assets", {}, { fetchImpl: (async () => new Response("blocked", { status: 403 })) as any }), (e: any) => e.code === "geo_or_ip_blocked");

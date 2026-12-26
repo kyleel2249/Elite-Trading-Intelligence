@@ -31,12 +31,13 @@ import { getAssets as getBitgetAssets, getOpenOrders as getBitgetOpenOrders, get
 import type { BitgetMarket } from "../bitget/api.ts";
 import type { SymbolFilters } from "./filters.ts";
 import { DASHBOARD_HTML } from "./dashboard.ts";
-import { readAutopilotConfig } from "./autopilot.ts";
+import { readAutopilotConfig, runAgentAutopilotCycle } from "./autopilot.ts";
+import { CONTROL_KEY, readControl, parseControl, overrides } from "../trade-desk/control.ts";
 import type { Strategy } from "../algo/timeframes.ts";
 import { listAgentDecisions, persistAgentDecision, persistAgentOutcome, summarizeAgentMemory } from "./persistence.ts";
 import type { AgentAuditDb, AgentDecisionSnapshot } from "./persistence.ts";
 
-export type AgentsEnv = MarketEnv & ExecutionEnv & ProviderEnv & { ETI_PORTFOLIO_DB?: unknown; ETI_AGENT_DB?: AgentAuditDb; ETI_AGENT_AUTOPILOT_ENABLED?: string; ETI_AGENT_AUTOPILOT_CONFIG?: string };
+export type AgentsEnv = MarketEnv & ExecutionEnv & ProviderEnv & { ETI_PORTFOLIO_DB?: unknown; ETI_AGENT_DB?: AgentAuditDb; ETI_AGENT_AUTOPILOT_ENABLED?: string; ETI_AGENT_AUTOPILOT_CONFIG?: string; ETI_BITGET_DEMO_ENABLED?: string; ETI_BITGET_DEMO_EGRESS_VERIFIED?: string; BITGET_DEMO_API_KEY?: string; BITGET_DEMO_API_SECRET?: string; BITGET_DEMO_API_PASSPHRASE?: string };
 interface App<E> { fetch(request: Request, env: E): Promise<Response> | Response }
 export type MarketLoader = (env: AgentsEnv, symbol: string, interval: string, opts: { provider?: string | null; benchmark?: string | null; market?: "spot" | "futures"; category?: "spot" | "linear" | "inverse" | BitgetProductType }) => Promise<MarketInput>;
 export type ProviderLoader = (env: AgentsEnv, symbol: string, now: number) => Promise<{ supplied: SuppliedData; status: ProviderStatus[] }>;
@@ -179,6 +180,36 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       const url = new URL(request.url), path = url.pathname;
       if ((path === "/agents" || path === "/agents/") && request.method === "GET")
         return new Response(DASHBOARD_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'" } });
+      if (path === "/api/autotrade") {
+        if (request.method === "GET") {
+          const control = await readControl(env.ETI_EXECUTION_LOG);
+          const mode = control?.mode ?? "demo";
+          const enabled = control?.enabled === true;
+          const runtime = agentRuntimeStatus({ ...env, ETI_AGENT_AUTOPILOT_ENABLED: String(enabled), ETI_AGENT_AUTOPILOT_EXECUTION_MODE: mode === "live" ? "bitget_live" : "bitget_demo" } as any);
+          return reply({ enabled, mode, schedule: "manual", control, liveBlockers: runtime.autopilot.blockers, last: null });
+        }
+        if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
+        if (!env.ETI_EXECUTION_LOG) return reply({ error: "execution_audit_log_missing" }, 503);
+        const auth = await authenticate(request, env, clock());
+        if (!auth.master && !auth.agent && !isOperator(auth) && !auth.scopes.has("testnet")) return reply({ error: "unauthorized" }, 401);
+        let body: any;
+        try { body = await request.json(); } catch { return reply({ error: "invalid_json" }, 400); }
+        const action = String(body?.action ?? "");
+        const mode = body?.mode === "live" ? "live" : "demo";
+        if (!["start", "stop", "run", "sync"].includes(action)) return reply({ error: "invalid_action" }, 400);
+        if (mode === "live" && action !== "stop" && body?.confirm !== "LIVE") return reply({ error: "live_confirmation_required" }, 400);
+        if (mode === "live" && !auth.master && !isOperator(auth) && !auth.agent) return reply({ error: "live_requires_operator" }, 403);
+        if (mode === "demo" && !auth.master && !auth.agent && !isOperator(auth) && !auth.scopes.has("testnet")) return reply({ error: "demo_requires_exchange_session" }, 403);
+        const previous = await readControl(env.ETI_EXECUTION_LOG);
+        const control = parseControl({ ...(previous ?? {}), enabled: action === "stop" ? false : action === "start" ? true : previous?.enabled === true, mode, leverage: body?.leverage, marginMode: body?.marginMode, updatedAt: new Date(clock()).toISOString() })!;
+        await env.ETI_EXECUTION_LOG.put(CONTROL_KEY, JSON.stringify(control), { expirationTtl: 60 * 60 * 24 * 30 });
+        if (action === "stop" || action === "start" || action === "sync") return reply({ ok: true, enabled: control.enabled, mode: control.mode, control, message: action === "stop" ? "Auto-trade stopped. Existing Bitget positions remain open." : action === "start" ? "Auto-trade enabled. The mobile service triggers agent cycles until stopped." : "Agent configuration synchronized." });
+        const cycleEnv = { ...env, ...overrides({ ...control, enabled: true }), ETI_BITGET_DEMO_ENABLED: env.ETI_BITGET_DEMO_ENABLED, ETI_BITGET_DEMO_EGRESS_VERIFIED: env.ETI_BITGET_DEMO_EGRESS_VERIFIED };
+        const styles = Array.isArray(body?.styles) ? body.styles : ["scalping", "day_trading"];
+        const results = [];
+        for (const style of ["scalping", "day_trading"] as const) if (styles.includes(style)) results.push(await runAgentAutopilotCycle(cycleEnv as any, withAgents(base, deps), clock(), style));
+        return reply({ ok: true, results, mode: control.mode });
+      }
       if (!path.startsWith("/api/agents")) return base.fetch(request, env);
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...HEADERS, "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "authorization,content-type" } });
       const integrity = integrityFromEnv(env);
@@ -367,8 +398,8 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         catch (e) { const big = e instanceof Error && e.message === "body_too_large"; return reply({ error: big ? "body_too_large" : "invalid_json" }, big ? 413 : 400); }
       }
       const exReq = (body.execution && typeof body.execution === "object" ? body.execution : {}) as ExecutionRequest;
-      if (isExec && !["bitget", "eti_paper"].includes(String(exReq.broker ?? ""))) return reply({ error: "legacy_broker_entries_retired", message: "Only Bitget futures live execution and assigned day-trader internal paper execution are enabled." }, 410);
-      if (isExec && exReq.broker === "bitget" && exReq.bitgetMarket && exReq.bitgetMarket !== "usdt-futures") return reply({ error: "portfolio_contract_type_not_enabled", required: "usdt-futures" }, 400);
+      if (isExec && !["bitget", "bitget_demo", "eti_paper"].includes(String(exReq.broker ?? ""))) return reply({ error: "legacy_broker_entries_retired", message: "Only Bitget live futures, credential-free Demo simulation, and legacy assigned internal-paper execution are enabled." }, 410);
+      if (isExec && (exReq.broker === "bitget" || exReq.broker === "bitget_demo") && exReq.bitgetMarket && exReq.bitgetMarket !== "usdt-futures") return reply({ error: "portfolio_contract_type_not_enabled", required: "usdt-futures" }, 400);
       if (isExec && exReq.broker === "eti_paper") {
         const actorId = String((exReq as any).executionSource?.actorId ?? "");
         const assignment = tradingAssignmentByAgentId(actorId);
@@ -450,7 +481,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         strategyId: assignment.strategy,
         executionSource: { actorType: "automation", actorId: assignment.agentId, sourceName: assignment.portfolioLabel + " " + assignment.role, strategyId: assignment.strategy, triggerReason: "Assigned " + assignment.role + " " + assignment.side + " strategy for " + assignment.portfolioLabel },
       }) as typeof ticket;
-      if (ticket.broker === "bitget" && (ticket.bitgetMarket ?? "usdt-futures").endsWith("futures") && (ticket.tradeSide ?? "open") !== "close") {
+      if ((ticket.broker === "bitget" || ticket.broker === "bitget_demo") && (ticket.bitgetMarket ?? "usdt-futures").endsWith("futures") && (ticket.tradeSide ?? "open") !== "close") {
         const existingPosition = exchangePositions.some((p: any) => String(p.symbol ?? "").toUpperCase() === symbol && Number(p.total ?? p.size ?? 0) > 0);
         if (existingPosition || Math.abs(account?.positionQuantity ?? 0) > 0) return block(["futures_position_already_open"]);
         let openOrders: any[];
@@ -459,7 +490,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         if (openOrders.some((o: any) => String(o.symbol ?? "").toUpperCase() === symbol && Number(o.leavesQty ?? o.qty ?? 0) > 0)) return block(["futures_order_already_open"]);
       }
       adjustments.push("Bitget futures contract precision, margin, leverage, notional and exchange limits are validated by the live adapter.");
-      const liveBitget = ticket.broker === "bitget";
+      const liveBitget = ticket.broker === "bitget" || ticket.broker === "bitget_demo";
       const liveOidDigest = liveBitget ? await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ticket.clientOrderId)) : null;
       const liveOid = liveOidDigest ? "eti" + Array.from(new Uint8Array(liveOidDigest).slice(0, 12)).map((v) => v.toString(16).padStart(2, "0")).join("") : null;
       const liveBody = liveBitget ? { ...ticket, clientOrderId: liveOid, bitgetMarket: ticket.bitgetMarket ?? "usdt-futures", leverage: ticket.leverage ?? 1, marginMode: ticket.marginMode ?? "isolated", tradeSide: ticket.tradeSide ?? "open", reduceOnly: ticket.reduceOnly === true, referencePrice: lastPrice, referencePriceTimestamp: market.fetchedAt } : ticket;

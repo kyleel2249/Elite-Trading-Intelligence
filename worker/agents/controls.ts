@@ -142,9 +142,9 @@ export function riskReport(r: RiskDecision | null, now: number): AgentReport {
 
 // ------------------------------------------------------ 10. EXECUTION SPECIALIST
 export interface ExecutionSource { actorType: "manual_user" | "strategy" | "system" | "automation"; actorId: string; sourceName: string; strategyId?: string | null; signalId?: string | null; triggerReason?: string | null }
-export interface OrderTicket { broker: "eti_paper" | "bitget"; symbol: string; interval?: "1m" | "15m"; side: "buy" | "sell"; type: "limit"; quantity: number; limitPrice: number; timeInForce: "gtc"; clientOrderId: string; riskConfirmed: true; executionSource: ExecutionSource; bitgetMarket?: "usdt-futures"; leverage?: number; marginMode?: "crossed" | "isolated"; tradeSide?: "open" | "close"; reduceOnly?: boolean; plan?: { stop: number; tp1: number; tp2: number; tp3: number } }
+export interface OrderTicket { broker: "eti_paper" | "bitget" | "bitget_demo"; symbol: string; interval?: "1m" | "15m"; side: "buy" | "sell"; type: "limit"; quantity: number; limitPrice: number; timeInForce: "gtc"; clientOrderId: string; riskConfirmed: true; executionSource: ExecutionSource; bitgetMarket?: "usdt-futures"; leverage?: number; marginMode?: "crossed" | "isolated"; tradeSide?: "open" | "close"; reduceOnly?: boolean; plan?: { stop: number; tp1: number; tp2: number; tp3: number } }
 export interface ExecutionRequest { broker?: string; clientOrderId?: string; riskConfirmed?: boolean; executionSource?: ExecutionSource; marketDataProvider?: string; bitgetMarket?: "spot" | "margin-crossed" | "margin-isolated" | "usdt-futures" | "usdc-futures" | "coin-futures"; leverage?: number; marginMode?: "crossed" | "isolated"; tradeSide?: "open" | "close"; reduceOnly?: boolean }
-export interface ExecutionReview { schema: "eti.execution.review/1"; requested: boolean; eligible: boolean; mode: "internal_paper_only" | "bitget_live"; blockers: string[]; warnings: string[]; ticket: OrderTicket | null }
+export interface ExecutionReview { schema: "eti.execution.review/1"; requested: boolean; eligible: boolean; mode: "internal_paper_only" | "bitget_demo" | "bitget_live"; blockers: string[]; warnings: string[]; ticket: OrderTicket | null }
 
 /** Builds a limit-order ticket only when every gate passes. Never submits; the route forwards to the existing /api/orders handler (token, kill switch, in-process paper safeguards, KV audit). */
 export function prepareTicket(a: {
@@ -152,28 +152,28 @@ export function prepareTicket(a: {
   account?: AccountState; integrity: Integrity; maxOrderQuantity?: number; decisionId: string;
 }): ExecutionReview {
   const q = a.request;
-  const base = { schema: "eti.execution.review/1" as const, mode: q?.broker === "eti_paper" ? "internal_paper_only" as const : "bitget_live" as const };
+  const base = { schema: "eti.execution.review/1" as const, mode: q?.broker === "eti_paper" ? "internal_paper_only" as const : q?.broker === "bitget_demo" ? "bitget_demo" as const : "bitget_live" as const };
   if (!q?.broker) return { ...base, requested: false, eligible: false, blockers: [], warnings: ["No broker specified: no ticket prepared. Live execution is not available through this system."], ticket: null };
-  const blockers: string[] = [], warnings: string[] = q.broker === "eti_paper" ? ["Simulated internal-paper order; no external exchange is contacted."] : ["Bitget USDT-futures contract precision, margin, leverage, notional and exchange limits are checked by the live Worker adapter."];
+  const blockers: string[] = [], warnings: string[] = q.broker === "eti_paper" ? ["Legacy internal-paper order; no external exchange is contacted."] : [q.broker === "bitget_demo" ? "Bitget Demo exchange-side order using virtual funds." : "Bitget USDT-futures contract precision, margin, leverage, notional and exchange limits are checked by the live Worker adapter."];
   if (a.action === "NO_TRADE" || !a.proposal) blockers.push("no_trade_decision");
   if (!a.risk?.approved || !a.risk.sizing) blockers.push("risk_not_approved");
-  if (q.broker !== "eti_paper" && q.broker !== "bitget") blockers.push("unsupported_broker");
+  if (q.broker !== "eti_paper" && q.broker !== "bitget" && q.broker !== "bitget_demo") blockers.push("unsupported_broker");
   if (q.broker === "eti_paper" && a.proposal?.side !== "buy") blockers.push("internal_paper_long_only");
-  if (q.broker === "bitget" && q.bitgetMarket !== undefined && q.bitgetMarket !== "usdt-futures") blockers.push("portfolio_contract_type_not_enabled");
+  if ((q.broker === "bitget" || q.broker === "bitget_demo") && q.bitgetMarket !== undefined && q.bitgetMarket !== "usdt-futures") blockers.push("portfolio_contract_type_not_enabled");
   if (typeof q.clientOrderId !== "string" || !/^[A-Za-z0-9_-]{8,36}$/.test(q.clientOrderId)) blockers.push("client_order_id_required");
   if (q.riskConfirmed !== true) blockers.push("risk_confirmation_required");
   if (a.integrity.killSwitch) blockers.push("kill_switch_active");
   if (!a.integrity.auditLogConfigured) blockers.push("audit_log_not_configured");
   let qty = a.risk?.sizing?.quantity ?? 0;
-  if (q.broker === "bitget" && (q.bitgetMarket ?? "usdt-futures").endsWith("futures") && q.tradeSide !== "close" && Math.abs(a.account?.positionQuantity ?? 0) > 0) blockers.push("futures_position_already_open");
-  if (q.broker === "bitget" && (q.bitgetMarket ?? "spot").endsWith("futures") && q.tradeSide === "close") {
+  if ((q.broker === "bitget" || q.broker === "bitget_demo") && (q.bitgetMarket ?? "usdt-futures").endsWith("futures") && q.tradeSide !== "close" && Math.abs(a.account?.positionQuantity ?? 0) > 0) blockers.push("futures_position_already_open");
+  if ((q.broker === "bitget" || q.broker === "bitget_demo") && (q.bitgetMarket ?? "spot").endsWith("futures") && q.tradeSide === "close") {
     const held = a.account?.positionQuantity ?? 0;
     const matching = a.proposal?.side === "buy" ? held < 0 : held > 0;
     if (!matching) blockers.push("no_matching_futures_position_to_close");
     else qty = Math.min(qty, Math.abs(held));
     if (q.reduceOnly !== true) blockers.push("futures_close_requires_reduce_only");
   }
-  if (a.proposal?.side === "sell" && q.broker !== "bitget") {
+  if (a.proposal?.side === "sell" && q.broker !== "bitget" && q.broker !== "bitget_demo") {
     const held = a.account?.positionQuantity ?? 0;
     if (!(held > 0)) blockers.push("spot_short_not_supported"); else qty = Math.min(qty, held);
   }
@@ -183,10 +183,10 @@ export function prepareTicket(a: {
   const src = q.executionSource ?? { actorType: "strategy" as const, actorId: "eti-commander", sourceName: "ETI Multi-Agent Commander", strategyId: null, signalId: a.decisionId, triggerReason: "Commander consensus approved by Risk Manager" };
   const plan = { stop: a.proposal.stop, tp1: a.proposal.targets[0], tp2: a.proposal.targets[1], tp3: a.proposal.targets[2] };
   const ticket: OrderTicket = {
-    broker: q.broker as "eti_paper" | "bitget", symbol: a.proposal.symbol, side: a.proposal.side,
+    broker: q.broker as "eti_paper" | "bitget" | "bitget_demo", symbol: a.proposal.symbol, side: a.proposal.side,
     type: "limit", quantity: qty, limitPrice: a.proposal.entry, timeInForce: "gtc",
     clientOrderId: q.clientOrderId as string, riskConfirmed: true, executionSource: src,
-    ...(q.broker === "bitget" ? {
+    ...((q.broker === "bitget" || q.broker === "bitget_demo") ? {
       bitgetMarket: "usdt-futures", leverage: q.leverage ?? 1,
       marginMode: q.marginMode ?? "isolated", tradeSide: q.tradeSide ?? "open",
       reduceOnly: q.reduceOnly === true, plan,
@@ -196,7 +196,7 @@ export function prepareTicket(a: {
 }
 
 export function executionReport(e: ExecutionReview, now: number): AgentReport {
-  return makeReport("execution", { stance: "neutral", confidence: e.eligible ? 1 : 0, status: e.requested ? "ok" : "insufficient_data", summary: !e.requested ? "No execution requested; no order ticket prepared." : e.eligible ? (e.mode === "internal_paper_only" ? "Internal-paper order ticket prepared; no exchange is contacted." : e.mode === "bitget_live" ? "Bitget live order ticket prepared; the authenticated Worker gateway must still validate account, exchange and live-execution gates." : "Bitget USDT-futures live order ticket prepared; the authenticated Worker gateway must still validate account, exchange and live-execution gates.") : "Execution blocked: " + e.blockers.join(", "), evidence: e.blockers.map((b) => ({ label: "blocker", value: b })), warnings: e.warnings, missingInputs: e.requested ? [] : ["broker"] }, now);
+  return makeReport("execution", { stance: "neutral", confidence: e.eligible ? 1 : 0, status: e.requested ? "ok" : "insufficient_data", summary: !e.requested ? "No execution requested; no order ticket prepared." : e.eligible ? (e.mode === "internal_paper_only" ? "Internal-paper order ticket prepared; no exchange is contacted." : e.mode === "bitget_demo" ? "Bitget Demo order ticket prepared; the Worker routes it to the exchange's virtual-funds environment." : e.mode === "bitget_live" ? "Bitget live order ticket prepared; the authenticated Worker gateway must still validate account, exchange and live-execution gates." : "Bitget USDT-futures live order ticket prepared; the authenticated Worker gateway must still validate account, exchange and live-execution gates.") : "Execution blocked: " + e.blockers.join(", "), evidence: e.blockers.map((b) => ({ label: "blocker", value: b })), warnings: e.warnings, missingInputs: e.requested ? [] : ["broker"] }, now);
 }
 
 // ------------------------------------------------------- 11. PERFORMANCE AUDITOR

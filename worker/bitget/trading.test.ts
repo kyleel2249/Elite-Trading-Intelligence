@@ -19,6 +19,24 @@ test("Bitget signed orders retry the official legacy host only after an explicit
  assert.equal(r.status,201);assert.deepEqual(hosts,["api.bitget.com","capi.bitget.com"]);
 });
 
+test("Bitget Demo uses isolated credentials, paptrading header and a separate audit namespace", async () => {
+ const kv=store(),env:any={...baseEnv,BITGET_DEMO_TRADING:"true",BITGET_DEMO_API_KEY:"demo-key",BITGET_DEMO_API_SECRET:"demo-secret",BITGET_DEMO_API_PASSPHRASE:"demo-pass",ETI_BITGET_DEMO_ENABLED:"true",ETI_BITGET_DEMO_EGRESS_VERIFIED:"true",ETI_EXECUTION_LOG:kv};
+ let seen:any;
+ const r=await placeBitgetLiveOrder(env,orderBody(),{now:()=>1700000000000,fetchImpl:(async(url:any,init:any)=>{seen={url,headers:init.headers,body:JSON.parse(init.body)};return ok();}) as any});
+ assert.equal(r.status,201);
+ const result:any=await r.json();
+ assert.equal(result.broker,"bitget_demo");assert.equal(result.mode,"demo");assert.equal(result.environment,"bitget_demo");
+ assert.equal(seen.headers["ACCESS-KEY"],"demo-key");assert.equal(seen.headers.paptrading,"1");
+ assert.equal(kv.m.get("exec:bitget-demo:id:eti1234567890abcdef"),"executed");
+ assert.equal(kv.m.has("exec:live:id:eti1234567890abcdef"),false);
+});
+
+test("Bitget Demo fails closed when its dedicated credentials or enablement are missing",async()=>{
+ const kv=store(),env:any={...baseEnv,BITGET_DEMO_TRADING:"true",ETI_EXECUTION_LOG:kv,ETI_BITGET_DEMO_ENABLED:"true",ETI_BITGET_DEMO_EGRESS_VERIFIED:"true"};
+ const r=await placeBitgetLiveOrder(env,orderBody(),{fetchImpl:(async()=>{throw new Error("must not call Bitget");}) as any});
+ assert.equal(r.status,503);assert.equal((await r.json() as any).error,"credentials_missing");
+});
+
 test("Bitget spot market buy sends quote-denominated size and records live execution",async()=>{
  const kv=store(),env={...baseEnv,ETI_EXECUTION_LOG:kv};let seen:any;
  const r=await placeBitgetLiveOrder(env,orderBody(),{now:()=>1700000000000,fetchImpl:(async(url:any,init:any)=>{seen={url,init};return ok();}) as any});

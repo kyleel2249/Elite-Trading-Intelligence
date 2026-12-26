@@ -13,6 +13,7 @@ import { unresolvedUnknown, unknownMessage } from "./trade-desk/unknown.ts";
 import { checkPublicLiveOrder } from "./public-limits.ts";
 import { marketRiskReview } from "./markets.ts";
 import { placeBitgetLiveOrder } from "./bitget/trading.ts";
+import { placeDemoSimulatedOrder } from "./demo-simulator.ts";
 import { placeOandaLiveOrder } from "./oanda.ts";
 import { isAllowedPortfolioSymbol, tradingAssignmentByAgentId } from "./agents/portfolio-config.ts";
 import { journalExecution, journalRejection } from "./journal/hooks.ts";
@@ -83,7 +84,7 @@ const readinessMode = (env: ExecutionEnv): ReadinessGateMode => {
   const raw = (env.ETI_READINESS_GATE || "advisory").toLowerCase();
   return raw === "off" || raw === "enforce" ? raw : "advisory";
 };
-export const EXEC_ENVIRONMENTS = ["internal_paper", "exchange_testnet", "live"] as const;
+export const EXEC_ENVIRONMENTS = ["internal_paper", "exchange_testnet", "bitget_demo", "live"] as const;
 export type ExecEnvironment = typeof EXEC_ENVIRONMENTS[number];
 export interface ExecDeps { now?: () => number; fetchImpl?: typeof fetch; priceOf?: (symbol: string) => Promise<number | null> }
 interface KVList extends SafeKV {
@@ -218,7 +219,7 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
     if (!env.ETI_EXECUTION_LOG) return reply({ error: "audit_log_not_configured" }, 503);
     // Separate records per environment. A session sees only its own environment; the master token may ask for any.
     const asked = url.searchParams.get("environment");
-    const allowed: ExecEnvironment[] = auth.master ? [...EXEC_ENVIRONMENTS] : [...(auth.scopes.has("paper") ? ["internal_paper" as const] : []), ...(auth.scopes.has("testnet") ? ["exchange_testnet" as const] : [])];
+    const allowed: ExecEnvironment[] = auth.master ? [...EXEC_ENVIRONMENTS] : [...(auth.scopes.has("paper") ? ["internal_paper" as const] : []), ...(auth.scopes.has("testnet") ? ["exchange_testnet" as const, "bitget_demo" as const] : [])];
     if (asked && !(allowed as string[]).includes(asked)) return reply({ error: "environment_scope_mismatch", allowed }, 403);
     const want: ExecEnvironment[] = asked ? [asked as ExecEnvironment] : allowed;
     const limit = Math.max(1, Math.min(100, Math.floor(Number(url.searchParams.get("limit") || 40)) || 40));
@@ -241,31 +242,34 @@ export async function handleExecution(req: Request, env: ExecutionEnv, deps: Exe
   const auth = await authenticate(req, env, now);
   if (!auth.master && auth.scopes.size === 0) return reply({ error: "unauthorized", message: "No valid ETI session or execution token. Open the dashboard to start an automatic session." }, 401);
   if (url.pathname === "/api/orders/live") {
-    if (!auth.agent && !auth.open && !isOperator(auth) && !auth.master) return reply({ error: "live_requires_operator", broker_contacted: false, message: "Live orders come from the Worker's agents, or from an administrator signed in with MFA (or a master API token). Paper and testnet sessions cannot place real-money orders." }, 403);
     let liveBody: any;
     try { liveBody = await req.json(); } catch { return reply({ error: "invalid_json" }, 400); }
     const liveSymbol = typeof liveBody?.symbol === "string" ? liveBody.symbol.toUpperCase() : "";
     const liveCloseOnly = liveBody?.tradeSide === "close" || liveBody?.reduceOnly === true;
     const liveBroker = String(liveBody?.broker ?? "bitget").toLowerCase();
-    if (liveBroker !== "bitget" && !liveCloseOnly) return reply({ error: "legacy_broker_entries_retired", broker_contacted: false }, 410);
+    const bitgetDemo = liveBroker === "bitget_demo";
+    if (!auth.agent && !auth.open && !isOperator(auth) && !auth.master && !(bitgetDemo && auth.scopes.has("testnet"))) return reply({ error: "live_requires_operator", broker_contacted: false, message: "Live orders require an operator; Bitget Demo orders require a dedicated exchange-demo session." }, 403);
+    if (liveBroker !== "bitget" && !bitgetDemo && !liveCloseOnly) return reply({ error: "legacy_broker_entries_retired", broker_contacted: false }, 410);
+    if (bitgetDemo && !auth.scopes.has("testnet") && !auth.master && !isOperator(auth) && !auth.agent) return reply({ error: "demo_requires_exchange_session", broker_contacted: false }, 403);
     if (!isAllowedPortfolioSymbol(liveSymbol) && !liveCloseOnly) return reply({ error: "portfolio_not_enabled", allowedSymbols: ["XAUUSDT", "GBPUSDUSDT", "EURUSDUSDT"], broker_contacted: false }, 403);
     const liveActorId = liveBody?.executionSource?.actorId;
     const liveAssignment = typeof liveActorId === "string" ? tradingAssignmentByAgentId(liveActorId) : null;
     const liveStrategy = liveBody?.strategyId ?? liveBody?.executionSource?.strategyId;
     const liveInterval = liveBody?.interval ?? liveBody?.timeframe;
-    const liveAssignmentMatches = !!liveAssignment && liveBroker === "bitget" &&
+    const liveAssignmentMatches = !!liveAssignment && (liveBroker === "bitget" || bitgetDemo) &&
       liveAssignment.symbol === liveSymbol &&
       liveAssignment.side === String(liveBody?.side ?? "").toUpperCase() &&
       liveStrategy === liveAssignment.strategy &&
       liveInterval === liveAssignment.interval;
-    if (!liveCloseOnly && (!liveAssignmentMatches || (!auth.agent && !isOperator(auth) && !auth.open))) return reply({ error: "trading_agent_assignment_mismatch", broker_contacted: false }, 403);
-    if (liveBroker === "bitget" && liveBody?.bitgetMarket !== "usdt-futures") return reply({ error: "portfolio_contract_type_not_enabled", required: "usdt-futures", broker_contacted: false }, 400);
+    if (!liveCloseOnly && (!liveAssignmentMatches || (!auth.agent && !isOperator(auth) && !auth.open && !(bitgetDemo && auth.scopes.has("testnet"))))) return reply({ error: "trading_agent_assignment_mismatch", broker_contacted: false }, 403);
+    if ((liveBroker === "bitget" || bitgetDemo) && liveBody?.bitgetMarket !== "usdt-futures") return reply({ error: "portfolio_contract_type_not_enabled", required: "usdt-futures", broker_contacted: false }, 400);
     if (!auth.agent && (liveBody?.broker === "bitget" || liveBody?.broker === "oanda")) {
       const checked = await checkPublicLiveOrder(env as any, liveBody, now, deps.priceOf);
       if (!checked.ok) return reply({ ok: false, error: checked.error, message: checked.message, broker_contacted: false }, checked.status);
       liveBody = checked.body;
     }
     if (liveBody?.broker === "bitget") return placeBitgetLiveOrder(env as any, liveBody, deps);
+    if (liveBody?.broker === "bitget_demo") return placeDemoSimulatedOrder(env as any, liveBody, now);
     if (liveBody?.broker === "oanda") return placeOandaLiveOrder(env as any, liveBody, deps);
     return reply({ error: "live_broker_not_supported", message: "Select a configured live venue adapter. Bitget supports spot/margin/perpetual futures; OANDA supports only instruments listed and tradeable on the connected account." }, 423);
   }

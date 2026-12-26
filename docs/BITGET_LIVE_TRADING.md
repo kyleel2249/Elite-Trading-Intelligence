@@ -12,6 +12,10 @@ The pair-to-strategy assignments and direction are fixed in code. No user-suppli
 
 ## Credentials and permissions
 
+## Credential-free in-app Demo
+
+The in-app Demo venue is an internal futures simulator. It does not connect to Bitget's Demo API and does not require, read, store, or transmit a Bitget API key, secret, or passphrase. It consumes the same public market data and deterministic agent decisions as the trading pipeline, then simulates fills, fees, slippage and isolated Demo positions in the execution KV. Demo order records are marked `simulated: true`, `exchangeOrderPlaced: false`, and `brokerContacted: false`. The Demo kill switch and duplicate-order protections remain active. This is separate from Bitget's exchange-hosted Demo account, which is not used by the app.
+
 Configure Cloudflare Worker secrets:
 
 - `BITGET_API_KEY`

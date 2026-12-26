@@ -19,11 +19,13 @@ const NAMES = {
   secret: ["BITGET_API_SECRET", "BITGET_SECRET_KEY", "BITGET_SECRET"],
   passphrase: ["BITGET_API_PASSPHRASE", "BITGET_PASSPHRASE"],
 };
+const DEMO_NAMES = { key: ["BITGET_DEMO_API_KEY"], secret: ["BITGET_DEMO_API_SECRET"], passphrase: ["BITGET_DEMO_API_PASSPHRASE"] };
 const pick = (env: Record<string, any>, names: string[]) => { for (const n of names) if (typeof env[n] === "string" && env[n].trim()) return { name: n, value: env[n].trim() as string }; return null; };
 export function bitgetCreds(env: Record<string, any>) {
-  const k = pick(env, NAMES.key), s = pick(env, NAMES.secret), p = pick(env, NAMES.passphrase);
+  const names = env.BITGET_DEMO_TRADING === "true" ? DEMO_NAMES : NAMES;
+  const k = pick(env, names.key), s = pick(env, names.secret), p = pick(env, names.passphrase);
   return { key: k?.value, secret: s?.value, passphrase: p?.value, found: { key: k?.name ?? null, secret: s?.name ?? null, passphrase: p?.name ?? null },
-    missing: [!k && NAMES.key[0], !s && NAMES.secret[0], !p && NAMES.passphrase[0]].filter(Boolean) as string[], complete: !!(k && s && p) };
+    missing: [!k && names.key[0], !s && names.secret[0], !p && names.passphrase[0]].filter(Boolean) as string[], complete: !!(k && s && p) };
 }
 
 // ----------------------------------------------------------------------------------------------------------------- signing
@@ -90,12 +92,12 @@ export async function syncClock(deps: Deps = {}): Promise<{ ok: boolean; offsetM
 }
 const pause = (deps: Deps, ms: number) => (deps.sleep ?? ((n: number) => new Promise<void>((r) => setTimeout(r, n))))(ms);
 
-async function getOnce(c: ReturnType<typeof bitgetCreds>, base: string, path: string, q: string, deps: Deps): Promise<any> {
+async function getOnce(c: ReturnType<typeof bitgetCreds>, base: string, path: string, q: string, deps: Deps, demo = false): Promise<any> {
   const ts = String(signedNow(deps));
   const sign = await bitgetSign(c.secret!, ts, "GET", path, q);
   let res: Response;
   try {
-    res = await (deps.fetchImpl ?? fetch)(`${base}${path}${q ? "?" + q : ""}`, { method: "GET", headers: { "ACCESS-KEY": c.key!, "ACCESS-SIGN": sign, "ACCESS-TIMESTAMP": ts, "ACCESS-PASSPHRASE": c.passphrase!, "Content-Type": "application/json", locale: "en-US" }, signal: AbortSignal.timeout(15000) });
+    res = await (deps.fetchImpl ?? fetch)(`${base}${path}${q ? "?" + q : ""}`, { method: "GET", headers: { "ACCESS-KEY": c.key!, "ACCESS-SIGN": sign, "ACCESS-TIMESTAMP": ts, "ACCESS-PASSPHRASE": c.passphrase!, "Content-Type": "application/json", locale: "en-US", ...(demo ? { paptrading: "1" } : {}) }, signal: AbortSignal.timeout(15000) });
   } catch (e) { throw new BitgetError(e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError") ? "timeout" : "network_error", null, "request failed"); }
   let j: any = null;
   try { j = await res.json(); } catch { /* handled below */ }
@@ -135,7 +137,7 @@ async function signedGet(env: Record<string, any>, path: string, params: Record<
   const q = Object.entries(params).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).sort().join("&");
   let resynced = false;
   for (let attempt = 0; ; attempt++) {
-    try { return await getOnce(c, bitgetBase(env), path, q, deps); }
+    try { return await getOnce(c, bitgetBase(env), path, q, deps, env.BITGET_DEMO_TRADING === "true"); }
     catch (e) {
       if (!(e instanceof BitgetError)) throw e;
       const bare = e.code.replace(/^bitget_/, "");
@@ -339,6 +341,8 @@ export async function listMarginSymbolsForMarket(market: "margin-crossed" | "mar
 const mkt = (v: string | null): BitgetMarket | null => (BITGET_MARKETS as string[]).includes(String(v)) ? (v as BitgetMarket) : null;
 export async function handleBitget(req: Request, env: Record<string, any>, deps: Deps = {}): Promise<Response> {
   const url = new URL(req.url), path = url.pathname.replace(/\/+$/, "");
+  const demo = url.searchParams.get("environment") === "demo";
+  if (demo) env = { ...env, BITGET_DEMO_TRADING: "true" };
   const sub = path.slice("/api/bitget".length) || "/";
   if (sub === "/margin-pairs" && req.method === "GET") {   // public data, no credentials
     try { const pairs = await listMarginPairs(deps); return reply({ venue: "bitget", market: "margin", count: pairs.length, pairs }); }
@@ -358,7 +362,10 @@ export async function handleBitget(req: Request, env: Record<string, any>, deps:
   if (sub === "/verify" && req.method === "GET") {
     if (!c.complete) return reply({ error: "credentials_missing", missing: c.missing, hint: "Set these Worker secrets; names only are reported." }, 503);
     const result = await verifyBitgetConnectivity(env, deps);
-    return reply(result, result.ok ? 200 : 502);
+    if (demo && result.ok && env.ETI_EXECUTION_LOG) {
+      await env.ETI_EXECUTION_LOG.put("bitget:demo:verified", JSON.stringify({ at: new Date((deps.now ?? Date.now)()).toISOString(), credentials: c.found }), { expirationTtl: 86400 });
+    }
+    return reply({ ...result, environment: demo ? "demo" : "live", demoHeaderApplied: demo }, result.ok ? 200 : 502);
   }
   if (!c.complete) return reply({ error: "credentials_missing", missing: c.missing, hint: "Set these Worker secrets; names only are reported." }, 503);
   const market = mkt(url.searchParams.get("market") ?? (sub === "/sync" ? "usdt-futures" : "spot"));
