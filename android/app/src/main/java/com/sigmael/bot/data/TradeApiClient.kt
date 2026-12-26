@@ -154,6 +154,13 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
             .takeIf { it.close.isFinite() && it.high.isFinite() && it.low.isFinite() }
     }.sortedBy { it.openedAt }
 
+    /** Best bid and ask with their sizes, from Bitget's public ticker. */
+    suspend fun quote(symbol: String): com.sigmael.bot.domain.Quote? = io("Network unavailable.") {
+        bitget("ticker?productType=usdt-futures&symbol=$symbol").optJSONObject(0)?.let {
+            com.sigmael.bot.domain.Quote(it.optDouble("bidPr", 0.0), it.optDouble("askPr", 0.0), it.optDouble("bidSz", 0.0), it.optDouble("askSz", 0.0))
+        }
+    }
+
     suspend fun candles(symbol: String, interval: String): List<NativeCandle> {
         if (!TradeRules.isAllowedPortfolioSymbol(symbol)) throw TradeException("Only Gold, GBP and EUR portfolios are enabled.")
         return io("Network unavailable.") {

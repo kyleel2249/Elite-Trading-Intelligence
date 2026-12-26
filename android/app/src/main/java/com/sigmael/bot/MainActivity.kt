@@ -392,6 +392,8 @@ private fun AgentsScreen(connection: ApiConnectivity, dashboard: NativeDashboard
     Spacer(Modifier.height(8.dp))
     Text("Live server roster · start or stop auto-trade from Trade → Bots", color = Muted, fontSize = 13.sp)
     Spacer(Modifier.height(16.dp))
+    com.sigmael.bot.ui.SpecialistSquadSection()
+    Spacer(Modifier.height(16.dp))
     val council = dashboard?.council
     if (council == null) {
         InfoCard("Live council analysis unavailable", dashboard?.warnings?.firstOrNull { it.contains("council", true) } ?: connection.detail)
