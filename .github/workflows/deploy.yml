@@ -287,6 +287,13 @@ jobs:
             sleep 10
           done
           echo "::error::The live /demo page does not match this commit."; exit 1
+      - name: Verify the Demo account endpoint is live
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --silent --show-error --fail --retry 5 --retry-delay 6 --retry-all-errors --max-time 30 "https://sigmael-auto-trade.cintexatechnologies.workers.dev/api/demo/state" \
+            | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const x=JSON.parse(s);if(x.simulated!==true||!(x.account?.equity>=0)||!Array.isArray(x.positions)){console.error("Unexpected Demo state:",s.slice(0,300));process.exit(1);}console.log("Demo account verified: equity "+x.account.equity+", open positions "+x.positions.length);});'
+
       - name: Verify unified multi-exchange gateway and ETI safeguards
         shell: bash
         run: |
@@ -318,7 +325,7 @@ jobs:
               let c={};try{c=JSON.parse(process.env.CONNECTION)}catch{}
               const blocked=String(c.problem||"").includes("geo_or_ip_blocked");
               if(blocked){console.log("::error::Bitget refuses the gateway location ("+(e&&e.country)+"). Run the Bitget relay workflow and set ETI_MARKET_GATEWAY_URL (market-gateway/README.md).");process.exit(1);}
-              if(e&&e.permitted===false)console.log("::warning::The gateway egress geolocates to "+e.country+", a country Bitget prohibits. Bitget "+(c.ok===true?"currently accepts the signed calls":"did not confirm the connection")+"; a relay in a permitted country removes the risk (market-gateway/README.md).");
+              if(e&&e.permitted===false)console.log("::warning::The gateway egress geolocates to "+e.country+", a country Bitget prohibits. Bitget "+(c.ok===true?"accepts the required futures calls":"did not confirm the connection")+((c.checks||[]).some(x=>x.ok===false)?" but refused: "+c.checks.filter(x=>x.ok===false).map(x=>x.name+" ("+x.error+")").join(", "):"")+"; a relay in a permitted country removes the risk (market-gateway/README.md).");
               if(c.ok!==true)console.log("::warning::Bitget account connection is not confirmed: "+(c.problem||"no answer"));
             });' || failed=1
           for symbol in XAUUSDT GBPUSDUSDT EURUSDUSDT; do
