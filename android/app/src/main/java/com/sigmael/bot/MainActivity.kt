@@ -178,8 +178,8 @@ private fun SigmaelApp() {
         }
     }
 
-    var tradeTab by rememberSaveable { mutableStateOf(TradeTab.POSITIONS) }
-    var newOrder by rememberSaveable { mutableStateOf(false) }
+    var tradeTab by rememberSaveable { mutableStateOf(TradeTab.ORDERS) }
+    var newOrder by rememberSaveable { mutableStateOf(true) }
     var intelPage by rememberSaveable { mutableStateOf(0) }
     var assetsPage by rememberSaveable { mutableStateOf(0) }
     var deskPage by rememberSaveable { mutableStateOf(0) }
@@ -206,7 +206,11 @@ private fun SigmaelApp() {
                         TradeTabs(tradeTab) { tradeTab = it }
                         if (tradeTab == TradeTab.ORDERS) OrdersSwitch(newOrder) { newOrder = it }
                         if (tradeTab == TradeTab.ORDERS && newOrder) {
-                            ScrollPage(Modifier.fillMaxWidth().weight(1f)) { TradeDesk(tradeDesk) }
+                            ScrollPage(Modifier.fillMaxWidth().weight(1f)) {
+                                TradeDesk(tradeDesk) { name ->
+                                    TradeTab.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let { tradeTab = it; newOrder = false }
+                                }
+                            }
                         } else {
                             CommandCentre(Modifier.fillMaxWidth().weight(1f), tab = tradeTab.wire) { shown ->
                                 TradeTab.entries.firstOrNull { it.wire == shown }?.let { tradeTab = it }

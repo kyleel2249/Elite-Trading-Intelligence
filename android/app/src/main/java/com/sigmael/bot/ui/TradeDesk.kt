@@ -1,5 +1,9 @@
 package com.sigmael.bot.ui
 
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.Switch
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -100,6 +104,14 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
     var limitPrice by mutableStateOf("")
     var takeProfit by mutableStateOf("")
     var message by mutableStateOf("")
+    /** Newest first. Kept on the state holder so it survives switching tabs. */
+    val log = mutableStateListOf<String>()
+    fun record(line: String?) {
+        if (line.isNullOrBlank()) return
+        val stamp = java.time.LocalTime.now().withNano(0)
+        log.add(0, "$stamp  $line")
+        if (log.size > 200) log.removeAt(log.lastIndex)
+    }
         private set
     var busy by mutableStateOf(false)
         private set
@@ -345,7 +357,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
 }
 
 @Composable
-fun TradeDesk(state: TradeDeskState) {
+fun TradeDesk(state: TradeDeskState, onOpenTab: ((String) -> Unit)? = null) {
     val owner = LocalLifecycleOwner.current
     val context = LocalContext.current
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -373,85 +385,112 @@ fun TradeDesk(state: TradeDeskState) {
         }
     }
 
+    var top by rememberSaveable { mutableStateOf("Trade") }
+    var panel by rememberSaveable { mutableStateOf("Bots") }
+    var filter by rememberSaveable { mutableStateOf("") }
+    val running = state.agents?.enabled == true
+    LaunchedEffect(state.message) { state.record(state.message) }
+    LaunchedEffect(state.agents?.text) { state.record(state.agents?.text) }
+    LaunchedEffect(state.agentError) { state.record(state.agentError) }
+    val assignment = TradeRules.portfolioFor(state.active)!!
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Trade", "AutoBot").forEach { name ->
+                TextButton(onClick = { top = name }) {
+                    Text(name, color = if (top == name) Color.White else Muted, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Text(if (running) "AUTO ON" else "AUTO OFF", color = if (running) Positive else Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Switch(checked = running, enabled = !state.busy && state.agents != null, onCheckedChange = { state.agentsAction(if (it) "start" else "stop") })
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Toggle("DEMO", state.mode == DeskMode.DEMO, Modifier.weight(1f)) { state.changeMode(DeskMode.DEMO) }
             Toggle("LIVE", state.mode == DeskMode.LIVE, Modifier.weight(1f), Negative) { state.changeMode(DeskMode.LIVE) }
         }
 
-        Section("Trading portfolios") {
+        Section(state.active + " · Bitget") {
+            Text(state.price?.toBigDecimal()?.toPlainString() ?: "Price unavailable", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 state.pairs.forEach { pair ->
                     val label = when (pair) { "XAUUSDT" -> "GOLD"; "GBPUSDUSDT" -> "GBP"; else -> "EUR" }
                     Toggle(label, pair == state.active) { state.select(pair) }
                 }
             }
-            Text("Only three portfolios are enabled: Gold (XAUUSDT), GBP (GBPUSDUSDT), EUR (EURUSDUSDT).", fontSize = 12.sp, color = Muted)
-            val assignment = TradeRules.portfolioFor(state.active)!!
-            val portfolioName = assignment.label.uppercase()
-            Text("$portfolioName · ${assignment.strategy.uppercase()} strategy", fontSize = 12.sp, color = Accent, fontWeight = FontWeight.SemiBold)
-            Text("$portfolioName DAY TRADER · LONG · 15m · ${assignment.dayTraderAgentId}", fontSize = 12.sp, color = Positive)
-            Text("$portfolioName SCALPER · SHORT · 1m · ${assignment.scalperAgentId}", fontSize = 12.sp, color = Negative)
-            Text(state.active + " · " + (state.price?.let { it.toBigDecimal().toPlainString() } ?: "price unavailable"), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            Text("Bitget USDT futures · " + state.chartStyle.interval + " candles", fontSize = 11.sp, color = Muted)
+            Text("USDT futures · ${state.chartStyle.interval} candles · ${assignment.strategy} strategy", fontSize = 11.sp, color = Muted)
             if (state.candles.isNotEmpty()) MarketSparkline(state.candles)
         }
 
-        Section("Margin and leverage") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Toggle("Isolated", state.marginMode == "isolated", Modifier.weight(1f)) { state.chooseMargin("isolated") }
-                Toggle("Cross", state.marginMode == "crossed", Modifier.weight(1f)) { state.chooseMargin("crossed") }
+        if (top == "Trade") {
+            Section("Open a position") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Toggle("Isolated", state.marginMode == "isolated", Modifier.weight(1f)) { state.chooseMargin("isolated") }
+                    Toggle("Cross", state.marginMode == "crossed", Modifier.weight(1f)) { state.chooseMargin("crossed") }
+                }
+                val range = state.range
+                if (range != null && range.max > range.min) {
+                    Text("Leverage ${state.leverage}x (${range.min}x to ${range.max}x)", fontSize = 13.sp, color = Color.White)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(1, 5, 10, 25, 50, 100).filter { it in range.min..range.max }.forEach { x ->
+                            Toggle("${x}x", state.leverage == x) { state.chooseLeverage(x); state.commitLeverage() }
+                        }
+                    }
+                    Slider(
+                        value = state.leverage.coerceIn(range.min, range.max).toFloat(),
+                        onValueChange = { state.chooseLeverage(it.roundToInt()) },
+                        onValueChangeFinished = { state.commitLeverage() },
+                        valueRange = range.min.toFloat()..range.max.toFloat()
+                    )
+                } else Text("Leverage ${state.leverage}x · Bitget range unavailable", fontSize = 13.sp, color = Muted)
+
+                Toggle(if (state.orderEntry) "Order entry unlocked · tap to lock" else "Unlock order entry", state.orderEntry, Modifier.fillMaxWidth()) {
+                    state.orderEntry = !state.orderEntry
+                }
+                if (state.orderEntry) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Toggle("Market", !state.limit, Modifier.weight(1f)) { state.limit = false }
+                        Toggle("Limit", state.limit, Modifier.weight(1f)) { state.limit = true }
+                    }
+                    if (state.limit) Field("Limit price", state.limitPrice) { state.limitPrice = it }
+                    Field("Quantity (base asset)", state.quantity) { state.quantity = it }
+                    Field("Take profit (optional)", state.takeProfit) { state.takeProfit = it }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Action(if (state.mode == DeskMode.LIVE) "Open long" else "Buy", Positive, !state.busy, Modifier.weight(1f)) { state.review(true) }
+                        Action(if (state.mode == DeskMode.LIVE) "Open short" else "Sell", Negative, !state.busy, Modifier.weight(1f)) { state.review(false) }
+                    }
+                    Text(
+                        if (state.mode == DeskMode.LIVE) "No stop loss is used. A trailing take profit arms only in profit; a losing position stays open until you close it or it is liquidated."
+                        else "Paper sell closes paper holdings; it cannot open a short.",
+                        fontSize = 11.sp, color = Muted
+                    )
+                }
             }
-            val range = state.range
-            if (range != null && range.max > range.min) {
-                Text("${state.leverage}x · ${state.active}: ${range.min}x to ${range.max}x", fontSize = 13.sp, color = Color.White)
-                Slider(
-                    value = state.leverage.coerceIn(range.min, range.max).toFloat(),
-                    onValueChange = { state.chooseLeverage(it.roundToInt()) },
-                    onValueChangeFinished = { state.commitLeverage() },
-                    valueRange = range.min.toFloat()..range.max.toFloat()
-                )
-            } else Text("${state.leverage}x · Bitget range unavailable", fontSize = 13.sp, color = Muted)
+        } else {
+            PhoneDirectSection(state)
         }
 
-        Section("Order entry") {
-            Toggle(if (state.orderEntry) "Order entry ENABLED · tap to lock" else "Enable order entry", state.orderEntry, Modifier.fillMaxWidth()) {
-                state.orderEntry = !state.orderEntry
-            }
-            if (state.orderEntry) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Toggle("Market", !state.limit, Modifier.weight(1f)) { state.limit = false }
-                    Toggle("Limit", state.limit, Modifier.weight(1f)) { state.limit = true }
-                }
-                Field("Quantity (base asset)", state.quantity) { state.quantity = it }
-                if (state.limit) Field("Limit price", state.limitPrice) { state.limitPrice = it }
-                Field("Take profit (optional)", state.takeProfit) { state.takeProfit = it }
-                Text("TPSL is automatic: a trailing stop that arms only in profit, beyond breakeven and all charges. No stop loss is used.", fontSize = 11.sp, color = Muted)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Action(if (state.mode == DeskMode.LIVE) "Buy / Long" else "Buy", Positive, !state.busy, Modifier.weight(1f)) { state.review(true) }
-                    Action(if (state.mode == DeskMode.LIVE) "Sell / Short" else "Sell", Negative, !state.busy, Modifier.weight(1f)) { state.review(false) }
-                }
-                Text(
-                    if (state.mode == DeskMode.LIVE) "Live orders open a position and are managed by TPSL once in profit. A losing position stays open until you close it in Bitget or it is liquidated."
-                    else "Paper sell closes paper holdings; it cannot open a short.",
-                    fontSize = 11.sp, color = Muted
-                )
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Bots", "Logs").forEach { name -> Toggle(name, panel == name) { panel = name } }
+            // Positions, pending orders and history are served by the Trade tabs, so open the real ones.
+            if (onOpenTab != null) listOf("Positions", "Orders").forEach { name ->
+                Toggle(name, false) { onOpenTab(name) }
             }
         }
-
-        PhoneDirectSection(state)
-
-        Section("Auto-trade agents") {
-            if (state.phoneEnabled) Text(
-                if (state.phoneAgents) "In LIVE mode the agents run on this phone: ON." else "In LIVE mode the agents run on this phone: OFF.",
-                fontSize = 12.sp, color = Accent, fontWeight = FontWeight.SemiBold
-            )
+        if (panel == "Bots") Section("Auto-trade agents") {
+            Text("Day trader · long · 15m · ${assignment.dayTraderAgentId}", fontSize = 12.sp, color = Positive)
+            Text("Scalper · short · 1m · ${assignment.scalperAgentId}", fontSize = 12.sp, color = Negative)
+            if (state.phoneEnabled) Text("Live agents on this phone: " + if (state.phoneAgents) "ON" else "OFF", fontSize = 12.sp, color = Accent)
             Text(state.agents?.text ?: state.agentError ?: "Loading agent status…", fontSize = 12.sp, color = Muted)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Action(if (state.agents?.enabled == true) "STOP AUTO TRADE" else "AUTO TRADE", if (state.agents?.enabled == true) Negative else Positive, !state.busy, Modifier.weight(1f)) { state.agentsAction(if (state.agents?.enabled == true) "stop" else "start") }
-                Action("Stop", Negative, !state.busy, Modifier.weight(1f)) { state.agentsAction("stop") }
+                Action("Run agents now", Accent, !state.busy, Modifier.weight(1f)) { state.agentsAction("run") }
+                Action("Stop agents", Negative, !state.busy, Modifier.weight(1f)) { state.agentsAction("stop") }
             }
-            Action("RUN NOW · trigger agents", Accent, !state.busy, Modifier.fillMaxWidth()) { state.agentsAction("run") }
+        } else Section("Activity log") {
+            Field("Filter activity", filter, keyboard = KeyboardType.Text) { filter = it }
+            val lines = state.log.filter { it.contains(filter, ignoreCase = true) }.take(50)
+            if (lines.isEmpty()) Text("No matching activity. Order results and agent updates appear here.", fontSize = 12.sp, color = Muted)
+            lines.forEach { Text(it, fontSize = 11.sp, color = Color.White) }
         }
 
         if (state.message.isNotBlank()) Text(state.message, fontSize = 13.sp, color = Accent)
