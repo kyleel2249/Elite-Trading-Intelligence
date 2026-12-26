@@ -5,6 +5,7 @@
  * Live orders require all Worker, account, exchange, audit and kill-switch gates.
  */
 import { internalRequest } from "../auth/internal.ts";
+import { demoPositions, demoState } from "../demo-simulator.ts";
 import { ensureInit } from "../portfolio/engine.ts";
 import { openStore } from "../portfolio/store.ts";
 import { bitgetCreds, getOpenOrders, getPositions } from "../bitget/api.ts";
@@ -204,7 +205,7 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
   const pendingEntryCount = activeOrders.filter((o: any) => o.side === "buy").length;
   let liveState: AutopilotLiveState = { positions: [], orders: [] };
   if (exchangeMode) {
-    if (demoMode) liveState = { positions: [], orders: [] }; // simulator state is enforced atomically by the Demo execution adapter
+    if (demoMode) liveState = { positions: (await demoPositions(env as any)).map((p) => ({ symbol: p.symbol, total: p.quantity, holdSide: p.direction })), orders: [] };
     else try { liveState = await (deps.loadBitgetState ?? loadBitgetState)(env, bitgetMarket); }
     catch (e) { return skippedResult(env, disabled, "bitget_account_state_unavailable:" + (e instanceof Error ? e.message : "unknown"), now); }
   }
@@ -237,7 +238,10 @@ export async function runAgentAutopilotCycle(env: AgentAutopilotEnv, app: App, n
         positionQuantity: account.positionQuantity, dailyPnlPct: account.dailyPnlPct,
         drawdownPct: account.drawdownPct, openRiskPct: account.openRiskPct,
       };
-      else if (demoMode) body.account = { equityUsd: 10000, availableUsd: 10000, positionQuantity: 0, dailyPnlPct: 0, drawdownPct: 0, openRiskPct: 0 };
+      else if (demoMode) {
+        const sim = (await demoState(env as any)).account;
+        body.account = { equityUsd: sim.equity, availableUsd: sim.available, positionQuantity: 0, dailyPnlPct: 0, drawdownPct: 0, openRiskPct: 0 };
+      }
       const headers = { "content-type": "application/json" };
       const paperExpectedAction = assignment.side;
       const accountPayload = body.account as Record<string, number> | undefined;

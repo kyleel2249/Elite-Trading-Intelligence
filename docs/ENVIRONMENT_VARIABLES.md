@@ -75,13 +75,13 @@ Set secrets with `wrangler secret put NAME` (never in `wrangler.jsonc`, the repo
 | `BITGET_API_KEY` | secret | Bitget API key. Read permission is sufficient for account snapshots; the separate live-order route requires trade permission. Keep withdrawal permission disabled. Also accepted: `BITGET_KEY` and `BITGET_ACCESS_KEY`. |
 | `BITGET_API_SECRET` | secret | Bitget API secret. Also accepted: `BITGET_SECRET_KEY` and `BITGET_SECRET`. |
 | `BITGET_API_PASSPHRASE` | secret | Bitget API passphrase. Also accepted: `BITGET_PASSPHRASE`. |
-
-
-
-
+| `BITGET_DEMO_TRADING` | config | Optional, default off. `true` routes the signed Bitget adapter to Bitget's own exchange-hosted Demo account. Not needed for the in-app Demo simulator. |
+| `ETI_BITGET_DEMO_ENABLED` | config | Enables the exchange-hosted Demo adapter. Only read when `BITGET_DEMO_TRADING=true`; needs `BITGET_DEMO_API_KEY`, `BITGET_DEMO_API_SECRET`, `BITGET_DEMO_API_PASSPHRASE`. |
+| `ETI_BITGET_DEMO_EGRESS_VERIFIED` | config | Set `true` after a signed Demo connectivity check succeeds. Only used by the exchange-hosted Demo adapter. |
+| `BITGET_DEMO_API_KEY` | secret | Exchange-hosted Demo key (optional). |
+| `BITGET_DEMO_API_SECRET` | secret | Exchange-hosted Demo secret (optional). |
+| `BITGET_DEMO_API_PASSPHRASE` | secret | Exchange-hosted Demo passphrase (optional). |
 | `ETI_BITGET_BACKFILL_DAYS` | config | First-sync look-back for Bitget fills (1-90, default 7). |
-
-
 | `ETI_PAPER_VENUE` | legacy | Legacy internal-paper venue selector. The active in-app Demo mode uses the credential-free futures simulator. |
 | `ETI_BITGET_LIVE_ENABLED` | config | `true` enables the separately authenticated Bitget live-order adapter. An authorised caller (agent, MFA administrator or API token), Bitget trade-enabled credentials, explicit order confirmation, kill-switch check, idempotency and notional/leverage limits remain required. |
 | `ETI_BITGET_EGRESS_VERIFIED` | config | Must be `true` before Bitget live orders are available. Keep unset until private Bitget API connectivity from the Cloudflare Worker is independently verified; public browser-direct market data does not satisfy this gate. |

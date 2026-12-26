@@ -4,6 +4,7 @@ import { oandaApi, oandaConfigured } from "../oanda.ts";
 import { KVPaperStore } from "../algo/paper.ts";
 import { openStore } from "../portfolio/store.ts";
 import { readRecords } from "./unknown.ts";
+import { demoState } from "../demo-simulator.ts";
 
 export interface Trade {
   ref: string; venue: string; symbol: string; side: "buy" | "sell" | null; entry: number | null; exit: number | null; qty: number | null;
@@ -79,6 +80,9 @@ export async function tradeHistory(env: any, mode: "live" | "demo", deps: { fetc
   } else {
     await Promise.all([
       ...(["internal_paper", "exchange_testnet"] as const).map((e) => guard(e === "internal_paper" ? "Paper" : "Testnet", async () => { const s = openStore(env, e); if (s) trades.push(...paperTrades((await s.ledger()).ledger, records, e === "internal_paper" ? "ETI Paper" : "Testnet")); })),
+      guard("Demo futures", async () => {
+        for (const t of (await demoState(env)).closed) trades.push({ ...t, venue: "Demo futures (simulated)", funding: null });
+      }),
       guard("Signal engine", async () => {
         for (const t of (kv ? (await new KVPaperStore(kv).load())?.closed ?? [] : []) as any[]) trades.push({ ref: t.id, venue: "Signal engine paper", symbol: t.symbol, side: t.direction ? (t.direction > 0 ? "buy" : "sell") : null, entry: num(t.entry), exit: num(t.exit), qty: num(t.qty), openedAt: t.openedAt, closedAt: t.closedAt,
           gross: num(t.pnl) !== null && num(t.fees) !== null ? t.pnl + t.fees : null, fees: num(t.fees), funding: null, net: num(t.pnl), agent: "Signal engine bot", strategy: t.engine, reason: t.reason ?? "Not recorded" });

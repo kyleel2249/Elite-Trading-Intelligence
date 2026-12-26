@@ -308,13 +308,19 @@ jobs:
               if(required.some(v=>!ids.includes(v))){console.error("Exchange registry missing adapters:",ids);process.exit(1);}
               console.log("All six spot/derivatives provider adapters are registered without public API credentials.");
             }catch(e){console.error("Invalid provider registry response:",e.message);process.exit(1);}});' || exit 1
-          # Bitget answers 403 to servers in its prohibited countries, so say where the gateway really is.
-          printf '%s' "$region_response" | node -e '
+          # The trace country is only a hint (Cloudflare egress often geolocates to the US). What matters is whether
+          # Bitget actually answers the signed account calls, so only a refusal fails the deployment.
+          connection_response="$(curl --silent --show-error --max-time 30 "$base/api/bitget/connection" || echo '{}')"
+          echo "Bitget account connection: $connection_response"
+          printf '%s' "$region_response" | CONNECTION="$connection_response" node -e '
             let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{
               const e=JSON.parse(s).gatewayEgress;console.log("Bitget gateway egress:",JSON.stringify(e));
-              if(e&&e.permitted===false){console.log("::error::The Bitget gateway runs in "+e.country+", which Bitget prohibits. Run the Bitget relay workflow and set ETI_MARKET_GATEWAY_URL (market-gateway/README.md).");process.exit(1);}
+              let c={};try{c=JSON.parse(process.env.CONNECTION)}catch{}
+              const blocked=String(c.problem||"").includes("geo_or_ip_blocked");
+              if(blocked){console.log("::error::Bitget refuses the gateway location ("+(e&&e.country)+"). Run the Bitget relay workflow and set ETI_MARKET_GATEWAY_URL (market-gateway/README.md).");process.exit(1);}
+              if(e&&e.permitted===false)console.log("::warning::The gateway egress geolocates to "+e.country+", a country Bitget prohibits. Bitget "+(c.ok===true?"currently accepts the signed calls":"did not confirm the connection")+"; a relay in a permitted country removes the risk (market-gateway/README.md).");
+              if(c.ok!==true)console.log("::warning::Bitget account connection is not confirmed: "+(c.problem||"no answer"));
             });' || failed=1
-          echo "Bitget account connection: $(curl --silent --show-error --max-time 30 "$base/api/bitget/connection" || echo unreachable)"
           for symbol in XAUUSDT GBPUSDUSDT EURUSDUSDT; do
             response="$(curl --silent --show-error --max-time 20 -w '__HTTP_CODE__%{http_code}' "$base/api/market/ticker?venue=bitget&market=futures&category=USDT-FUTURES&symbol=$symbol")" || { echo "::error::Could not contact Bitget futures ticker for $symbol"; failed=1; response='{}__HTTP_CODE__000'; }
             code="${response##*__HTTP_CODE__}"; body="${response%__HTTP_CODE__*}"

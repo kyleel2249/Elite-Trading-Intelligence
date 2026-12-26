@@ -19,6 +19,7 @@ import type { ExecutionEnv } from "../execution.ts";
 import { AGENT_ROSTER } from "./types.ts";
 import { isAllowedPortfolioSymbol, portfolioForSymbol, TRADING_PORTFOLIOS, TRADING_SYMBOLS, tradingAssignment, tradingAssignmentByAgentId } from "./portfolio-config.ts";
 import { agentRuntimeStatus } from "./health.ts";
+import { demoState } from "../demo-simulator.ts";
 import type { AccountState, Integrity, MarketInput, SuppliedData } from "./types.ts";
 import { analyze, toDecisionRecord } from "./orchestrator.ts";
 import type { AnalysisResult } from "./orchestrator.ts";
@@ -405,7 +406,7 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         const assignment = tradingAssignmentByAgentId(actorId);
         if (!assignment || assignment.role !== "day_trader") return reply({ error: "paper_role_not_enabled", message: "Internal paper execution is reserved for the three assigned long-only day traders; short-only scalpers require live Bitget futures." }, 403);
       }
-      const venueScope = !exReq.broker || exReq.broker === "eti_paper" ? "paper" : null;
+      const venueScope = !exReq.broker || exReq.broker === "eti_paper" || exReq.broker === "bitget_demo" ? "paper" : null;
       const sessionOk = !!venueScope && !!auth?.scopes.has(venueScope);
       const authed = privileged || !!auth?.open || sessionOk;
       if (isExec && !authed) return venueScope
@@ -442,6 +443,14 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
       }
       let account = parseAccount(body.account), accountNote: string | undefined;
       let exchangePositions: any[] = [];
+
+      if (exReq.broker === "bitget_demo") {
+        // The simulator is the source of truth for Demo balances and positions; no exchange account is read.
+        const sim = await demoState(env as any, async (s) => (s === symbol ? lastPrice : null));
+        exchangePositions = sim.positions.map((p) => ({ symbol: p.symbol, total: p.quantity, holdSide: p.direction }));
+        const held = sim.positions.find((p) => p.symbol === symbol);
+        account = { equityUsd: sim.account.equity, availableUsd: sim.account.available, positionQuantity: held ? (held.direction === "long" ? held.quantity : -held.quantity) : 0, dailyPnlPct: 0, drawdownPct: 0, openRiskPct: 0 };
+      }
 
       if (authed && exReq.broker === "bitget") {
         const selectedMarket = "usdt-futures" as BitgetMarket;
@@ -485,7 +494,8 @@ export function withAgents<E extends AgentsEnv>(base: App<E>, deps: AgentsDeps =
         const existingPosition = exchangePositions.some((p: any) => String(p.symbol ?? "").toUpperCase() === symbol && Number(p.total ?? p.size ?? 0) > 0);
         if (existingPosition || Math.abs(account?.positionQuantity ?? 0) > 0) return block(["futures_position_already_open"]);
         let openOrders: any[];
-        try { openOrders = await getBitgetOpenOrders(env as any, ticket.bitgetMarket as BitgetMarket); }
+        // Demo orders fill immediately, so it never has resting orders (and needs no exchange credentials).
+        try { openOrders = ticket.broker === "bitget_demo" ? [] : await getBitgetOpenOrders(env as any, ticket.bitgetMarket as BitgetMarket); }
         catch { return block(["bitget_open_orders_unavailable"]); }
         if (openOrders.some((o: any) => String(o.symbol ?? "").toUpperCase() === symbol && Number(o.leavesQty ?? o.qty ?? 0) > 0)) return block(["futures_order_already_open"]);
       }

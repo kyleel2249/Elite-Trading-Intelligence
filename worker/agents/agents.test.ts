@@ -248,3 +248,22 @@ test("routes: dashboard, roster, providers feed agents, auth, and structural vet
     assert.equal(brokerCalls, 0, "no broker call may occur when blocked (no account state supplied)");
   } finally { globalThis.fetch = realFetch; }
 });
+
+test("Demo execution needs no exchange credentials and contacts no broker", async () => {
+  const cs = candles(300, 0.002, 0.004);
+  const app = withAgents({ fetch: () => new Response("base") } as any, {
+    loadMarket: async () => market(cs), now: () => NOW,
+    loadProviders: async () => ({ supplied: {}, status: [] }), loadAccount: async () => ({}), loadFilters: async () => null,
+  });
+  const store = new Map<string, string>();
+  const env: any = { ETI_EXECUTION_TOKEN: "x".repeat(32), ETI_EXECUTION_LOG: { get: async (k: string) => store.get(k) ?? null, put: async (k: string, v: string) => { store.set(k, v); } } };
+  const realFetch = globalThis.fetch; let calls = 0; globalThis.fetch = (async () => { calls++; return new Response("{}"); }) as any;
+  try {
+    const body = JSON.stringify({ symbol: "XAUUSDT", interval: "15m", execution: { broker: "bitget_demo", bitgetMarket: "usdt-futures", clientOrderId: "demo-order-0001", riskConfirmed: true } });
+    const res = await app.fetch(new Request("https://e.test/api/agents/execute", { method: "POST", headers: { authorization: "Bearer " + env.ETI_EXECUTION_TOKEN }, body }), env);
+    const j: any = await res.json();
+    assert.ok([201, 409].includes(res.status), res.status + " " + JSON.stringify(j));
+    assert.ok(!JSON.stringify(j).includes("bitget_open_orders_unavailable"));
+    assert.equal(calls, 0);
+  } finally { globalThis.fetch = realFetch; }
+});

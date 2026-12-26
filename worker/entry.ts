@@ -1,4 +1,5 @@
 import { phonePlan } from "./phone/plan.ts";
+import { handleDemo, marketPrice, sweepDemoPositions } from "./demo-simulator.ts";
 import { agentSchedule } from "./agents/schedule.ts";
 /** Worker entrypoint: wraps main.ts with the trade desk (order entry + auto-trade control) without changing existing layers. */
 import main from "./main.ts";
@@ -102,6 +103,7 @@ export default {
   async fetch(request: Request, env: any): Promise<Response> {
     const url = new URL(request.url), path = url.pathname;
     if (path === "/api/autotrade") return autotrade(request, env);
+    if (path.startsWith("/api/demo/")) return handleDemo(request, full(env));
     if (path === "/api/agents/phone-plan") return phonePlan(request, full(env), env, (r, scoped) => main.fetch(r, scoped));
     if (path === "/api/trade-desk/notifications") return tradeNotifications(request, full(env));
     if (path === "/notifications.js") return asset(NOTIFY_JS, "application/javascript");
@@ -144,6 +146,8 @@ export default {
     if (event.cron === "* * * * *") ctx.waitUntil(collectAlerts(full(env)));
     // TPSL only: every live position gets its trailing profit stop, and stop-loss orders are removed.
     if (event.cron === "* * * * *") ctx.waitUntil(enforceLiveTpsl(full(env)).catch(() => undefined));
+    // Simulated stop and take-profit exits. Nothing here can reach an exchange.
+    if (event.cron === "* * * * *") ctx.waitUntil(sweepDemoPositions(full(env), marketPrice(full(env))).catch((e) => console.error("demo", e instanceof Error ? e.message : e)));
     if (event.cron === "* * * * *") ctx.waitUntil(sessionsTick(full(env)).catch((e) => console.error("session", e instanceof Error ? e.message : e)));
     const off = { ...env, ETI_AGENT_AUTOPILOT_ENABLED: "false" };
     let control = null;
