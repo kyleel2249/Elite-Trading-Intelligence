@@ -104,6 +104,7 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
     var limitPrice by mutableStateOf("")
     var takeProfit by mutableStateOf("")
     var message by mutableStateOf("")
+        private set
     /** Newest first. Kept on the state holder so it survives switching tabs. */
     val log = mutableStateListOf<String>()
     fun record(line: String?) {
@@ -112,7 +113,6 @@ class TradeDeskState(context: Context, private val scope: CoroutineScope, privat
         log.add(0, "$stamp  $line")
         if (log.size > 200) log.removeAt(log.lastIndex)
     }
-        private set
     var busy by mutableStateOf(false)
         private set
     var price by mutableStateOf<Double?>(null)
