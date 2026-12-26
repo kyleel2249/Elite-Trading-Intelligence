@@ -100,8 +100,12 @@ fun SpecialistSquadSection() {
             while (isActive) {
                 suspend fun bars(s: String, interval: String) = runCatching { api.candles(s, interval).closedBars() }.getOrDefault(emptyList())
                 val own = bars(symbol, "15m")
-                val peers = TradeRules.PORTFOLIO_SYMBOLS.filter { it != symbol }.associateWith { bars(it, "15m") }
-                readings = SpecialistSquad.read(own, bars(symbol, "1H"), peers, runCatching { api.quote(symbol) }.getOrNull())
+                val spot = runCatching { api.spot() }
+                readings = SpecialistSquad.read(
+                    own, bars(symbol, "1H"), runCatching { api.quote(symbol) }.getOrNull(), symbol,
+                    spot.getOrNull()?.first.orEmpty(), System.currentTimeMillis(),
+                    spot.getOrNull()?.second ?: spot.exceptionOrNull()?.message
+                )
                 status = if (own.isEmpty()) "Market data unavailable. Retrying in 30 seconds." else "15m closed candles, refreshed every 30 seconds"
                 delay(30_000)
             }

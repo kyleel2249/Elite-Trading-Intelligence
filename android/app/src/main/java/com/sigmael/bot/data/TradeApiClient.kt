@@ -154,6 +154,22 @@ class TradeApiClient(baseUrl: String = BuildConfig.WEB_APP_URL) {
             .takeIf { it.close.isFinite() && it.high.isFinite() && it.low.isFinite() }
     }.sortedBy { it.openedAt }
 
+    /** Twelve Data spot candles for all three portfolios, served by the Worker, plus any per-symbol errors. */
+    suspend fun spot(): Pair<Map<String, List<com.sigmael.bot.domain.Bar>>, String?> = io("Network unavailable.") {
+        val reply = request("/api/analysts/spot")
+        if (!reply.ok) throw TradeException(reply.error())
+        val json = reply.json
+        val rows = json.optJSONObject("bars") ?: JSONObject()
+        val bars = rows.keys().asSequence().associateWith { symbol ->
+            val list = rows.getJSONArray(symbol)
+            (0 until list.length()).map { list.getJSONArray(it) }.map {
+                com.sigmael.bot.domain.Bar(it.getLong(0), it.getDouble(1), it.getDouble(2), it.getDouble(3), it.getDouble(4), 0.0)
+            }
+        }
+        val errors = json.optJSONObject("errors")
+        bars to errors?.keys()?.asSequence()?.joinToString("; ") { "$it: ${errors.optString(it)}" }?.ifBlank { null }
+    }
+
     /** Best bid and ask with their sizes, from Bitget's public ticker. */
     suspend fun quote(symbol: String): com.sigmael.bot.domain.Quote? = io("Network unavailable.") {
         bitget("ticker?productType=usdt-futures&symbol=$symbol").optJSONObject(0)?.let {

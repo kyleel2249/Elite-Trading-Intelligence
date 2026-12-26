@@ -11,8 +11,15 @@ data class Quote(val bid: Double, val ask: Double, val bidSize: Double, val askS
 data class Reading(val name: String, val role: String, val lean: Lean, val note: String)
 
 object SpecialistSquad {
-    /** Pass closed bars only, oldest first. [peers] are closed bars of the other portfolios. */
-    fun read(bars: List<Bar>, hourly: List<Bar>, peers: Map<String, List<Bar>>, quote: Quote?): List<Reading> {
+    /** Pass Bitget closed bars, oldest first. [spot] is Twelve Data 15m candles by portfolio symbol. */
+    fun read(
+        bars: List<Bar>, hourly: List<Bar>, quote: Quote?,
+        symbol: String = "", spot: Map<String, List<Bar>> = emptyMap(), now: Long = 0L, spotError: String? = null
+    ): List<Reading> {
+        // A candle that opened in the last 15 minutes is still forming; data older than an hour is stale.
+        val closed = spot.mapValues { entry -> entry.value.filter { it.openedAt + 900_000L <= now } }
+        val fresh = closed.filterValues { it.size >= 30 && now - it.last().openedAt <= 3_600_000L }
+        val spotMissing = spotError ?: "Twelve Data candles are stale or unavailable (FX is closed at weekends)"
         fun of(name: String, role: String, need: Boolean, result: () -> Pair<Lean, String>): Reading {
             val (lean, note) = if (need) result() else Lean.NO_DATA to "Not enough market data yet"
             return Reading(name, role, lean, note)
@@ -121,7 +128,12 @@ object SpecialistSquad {
                 val fading = abs(now) < abs(then) / 2
                 side(fading && then < 0, fading && then > 0) to (if (fading) "Last move is fading" else "Momentum still intact")
             },
-            of("Oracle", "Economic calendar risk", false) { Lean.NO_DATA to "" }.copy(note = "No calendar feed is connected"),
+            of("Oracle", "Event shock watch, Twelve Data", symbol in fresh) {
+                val own = fresh.getValue(symbol)
+                val usual = atr(own.dropLast(2))
+                val ratio = if (usual > 0) own.takeLast(2).maxOf { it.high - it.low } / usual else 0.0
+                (if (ratio > 2.5) Lean.VETO else Lean.NEUTRAL) to "Spot range %.1fx usual. Not a news calendar".format(ratio)
+            }.let { if (it.lean == Lean.NO_DATA) it.copy(note = spotMissing) else it },
             of("Titan", "Market regime", ok) {
                 val v = closes.takeLast(21)
                 val path = v.zipWithNext { a, b -> abs(b - a) }.sum()
@@ -133,13 +145,15 @@ object SpecialistSquad {
                 val ratio = if (usual > 0) (bars.last().high - bars.last().low) / usual else 0.0
                 (if (ratio > 3) Lean.VETO else Lean.NEUTRAL) to "Last bar %.1fx the usual range".format(ratio)
             },
-            of("Meridian", "Portfolio correlation", ok && peers.values.any { it.size >= 30 }) {
-                val own = returns(bars)
-                val text = peers.filterValues { it.size >= 30 }.entries.joinToString(", ") {
-                    "${it.key} %.2f".format(correlation(own, returns(it.value)))
+            of("Meridian", "Portfolio correlation, Twelve Data", symbol in fresh && fresh.size > 1) {
+                val own = fresh.getValue(symbol).associateBy { it.openedAt }
+                val text = fresh.filterKeys { it != symbol }.entries.joinToString(", ") { (other, list) ->
+                    val shared = list.filter { it.openedAt in own }
+                    if (shared.size < 30) "$other not enough overlap"
+                    else "$other %.2f".format(correlation(returns(shared.map { own.getValue(it.openedAt) }), returns(shared)))
                 }
                 Lean.NEUTRAL to text
-            }
+            }.let { if (it.lean == Lean.NO_DATA) it.copy(note = spotMissing) else it }
         )
     }
 }

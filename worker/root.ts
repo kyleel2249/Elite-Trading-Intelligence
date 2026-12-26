@@ -1,5 +1,6 @@
 /** Outermost Worker layer: routes signed Bitget traffic through the gateway and reports whether the connection works. */
 import entry from "./entry.ts";
+import { spotCandles } from "./analysis/spot.ts";
 import { verifyBitgetConnectivity, bitgetCreds } from "./bitget/api.ts";
 import { installBitgetEgress } from "./bitget/private-egress.ts";
 import { withDefaultVars } from "./config/defaults.ts";
@@ -39,6 +40,11 @@ export default {
     if (path === "/api/bitget/connection") {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
       return json(await bitgetConnection(withDefaultVars(env)));
+    }
+    // Read-only market data for the Oracle and Meridian analysts.
+    if (path === "/api/analysts/spot" && request.method === "GET") {
+      try { return Response.json(await spotCandles(env.TWELVEDATA_API_KEY), { headers: { "cache-control": "no-store" } }); }
+      catch (error) { return Response.json({ error: (error as Error).message }, { status: 503 }); }
     }
     const response = await entry.fetch(request, env);
     // The trade page and the phone both list liveBlockers, so a broken connection shows on each.
