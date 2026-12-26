@@ -1,0 +1,33 @@
+name: Android pull request verification
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "android/**"
+      - ".github/workflows/android-verify.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - name: Test and compile the app
+        working-directory: android
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! gradle --no-daemon :core:trading:test :app:testDebugUnitTest :app:assembleDebug 2>&1 | tee build.log; then
+            { grep -E '^e: |FAILED$|error:' build.log || grep -A8 'What went wrong' build.log; } | head -9 | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi

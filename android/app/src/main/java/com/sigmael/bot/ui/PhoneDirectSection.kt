@@ -100,47 +100,61 @@ fun PhoneDirectSection(state: TradeDeskState) {
         dismissButton = { TextButton(onClick = { confirmClose = false }) { Text("Cancel") } }
     )
 
-    if (editing) {
-        var key by remember { mutableStateOf("") }
-        var secret by remember { mutableStateOf("") }
-        var passphrase by remember { mutableStateOf("") }
-        var notional by remember { mutableStateOf("%.0f".format(java.util.Locale.US, phone.maxNotional)) }
-        var daily by remember { mutableStateOf(phone.maxDailyOrders.toString()) }
-        AlertDialog(
-            onDismissRequest = { editing = false },
-            title = { Text("Bitget keys and limits") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Use a key with futures trading only. Leave withdrawal and transfer OFF." + if (phone.hasKeys) " Leave the three key fields empty to keep the saved key." else "", fontSize = 12.sp)
-                    Secret("API key", key) { key = it }
-                    Secret("API secret", secret) { secret = it }
-                    Secret("Passphrase", passphrase) { passphrase = it }
-                    OutlinedTextField(notional, { notional = it }, label = { Text("Max USDT per order") }, singleLine = true)
-                    OutlinedTextField(daily, { daily = it }, label = { Text("Max agent orders per day") }, singleLine = true)
-                    if (phone.hasKeys) TextButton(onClick = { phone.forgetKeys(); positions = emptyList(); editing = false; state.refreshPhone(); note = "Keys removed from this phone." }) { Text("Remove keys") }
+    if (editing) BitgetKeysDialog(
+        state,
+        onClose = { editing = false },
+        onRemoved = { positions = emptyList(); editing = false; note = "Keys removed from this phone." },
+        onSaved = { editing = false; run { phone.test() } },
+        onInvalid = { note = "Fill in all three key fields and positive limits." }
+    )
+}
+
+/** The phone's encrypted Bitget key vault and order limits. */
+@Composable
+fun BitgetKeysDialog(state: TradeDeskState, onClose: () -> Unit, onRemoved: () -> Unit, onSaved: () -> Unit, onInvalid: () -> Unit = {}) {
+    val phone = state.phone
+    var key by remember { mutableStateOf("") }
+    var secret by remember { mutableStateOf("") }
+    var passphrase by remember { mutableStateOf("") }
+    var notional by remember { mutableStateOf("%.0f".format(java.util.Locale.US, phone.maxNotional)) }
+    var daily by remember { mutableStateOf(phone.maxDailyOrders.toString()) }
+    var problem by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Bitget keys and limits") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Use a key with futures trading only. Leave withdrawal and transfer OFF." + if (phone.hasKeys) " Leave the three key fields empty to keep the saved key." else "", fontSize = 12.sp)
+                Secret("API key", key) { key = it }
+                Secret("API secret", secret) { secret = it }
+                Secret("Passphrase", passphrase) { passphrase = it }
+                OutlinedTextField(notional, { notional = it }, label = { Text("Max USDT per order") }, singleLine = true)
+                OutlinedTextField(daily, { daily = it }, label = { Text("Max agent orders per day") }, singleLine = true)
+                if (problem.isNotBlank()) Text(problem, fontSize = 12.sp, color = Negative)
+                if (phone.hasKeys) TextButton(onClick = { phone.forgetKeys(); state.refreshPhone(); onRemoved() }) { Text("Remove keys") }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val keys = BitgetKeys(key.trim(), secret.trim(), passphrase.trim())
+                val cap = notional.toFloatOrNull()?.takeIf { it.isFinite() && it > 0 }
+                val count = daily.toIntOrNull()?.takeIf { it > 0 }
+                val replacing = key.isNotBlank() || secret.isNotBlank() || passphrase.isNotBlank() || !phone.hasKeys
+                if (cap == null || count == null || (replacing && !keys.complete)) {
+                    problem = "Fill in all three key fields and positive limits."
+                    onInvalid()
+                } else {
+                    phone.maxNotional = cap
+                    phone.maxDailyOrders = count
+                    if (replacing) phone.saveKeys(keys)
+                    phone.enabled = true
+                    state.refreshPhone()
+                    onSaved()
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val keys = BitgetKeys(key.trim(), secret.trim(), passphrase.trim())
-                    val cap = notional.toFloatOrNull()?.takeIf { it.isFinite() && it > 0 }
-                    val count = daily.toIntOrNull()?.takeIf { it > 0 }
-                    val replacing = key.isNotBlank() || secret.isNotBlank() || passphrase.isNotBlank() || !phone.hasKeys
-                    if (cap == null || count == null || (replacing && !keys.complete)) note = "Fill in all three key fields and positive limits."
-                    else {
-                        phone.maxNotional = cap
-                        phone.maxDailyOrders = count
-                        if (replacing) phone.saveKeys(keys)
-                        phone.enabled = true
-                        editing = false
-                        state.refreshPhone()
-                        run { phone.test() }
-                    }
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } }
-        )
-    }
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } }
+    )
 }
 
 @Composable
