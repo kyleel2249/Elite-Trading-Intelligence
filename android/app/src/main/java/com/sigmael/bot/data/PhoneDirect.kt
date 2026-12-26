@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.sigmael.bot.domain.AccountOverview
 import com.sigmael.bot.domain.BitgetDirect
 import com.sigmael.bot.domain.BitgetDirectException
 import com.sigmael.bot.domain.BitgetKeys
@@ -103,6 +104,9 @@ class PhoneDirect(context: Context) {
     }
 
     suspend fun positions(): List<DirectPosition> = io { it.positions() }
+
+    /** Balances, holdings, open and closed positions for the Assets page. Read-only. */
+    suspend fun overview(): AccountOverview = io { it.overview() }
 
     private fun protect(api: BitgetDirect): String =
         runCatching { api.enforceTpsl().joinToString("\n") }.getOrElse { "TPSL check failed: ${it.message}" }

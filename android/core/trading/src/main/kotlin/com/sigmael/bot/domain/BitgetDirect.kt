@@ -79,7 +79,7 @@ data class DirectOrder(
     val leverage: Int, val marginMode: String, val clientOid: String
 )
 
-data class DirectPosition(val symbol: String, val long: Boolean, val size: Double, val entry: Double, val mark: Double, val pnl: Double, val hedge: Boolean, val marginCoin: String, val marginMode: String = "crossed")
+data class DirectPosition(val symbol: String, val long: Boolean, val size: Double, val entry: Double, val mark: Double, val pnl: Double, val hedge: Boolean, val marginCoin: String, val marginMode: String = "crossed", val liquidationPrice: Double? = null)
 
 /** The Worker's TPSL rules (trailing profit stop only), with its default callback, cost and minimum profit. */
 object Tpsl {
@@ -216,8 +216,56 @@ class BitgetDirect(
         if (size <= 0) null else DirectPosition(
             p.optString("symbol"), !p.optString("holdSide").equals("short", true), size,
             p.optString("openPriceAvg").toDoubleOrNull() ?: 0.0, p.optString("markPrice").toDoubleOrNull() ?: 0.0,
-            p.optString("unrealizedPL").toDoubleOrNull() ?: 0.0, p.optString("posMode") == "hedge_mode", p.optString("marginCoin", "USDT"), p.optString("marginMode", "crossed")
+            p.optString("unrealizedPL").toDoubleOrNull() ?: 0.0, p.optString("posMode") == "hedge_mode", p.optString("marginCoin", "USDT"), p.optString("marginMode", "crossed"),
+            p.optString("liquidationPrice", p.optString("liqPrice")).toDoubleOrNull()?.takeIf { it > 0 }
         )
+    }
+
+    /** Everything the Assets page shows. Read-only: each section fails on its own with Bitget's reason. */
+    fun overview(): AccountOverview {
+        fun <T> section(read: () -> T): Section<T> = try {
+            Section(read(), null)
+        } catch (e: BitgetDirectException) {
+            Section(null, e.message)
+        } catch (e: IOException) {
+            Section(null, "Network unavailable.")
+        }
+        return AccountOverview(
+            section { AccountParsers.futures(assets()) },
+            section { spotHoldings() },
+            section { fundingHoldings() },
+            section { AccountParsers.holdings(rows(signed("GET", "/api/v2/earn/account/assets"))) },
+            section { positions() },
+            section { closedPositions() }
+        )
+    }
+
+    private fun spotHoldings(): List<CoinHolding> {
+        if (!uta) return AccountParsers.holdings(rows(signed("GET", "/api/v2/spot/account/assets")))
+        val data = signed("GET", "/api/v3/account/assets") as? JSONObject
+        return AccountParsers.holdings(data?.optJSONArray("assets"))
+    }
+
+    /** Coins held outside the trading account. A Classic account has no separate funding read here. */
+    private fun fundingHoldings(): List<CoinHolding> =
+        if (!uta) emptyList() else AccountParsers.holdings(rows(signed("GET", "/api/v3/account/funding-assets")))
+
+    /** Positions closed in the last 30 days, newest first, following Bitget's cursor for up to five pages. */
+    fun closedPositions(): List<ClosedPosition> {
+        val all = JSONArray()
+        var cursor = ""
+        for (page in 0 until 5) {
+            val next = if (cursor.isEmpty()) "" else (if (uta) "&cursor=" else "&idLessThan=") + cursor
+            val data = signed(
+                "GET", if (uta) "/api/v3/position/history-position" else "/api/v2/mix/position/history-position",
+                (if (uta) "category=$PRODUCT" else "productType=$PRODUCT") + "&limit=100" + next
+            ) as? JSONObject ?: break
+            val list = data.optJSONArray("list") ?: break
+            for (i in 0 until list.length()) all.put(list.get(i))
+            cursor = data.optString("cursor", data.optString("endId"))
+            if (list.length() < 100 || cursor.isBlank() || cursor == "null") break
+        }
+        return AccountParsers.closed(all)
     }
 
     private fun publicRow(path: String): JSONObject {

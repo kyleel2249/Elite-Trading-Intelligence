@@ -70,6 +70,8 @@ import com.sigmael.bot.domain.WalkForwardEngine
 import com.sigmael.bot.domain.ResearchRiskAnalytics
 import com.sigmael.bot.domain.TechnicalSignalEngine
 import com.sigmael.bot.ui.AlertsState
+import com.sigmael.bot.ui.AssetsScreen
+import com.sigmael.bot.ui.IntelScreen
 import com.sigmael.bot.ui.BottomBar
 import com.sigmael.bot.ui.NavButton
 import com.sigmael.bot.ui.PhoneDirectSection
@@ -219,13 +221,22 @@ private fun SigmaelApp() {
                     }
                     Destination.AGENTS -> ScrollPage(page) { AgentsScreen(connection, dashboard) }
                     Destination.ASSETS -> Column(page) {
-                        Sections(listOf("Paper wallet", "On-chain", "Phone"), assetsPage) { assetsPage = it }
-                        if (assetsPage == 2) ScrollPage(Modifier.fillMaxWidth().weight(1f)) { PhoneDirectSection(tradeDesk) }
-                        else WebPage(Modifier.fillMaxWidth().weight(1f), if (assetsPage == 1) "/wallet/chain" else "/wallet")
+                        Sections(listOf("Assets", "Paper wallet", "On-chain", "Phone"), assetsPage) { assetsPage = it }
+                        when (assetsPage) {
+                            0 -> AssetsScreen(tradeDesk, updateLabel, onUpdate = { startUpdate() }, onOpenTrade = { symbol ->
+                                tradeDesk.select(symbol)
+                                tradeTab = TradeTab.POSITIONS
+                                newOrder = false
+                                selected = Destination.TRADE
+                            }, modifier = Modifier.fillMaxWidth().weight(1f))
+                            3 -> ScrollPage(Modifier.fillMaxWidth().weight(1f)) { PhoneDirectSection(tradeDesk) }
+                            else -> WebPage(Modifier.fillMaxWidth().weight(1f), if (assetsPage == 2) "/wallet/chain" else "/wallet")
+                        }
                     }
                     Destination.INTEL -> Column(page) {
-                        Sections(listOf("Intelligence", "Session PDFs"), intelPage) { intelPage = it }
-                        WebPage(Modifier.fillMaxWidth().weight(1f), if (intelPage == 1) "/trade-reports" else "/trade-intelligence")
+                        Sections(listOf("Institutional", "Intelligence", "Session PDFs"), intelPage) { intelPage = it }
+                        if (intelPage == 0) IntelScreen(tradeDesk, Modifier.fillMaxWidth().weight(1f))
+                        else WebPage(Modifier.fillMaxWidth().weight(1f), if (intelPage == 2) "/trade-reports" else "/trade-intelligence")
                     }
                     Destination.DESK -> Column(page) {
                         Sections(listOf("Order desk", "Research", "Command"), deskPage) { deskPage = it }
