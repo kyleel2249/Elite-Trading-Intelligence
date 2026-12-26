@@ -77,7 +77,17 @@ class PhoneDirect(context: Context) {
         prefs.edit().remove("keys").putBoolean("enabled", false).putBoolean("agentsOn", false).putBoolean("watching", false).apply()
     }
 
-    private fun client(): BitgetDirect {
+    /** The saved keys, or null when there are none. Throws when they exist but cannot be read. */
+    fun savedKeys(): BitgetKeys? = if (hasKeys) readKeys() else null
+
+    /** Fingerprint of the keys last copied between this store and the API vault. */
+    var mirrored: String?
+        get() = prefs.getString("mirrored", null)
+        set(value) = prefs.edit().putString("mirrored", value).apply()
+
+    private fun client(): BitgetDirect = BitgetDirect(readKeys())
+
+    private fun readKeys(): BitgetKeys {
         val stored = prefs.getString("keys", null) ?: throw TradeException("Add your Bitget API keys first.")
         val keys = runCatching {
             val bytes = Base64.decode(stored, Base64.NO_WRAP)
@@ -85,7 +95,7 @@ class PhoneDirect(context: Context) {
             val json = JSONObject(String(cipher.doFinal(bytes, 12, bytes.size - 12)))
             BitgetKeys(json.getString("k"), json.getString("s"), json.getString("p"))
         }.getOrElse { throw TradeException("Saved keys cannot be read. Enter them again.") }
-        return BitgetDirect(keys)
+        return keys
     }
 
     private suspend fun <T> io(block: (BitgetDirect) -> T): T = withContext(Dispatchers.IO) {

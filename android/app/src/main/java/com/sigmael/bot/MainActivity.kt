@@ -71,6 +71,10 @@ import com.sigmael.bot.domain.ResearchRiskAnalytics
 import com.sigmael.bot.domain.TechnicalSignalEngine
 import com.sigmael.bot.ui.AlertsState
 import com.sigmael.bot.ui.AssetsScreen
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import com.sigmael.bot.ui.SigmaAssetsPage
+import com.sigmael.bot.ui.SigmaAgentsPage
 import com.sigmael.bot.ui.IntelScreen
 import com.sigmael.bot.ui.BottomBar
 import com.sigmael.bot.ui.NavButton
@@ -107,6 +111,7 @@ class MainActivity : ComponentActivity() {
         }
         window.statusBarColor = android.graphics.Color.rgb(7, 17, 31)
         window.navigationBarColor = android.graphics.Color.rgb(7, 17, 31)
+        com.scalper.bot.AppGraph.init(applicationContext)
         setContent { SigmaelApp() }
     }
 }
@@ -184,6 +189,12 @@ private fun SigmaelApp() {
     var newOrder by rememberSaveable { mutableStateOf(true) }
     var intelPage by rememberSaveable { mutableStateOf(0) }
     var assetsPage by rememberSaveable { mutableStateOf(0) }
+    var agentsPage by rememberSaveable { mutableStateOf(0) }
+    var vaultEdits by remember { mutableStateOf(0) }
+    LaunchedEffect(selected, assetsPage, tradeTab, vaultEdits) {
+        val changed = withContext(Dispatchers.IO) { runCatching { syncBitgetKeys(tradeDesk.phone) }.getOrDefault(false) }
+        if (changed) tradeDesk.refreshPhone()
+    }
     var deskPage by rememberSaveable { mutableStateOf(0) }
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     BackHandler(enabled = selected != Destination.MARKET) { selected = Destination.MARKET }
@@ -219,18 +230,21 @@ private fun SigmaelApp() {
                             }
                         }
                     }
-                    Destination.AGENTS -> ScrollPage(page) { AgentsScreen(connection, dashboard) }
+                    Destination.AGENTS -> Column(page) {
+                        Sections(listOf("Agents", "Sigmael agents"), agentsPage) { agentsPage = it }
+                        if (agentsPage == 0) SigmaAgentsPage(Modifier.fillMaxWidth().weight(1f))
+                        else ScrollPage(Modifier.fillMaxWidth().weight(1f)) { AgentsScreen(connection, dashboard) }
+                    }
                     Destination.ASSETS -> Column(page) {
-                        Sections(listOf("Assets", "Paper wallet", "On-chain", "Phone"), assetsPage) { assetsPage = it }
+                        Sections(listOf("Assets", "Holdings", "Paper wallet", "On-chain", "Phone"), assetsPage) { assetsPage = it }
                         when (assetsPage) {
-                            0 -> AssetsScreen(tradeDesk, updateLabel, onUpdate = { startUpdate() }, onOpenTrade = { symbol ->
-                                tradeDesk.select(symbol)
-                                tradeTab = TradeTab.POSITIONS
-                                newOrder = false
-                                selected = Destination.TRADE
-                            }, modifier = Modifier.fillMaxWidth().weight(1f))
-                            3 -> ScrollPage(Modifier.fillMaxWidth().weight(1f)) { PhoneDirectSection(tradeDesk) }
-                            else -> WebPage(Modifier.fillMaxWidth().weight(1f), if (assetsPage == 2) "/wallet/chain" else "/wallet")
+                            0, 1 -> {
+                                val openTrade = { tradeTab = TradeTab.POSITIONS; newOrder = false; selected = Destination.TRADE }
+                                if (assetsPage == 0) SigmaAssetsPage(updateLabel, onUpdate = { startUpdate() }, onOpenTrade = openTrade, onVaultClosed = { vaultEdits++ }, modifier = Modifier.fillMaxWidth().weight(1f))
+                                else AssetsScreen(tradeDesk, updateLabel, onUpdate = { startUpdate() }, onOpenTrade = { symbol -> tradeDesk.select(symbol); openTrade() }, modifier = Modifier.fillMaxWidth().weight(1f))
+                            }
+                            4 -> ScrollPage(Modifier.fillMaxWidth().weight(1f)) { PhoneDirectSection(tradeDesk) }
+                            else -> WebPage(Modifier.fillMaxWidth().weight(1f), if (assetsPage == 3) "/wallet/chain" else "/wallet")
                         }
                     }
                     Destination.INTEL -> Column(page) {

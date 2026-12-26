@@ -37,7 +37,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          if ! gradle --no-daemon clean :core:trading:test :app:testDebugUnitTest :app:assembleDebug -PsigmaelVersionCode=${{ github.run_number }} -PsigmaelVersionName=1.2.${{ github.run_number }} 2>&1 | tee build.log; then
+          if ! gradle --no-daemon clean :core:trading:test :app:testDebugUnitTest :sigmafx:testDebugUnitTest :app:assembleDebug -PsigmaelVersionCode=${{ github.run_number }} -PsigmaelVersionName=1.2.${{ github.run_number }} 2>&1 | tee build.log; then
             # Surface compiler and test errors on the run page.
             { grep -E '^e: |FAILED$|error:' build.log || grep -A8 'What went wrong' build.log; } | head -9 | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
