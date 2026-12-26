@@ -4,13 +4,28 @@
  * The price is read by the Worker: a caller's referencePrice is never trusted for sizing.
  */
 import { getMarketData, type Ticker } from "./market.ts";
+import { acquireLock, type LockDB } from "./execution-lock.ts";
 
 export interface PublicLimitEnv {
   ETI_PUBLIC_MAX_NOTIONAL_USDT?: string; ETI_PUBLIC_MAX_LEVERAGE?: string; ETI_PUBLIC_MAX_LIVE_ORDERS_PER_DAY?: string;
   ETI_EXECUTION_LOG?: any;
+  ETI_PORTFOLIO_DB?: any;
 }
 export type PriceOf = (symbol: string) => Promise<number | null>;
 export type PublicCheck = { ok: true; body: any } | { ok: false; status: number; error: string; message: string };
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Claims one of the day's order slots in D1. A single INSERT decides the winner, so parallel requests cannot exceed
+ * the cap the way a KV read-then-write counter can.
+ */
+async function claimSlot(db: LockDB, day: string, from: number, perDay: number, now: number): Promise<boolean> {
+  for (let slot = from; slot < perDay; slot++) {
+    if (await acquireLock(db, `public-live:${day}:${slot}`, 2 * DAY_MS, now)) return true;
+  }
+  return false;
+}
 
 const positive = (v: unknown, fallback: number) => { const n = Number(v ?? fallback); return Number.isFinite(n) && n >= 0 ? n : fallback; };
 
@@ -32,9 +47,10 @@ export async function checkPublicLiveOrder(env: PublicLimitEnv, body: any, now: 
   const perDay = positive(env.ETI_PUBLIC_MAX_LIVE_ORDERS_PER_DAY, 20);
   const kv = env.ETI_EXECUTION_LOG;
   if (!kv) return refuse(503, "audit_log_not_configured", "Live orders need the audit log.");
-  const key = "public:live:" + new Date(now).toISOString().slice(0, 10);
+  const day = new Date(now).toISOString().slice(0, 10), key = "public:live:" + day;
   const used = Number(await kv.get(key)) || 0;
-  if (used >= perDay) return refuse(429, "public_daily_limit", `The public limit of ${perDay} live orders a day has been reached.`);
+  const limitReached = () => refuse(429, "public_daily_limit", `The public limit of ${perDay} live orders a day has been reached.`);
+  if (used >= perDay) return limitReached();
 
   let next = body;
   if (body?.broker === "bitget") {
@@ -48,6 +64,12 @@ export async function checkPublicLiveOrder(env: PublicLimitEnv, body: any, now: 
     const maxNotional = positive(env.ETI_PUBLIC_MAX_NOTIONAL_USDT, 100);
     if (!(notional > 0) || notional > maxNotional) return refuse(400, "public_notional_limit", `Public live orders are limited to ${maxNotional} USDT each.`);
     next = { ...body, referencePrice: price, referencePriceTimestamp: now };
+  }
+  const db = env.ETI_PORTFOLIO_DB;
+  if (db && typeof db.prepare === "function") {
+    try {
+      if (!(await claimSlot(db, day, used, Math.floor(perDay), now))) return limitReached();
+    } catch { return refuse(503, "order_limit_unavailable", "The daily order limit could not be checked, so no order was sent."); }
   }
   await kv.put(key, String(used + 1), { expirationTtl: 172800 });
   return { ok: true, body: next };

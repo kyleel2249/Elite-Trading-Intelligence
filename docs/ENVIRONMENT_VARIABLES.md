@@ -243,4 +243,4 @@ TPSL is the only stop. It arms only in profit, past breakeven plus charges. No s
 
 ## Specialist analysts
 
-- `TWELVEDATA_API_KEY` (secret, private): Twelve Data key for the Oracle and Meridian analysts, served by `GET /api/analysts/spot`. Set with `npx wrangler secret put TWELVEDATA_API_KEY`. Without it both analysts show no data.
+- `TWELVEDATA_API_KEY` (secret, private): Twelve Data key for the Oracle and Meridian analysts, served by `GET /api/analysts/spot`. Set with `npx wrangler secret put TWELVEDATA_API_KEY`. The deploy workflow also accepts the GitHub secret name `TWELVE_DATA_API`. Without it both analysts show no data.

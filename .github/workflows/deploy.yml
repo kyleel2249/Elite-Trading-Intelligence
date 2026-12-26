@@ -137,7 +137,7 @@ jobs:
         env:
           OANDA_API_TOKEN: ${{ secrets.OANDA_API_TOKEN }}
           OANDA_ACCOUNT_ID: ${{ secrets.OANDA_ACCOUNT_ID }}
-          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
+          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY || secrets.TWELVE_DATA_API }}
         run: |
           set -euo pipefail
           if grep -q '"OANDA_LIVE_ENABLED": "true"' worker/config/defaults.ts; then
@@ -203,7 +203,7 @@ jobs:
           BYBIT_API_SECRET: ${{ secrets.BYBIT_API_SECRET || secrets.BYBIT_API_SECRET_KEY }}
           OANDA_API_TOKEN: ${{ secrets.OANDA_API_TOKEN }}
           OANDA_ACCOUNT_ID: ${{ secrets.OANDA_ACCOUNT_ID }}
-          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
+          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY || secrets.TWELVE_DATA_API }}
         run: |
           set -euo pipefail
           secrets_file="/tmp/eti-worker-secrets.json"
@@ -320,7 +320,15 @@ jobs:
             }catch(e){console.error("Invalid provider registry response:",e.message);process.exit(1);}});' || exit 1
           # The trace country is only a hint (Cloudflare egress often geolocates to the US). What matters is whether
           # Bitget actually answers the signed account calls, so only a refusal fails the deployment.
-          connection_response="$(curl --silent --show-error --max-time 30 "$base/api/bitget/connection" || echo '{}')"
+          # Cloudflare egress addresses vary and the Worker caches this answer for 60s, so a refusal is re-checked
+          # before it fails the deployment.
+          for attempt in 1 2 3 4; do
+            connection_response="$(curl --silent --show-error --max-time 30 "$base/api/bitget/connection" || echo '{}')"
+            case "$connection_response" in
+              *geo_or_ip_blocked*) echo "::warning::Bitget refused the gateway location on attempt $attempt of 4."; if [ "$attempt" -lt 4 ]; then sleep 65; fi ;;
+              *) break ;;
+            esac
+          done
           echo "Bitget account connection: $connection_response"
           printf '%s' "$region_response" | CONNECTION="$connection_response" node -e '
             let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{

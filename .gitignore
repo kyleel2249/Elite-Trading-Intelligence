@@ -69,3 +69,8 @@ node_modules/
 
 # Generated from app/knowledge by scripts/build-knowledge.mjs
 worker/knowledge.generated.json
+
+# Android build output
+android/.gradle/
+android/**/build/
+android/local.properties

@@ -4,6 +4,7 @@ import entry from "./entry.ts";
 import { internalRequest } from "./auth/internal.ts";
 import { authenticate, isOperator } from "./auth/session.ts";
 import { checkPublicLiveOrder } from "./public-limits.ts";
+import { sqliteD1 } from "./portfolio/testing.ts";
 import { AGENT_FLOOR_JS } from "./agents/floor.ts";
 import { MemoryKV } from "./algo/kv.ts";
 
@@ -67,6 +68,16 @@ test("public live orders are limited using the Worker's own price", async () => 
   assert.equal(fine.ok && fine.body.referencePrice, 100_000);
   const daily = await checkPublicLiveOrder(env({ ETI_PUBLIC_MAX_LIVE_ORDERS_PER_DAY: "0" }), { ...base, quantity: 0.0005 }, 0, price);
   assert.equal(!daily.ok && daily.error, "public_daily_limit");
+});
+
+test("parallel public orders cannot exceed the daily cap", async () => {
+  const db = sqliteD1();
+  await db.prepare("CREATE TABLE eti_execution_locks (lock_key TEXT PRIMARY KEY, owner TEXT NOT NULL, acquired_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)").run();
+  const e = { ...env({ ETI_PUBLIC_MAX_LIVE_ORDERS_PER_DAY: "3" }), ETI_PORTFOLIO_DB: db }, price = async () => 100_000;
+  const body = { broker: "bitget", bitgetMarket: "usdt-futures", symbol: "XAUUSDT", side: "buy", type: "market", leverage: 1, quantity: 0.0005 };
+  const results = await Promise.all(Array.from({ length: 10 }, () => checkPublicLiveOrder(e, body, 1_000, price)));
+  assert.equal(results.filter((r) => r.ok).length, 3);
+  assert.ok(results.every((r) => r.ok || r.error === "public_daily_limit"));
 });
 
 test("the agent pages allow the floor's own files", async () => {
